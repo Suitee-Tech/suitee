@@ -3,6 +3,8 @@ package services
 import (
 	"context"
 	"errors"
+	"io"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -476,5 +478,58 @@ func TestSiteReadinessStates(t *testing.T) {
 	out, err = localSvc.Readiness(context.Background(), testTenant)
 	if err != nil || !out.Ready || out.Status != "ready" {
 		t.Fatalf("site local: %+v err=%v", out, err)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (fn roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return fn(req) }
+
+func TestSiteReadinessHTTPSResponses(t *testing.T) {
+	sites := newFakeSites()
+	sites.byTenant[testTenant] = &site.Site{ID: "site-1", TenantID: testTenant, Slug: "cariri-imoveis", Enabled: true}
+	svc := NewSiteService(sites, newFakeListings(), &fakeEngagement{}, &fakeProjection{}, "imoveis.suitee.com.br", "https")
+
+	svc.readinessHTTP = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("ok")), Header: make(http.Header)}, nil
+	})}
+	out, err := svc.Readiness(context.Background(), testTenant)
+	if err != nil || !out.Ready || out.Status != "ready" {
+		t.Fatalf("HTTPS 200 deveria ficar ready: %+v err=%v", out, err)
+	}
+
+	svc.readinessHTTP = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader("404")), Header: make(http.Header)}, nil
+	})}
+	out, err = svc.Readiness(context.Background(), testTenant)
+	if err != nil || out.Ready || out.Status != "awaiting_publication" {
+		t.Fatalf("HTTPS 404 deveria ficar awaiting_publication: %+v err=%v", out, err)
+	}
+
+	svc.readinessHTTP = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		return nil, errors.New("tls handshake failed")
+	})}
+	out, err = svc.Readiness(context.Background(), testTenant)
+	if err != nil || out.Ready || out.Status != "awaiting_certificate" {
+		t.Fatalf("erro TLS deveria ficar awaiting_certificate: %+v err=%v", out, err)
+	}
+}
+
+func TestSaveSiteRevalidatesOldAndNewSlugOnRename(t *testing.T) {
+	sites := newFakeSites()
+	sites.byTenant[testTenant] = &site.Site{
+		ID: "site-1", TenantID: testTenant, Slug: "cariri-antigo", Name: "Cariri", Enabled: true,
+	}
+	projection := &fakeProjection{}
+	svc := NewSiteService(sites, newFakeListings(), &fakeEngagement{}, projection, "imoveis.suitee.com.br", "https")
+	enabled := true
+	if _, err := svc.Save(context.Background(), testTenant, SaveSiteInput{
+		Name: "Cariri", Slug: "cariri-novo", Enabled: &enabled,
+	}); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	joined := strings.Join(projection.revalidatedSlugs, ",")
+	if !strings.Contains(joined, "cariri-novo") || !strings.Contains(joined, "cariri-antigo") {
+		t.Fatalf("esperava revalidação de novo e antigo slug, veio %v", projection.revalidatedSlugs)
 	}
 }

@@ -555,3 +555,88 @@ func TestDimobDealPartiesCPFAndContractIDFallbackAndYearPrefilter(t *testing.T) 
 		t.Errorf("R02 sem código de contrato derivado do UUID 8E38EF: %q", r02)
 	}
 }
+
+func TestDimobSales_DealPropertyFallbackAndCore500Error(t *testing.T) {
+	t.Setenv("INTERNAL_API_KEY", "test-key")
+
+	dealServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/deal/internal/contracts":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"data": []clients.ContractDTO{
+					{
+						ID:            "00000000-0000-4000-8000-000000000901",
+						DealID:        "deal-fixture-1",
+						Type:          "venda",
+						Status:        "SIGNED",
+						PropertyID:    "", // fallback deve resolver via deal.PropertyID
+						PropertyTitle: "Casa Modelo Jardins",
+						StartDate:     time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC),
+						Value:         3200000,
+					},
+				},
+			})
+		case "/api/v1/deal/internal/deals/deal-fixture-1":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"data": clients.DealDTO{
+					ID:         "deal-fixture-1",
+					PropertyID: "prop-fixture-1",
+					Parties: []clients.DealPartyDTO{
+						{Role: "buyer", Name: "Comprador Exemplo", Document: "11144477735"},
+						{Role: "owner", Name: "Proprietario Exemplo", Document: "52998224725"},
+					},
+				},
+			})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer dealServer.Close()
+
+	var coreStatus int = http.StatusOK
+	coreServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if coreStatus != http.StatusOK {
+			w.WriteHeader(coreStatus)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"data": clients.PropertyAddressDTO{
+				ID:           "prop-fixture-1",
+				Title:        "Casa Modelo Jardins",
+				PropertyType: "house",
+				Address: struct {
+					Street       string `json:"street"`
+					Number       string `json:"number"`
+					Complement   string `json:"complement"`
+					Neighborhood string `json:"neighborhood"`
+					City         string `json:"city"`
+					StateCode    string `json:"stateCode"`
+					PostalCode   string `json:"postalCode"`
+					Formatted    string `json:"formatted_address"`
+				}{Street: "Rua Exemplo", Number: "1000", City: "São Paulo", StateCode: "SP", PostalCode: "01001000"},
+			},
+		})
+	}))
+	defer coreServer.Close()
+
+	newSvc := func() *FiscalService {
+		return NewFiscalService(&fiscalRepoStub{}).
+			WithDealClient(&clients.DealClient{BaseClient: clients.NewBaseClient(dealServer.URL)}).
+			WithPropertyClient(&clients.PropertyClient{BaseClient: clients.NewBaseClient(coreServer.URL)})
+	}
+	input := GenerateDimobInput{Year: 2026, CompanyCNPJ: "11.222.333/0001-81", CompanyName: "Imobiliaria Modelo Ltda"}
+
+	report, err := newSvc().GenerateDimobWithOptions(context.Background(), "tenant-1", input)
+	if err != nil {
+		t.Fatalf("esperava geração com fallback de deal.PropertyID, veio erro: %v", err)
+	}
+	if report.TotalSales != 1 {
+		t.Fatalf("TotalSales = %d, want 1", report.TotalSales)
+	}
+
+	coreStatus = http.StatusInternalServerError
+	_, err = newSvc().GenerateDimobWithOptions(context.Background(), "tenant-1", input)
+	if !errors.Is(err, ErrDimobNotReady) || !strings.Contains(err.Error(), "falha ao consultar imóvel no serviço de imóveis") {
+		t.Fatalf("esperava erro claro de falha no serviço de imóveis, veio: %v", err)
+	}
+}

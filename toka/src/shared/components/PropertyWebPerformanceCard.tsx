@@ -8,6 +8,7 @@ import { siteService } from "../services/site.service";
 import { safeExternalUrl } from "../utils/sanitizeHtmlUrl";
 import { Button } from "../ui/button";
 import { Card, CardContent } from "../ui/card";
+import { MetricValue } from "../ui/metric-value";
 
 /**
  * Link canônico do anúncio no host comercial (`{marca}.imoveis...`).
@@ -108,23 +109,31 @@ export function PropertyWebPerformanceCard({
         </div>
 
         <div className="grid grid-cols-2 gap-3 sm:max-w-md">
-          <div className="rounded-xl border border-white/15 bg-white/10 px-4 py-3">
+          <div className="min-w-0 rounded-xl border border-white/15 bg-white/10 px-4 py-3">
             <p className="flex items-center gap-1.5 text-caption font-bold uppercase tracking-wider text-white/80">
-              <Eye className="size-3.5" aria-hidden="true" />
+              <Eye className="size-3.5 shrink-0" aria-hidden="true" />
               Visualizações (7d)
             </p>
-            <p className="mt-1 text-2xl font-bold text-white">
-              {isLoading ? <Loader2 className="size-5 animate-spin" aria-hidden="true" /> : (data?.views_7d ?? 0)}
-            </p>
+            {isLoading ? (
+              <div className="mt-1">
+                <Loader2 className="size-5 animate-spin text-white" aria-hidden="true" />
+              </div>
+            ) : (
+              <MetricValue value={data?.views_7d ?? 0} size="lg" wrapperClassName="mt-1" className="text-white" />
+            )}
           </div>
-          <div className="rounded-xl border border-white/15 bg-white/10 px-4 py-3">
+          <div className="min-w-0 rounded-xl border border-white/15 bg-white/10 px-4 py-3">
             <p className="flex items-center gap-1.5 text-caption font-bold uppercase tracking-wider text-white/80">
-              <Users className="size-3.5" aria-hidden="true" />
+              <Users className="size-3.5 shrink-0" aria-hidden="true" />
               Leads gerados (7d)
             </p>
-            <p className="mt-1 text-2xl font-bold text-white">
-              {isLoading ? <Loader2 className="size-5 animate-spin" aria-hidden="true" /> : (data?.leads_7d ?? 0)}
-            </p>
+            {isLoading ? (
+              <div className="mt-1">
+                <Loader2 className="size-5 animate-spin text-white" aria-hidden="true" />
+              </div>
+            ) : (
+              <MetricValue value={data?.leads_7d ?? 0} size="lg" wrapperClassName="mt-1" className="text-white" />
+            )}
           </div>
         </div>
 

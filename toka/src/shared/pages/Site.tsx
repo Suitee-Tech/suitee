@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Building2,
   Copy,
+  Crown,
   ExternalLink,
   Eye,
   Globe,
@@ -22,7 +23,11 @@ import { safeExternalUrl } from "../utils/sanitizeHtmlUrl";
 
 import { useAuth } from "../context/AuthContext";
 import { usePermissionsContext } from "../context/PermissionsContext";
+import { useSubscriptionAccess } from "../context/SubscriptionAccessContext";
 import { useTheme } from "../context/ThemeContext";
+import { CrossSellBanner } from "../components/subscription/CrossSellBanner";
+import { PlanQuotaBadge } from "../components/subscription/PlanQuotaBadge";
+import { PremiumFeatureBadge } from "../components/subscription/PremiumFeatureBadge";
 import { notifyApiError } from "../services/errorToast";
 import { settingsService } from "../services/settings.service";
 import {
@@ -37,7 +42,8 @@ import {
   type SitePageKey,
 } from "../services/site.service";
 import { Button } from "../ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui/card";
+import { MetricValue } from "../ui/metric-value";
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "../ui/card";
 import { ColorInput } from "../ui/color-input";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
@@ -82,6 +88,10 @@ export function Site() {
   const queryClient = useQueryClient();
   const { can } = usePermissionsContext();
   const canWrite = can("sites:write");
+  const { hasFeature } = useSubscriptionAccess();
+  const canCustomSeo = hasFeature("site_seo");
+  const hasWhiteLabel = hasFeature("site_white_label");
+  const hasCustomDomain = hasFeature("custom_domain");
   const { theme } = useTheme();
   const { companies, user } = useAuth();
   const canRead = can("sites:read");
@@ -196,10 +206,13 @@ export function Site() {
 
   const suffix = overview.data?.host_suffix ?? "";
   const scheme = overview.data?.public_scheme ?? "https";
+  const serverSite = overview.data?.site;
   const effectiveSlug = slug || suggestSiteSlug(name);
   const previewUrl = previewSiteUrl(scheme, effectiveSlug, suffix, overview.data?.public_port);
-  const savedUrl = overview.data?.site?.public_base_url ?? "";
-  const persistedEnabled = Boolean(overview.data?.site?.enabled);
+  const savedUrl = serverSite?.public_base_url ?? "";
+  const persistedEnabled = Boolean(serverSite?.enabled);
+  const pendingTurnOn = enabled && !persistedEnabled;
+  const pendingTurnOff = !enabled && persistedEnabled;
   const readiness = useQuery({
     queryKey: ["site", "readiness", currentCompanyId, savedUrl],
     queryFn: () => siteService.readiness(),
@@ -278,19 +291,66 @@ export function Site() {
     },
   });
 
+  // Quando o site já foi cadastrado e o usuário não alterou Nome/Marca na tela,
+  // alternar "Site de imóveis ativo" persiste imediatamente (como as demais chaves
+  // operacionais do sistema), evitando que o site fique desligado sem salvamento.
+  const toggleSite = useMutation({
+    mutationFn: (nextEnabled: boolean) => {
+      if (!serverSite?.id) {
+        throw new Error("Salve o endereço do site antes de ativar.");
+      }
+      return siteService.save({
+        name: serverSite.name.trim(),
+        slug: serverSite.slug.trim(),
+        enabled: nextEnabled,
+        branding: serverSite.branding ?? EMPTY_BRANDING,
+        contact: serverSite.contact ?? EMPTY_CONTACT,
+      });
+    },
+    onSuccess: (data, nextEnabled) => {
+      setSlugServerError(null);
+      setBrandingServerError(null);
+      queryClient.setQueryData(["site", "me", currentCompanyId], data);
+      void queryClient.invalidateQueries({ queryKey: ["site", "readiness", currentCompanyId] });
+      setEnabled(Boolean(data.site?.enabled));
+      if (nextEnabled) {
+        window.setTimeout(() => {
+          void queryClient.invalidateQueries({ queryKey: ["site", "me", currentCompanyId] });
+        }, 1500);
+      }
+      toast.success(nextEnabled ? "Site de imóveis ativado." : "Site de imóveis desligado.");
+    },
+    onError: (error) => {
+      setEnabled(persistedEnabled);
+      notifyApiError(error, { context: "Alterar publicação do site" });
+    },
+  });
+
+  const handleToggleEnabled = (nextEnabled: boolean) => {
+    setEnabled(nextEnabled);
+    const serverName = (serverSite?.name ?? "").trim();
+    const serverSlug = (serverSite?.slug ?? "").trim();
+    const addressInputsUntouched = name.trim() === serverName && slug.trim() === serverSlug;
+    if (siteExists && canWrite && addressInputsUntouched && serverName && !slugError) {
+      toggleSite.mutate(nextEnabled);
+    }
+  };
+
   // Se a empresa já tem logo em Configurações e a vitrine ainda está sem logo,
   // aplicamos uma única vez o logo canônico. Sem logo da empresa, o site usa o
   // fallback da Suitee (não um logo/mock da Cariri).
   const logoAutoApplied = useRef<string | null>(null);
   const applyCompanyLogo = useMutation({
-    mutationFn: (logoUrl: string) =>
-      siteService.save({
-        name: name.trim(),
-        slug: slug.trim(),
-        enabled,
-        branding: { ...branding, logo_url: logoUrl },
-        contact,
-      }),
+    mutationFn: (logoUrl: string) => {
+      const server = overview.data?.site;
+      return siteService.save({
+        name: (server?.name || name).trim(),
+        slug: (server?.slug || slug).trim(),
+        enabled: server?.enabled ?? persistedEnabled,
+        branding: { ...(server?.branding ?? branding), logo_url: logoUrl },
+        contact: server?.contact ?? contact,
+      });
+    },
     onSuccess: (data, logoUrl) => {
       queryClient.setQueryData(["site", "me", currentCompanyId], data);
       setBranding((prev) => ({ ...prev, logo_url: logoUrl }));
@@ -300,15 +360,42 @@ export function Site() {
   });
   useEffect(() => {
     if (!canWrite || !hydrated || !overview.data?.site?.id || !companyLogo) return;
-    if (branding.logo_url?.trim() || logoAutoApplied.current === currentCompanyId) return;
+    if (saveSite.isPending || toggleSite.isPending) return;
+    if (
+      branding.logo_url?.trim() ||
+      overview.data.site.branding?.logo_url?.trim() ||
+      logoAutoApplied.current === currentCompanyId
+    ) {
+      return;
+    }
     logoAutoApplied.current = currentCompanyId;
     setBranding((prev) => ({ ...prev, logo_url: companyLogo }));
     applyCompanyLogo.mutate(companyLogo);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canWrite, hydrated, overview.data?.site?.id, companyLogo, branding.logo_url, currentCompanyId]);
+  }, [
+    canWrite,
+    hydrated,
+    overview.data?.site?.id,
+    overview.data?.site?.branding?.logo_url,
+    companyLogo,
+    branding.logo_url,
+    currentCompanyId,
+    saveSite.isPending,
+    toggleSite.isPending,
+  ]);
 
   const savePage = useMutation({
-    mutationFn: () => siteService.savePage(activePage, currentPage),
+    mutationFn: () =>
+      siteService.savePage(
+        activePage,
+        canCustomSeo
+          ? currentPage
+          : {
+              ...currentPage,
+              seo_title: undefined,
+              seo_description: undefined,
+            },
+      ),
     onSuccess: (saved) => {
       setPages((prev) => prev.map((page) => (page.key === activePage ? { ...page, ...saved } : page)));
       void queryClient.invalidateQueries({ queryKey: ["site", "me", currentCompanyId] });
@@ -393,8 +480,10 @@ export function Site() {
         title="Site de imóveis"
         description={`Vitrine de ${company?.name || "sua imobiliária"}: endereço próprio, identidade visual e páginas institucionais. Os imóveis publicados em Imóveis aparecem aqui automaticamente.`}
       >
-        {savedUrl && enabled ? (
-          <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <PlanQuotaBadge resource="properties" />
+          {persistedEnabled && savedUrl ? (
+            <>
             <Button
               variant="outline"
               onClick={() => void copyPublicUrl()}
@@ -408,7 +497,7 @@ export function Site() {
               <Button
                 variant="outline"
                 onClick={() => syncSite.mutate()}
-                disabled={syncSite.isPending}
+                disabled={syncSite.isPending || pendingTurnOff}
               >
                 <RefreshCw
                   className={syncSite.isPending ? "size-4 animate-spin" : "size-4"}
@@ -417,7 +506,19 @@ export function Site() {
                 Sincronizar
               </Button>
             ) : null}
-            {siteReady && safeExternalUrl(savedUrl, { allowRelative: false }) ? (
+            {pendingTurnOff && canWrite ? (
+              <Button
+                onClick={() => saveSite.mutate()}
+                disabled={saveSite.isPending || toggleSite.isPending || Boolean(slugError) || Boolean(brandingFieldError) || !name.trim()}
+              >
+                {saveSite.isPending || toggleSite.isPending ? (
+                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Save className="size-4" aria-hidden="true" />
+                )}
+                Salvar alterações
+              </Button>
+            ) : siteReady && safeExternalUrl(savedUrl, { allowRelative: false }) ? (
               <Button variant="outline" asChild>
                 <a href={safeExternalUrl(savedUrl, { allowRelative: false })} target="_blank" rel="noopener noreferrer">
                   <ExternalLink className="size-4" aria-hidden="true" />
@@ -430,7 +531,7 @@ export function Site() {
                 disabled
                 title="O link será liberado quando o certificado HTTPS estiver válido"
               >
-                {readiness.isLoading ? (
+                {readiness.isLoading || readiness.isFetching ? (
                   <Loader2 className="size-4 animate-spin" aria-hidden="true" />
                 ) : (
                   <ShieldAlert className="size-4" aria-hidden="true" />
@@ -440,22 +541,105 @@ export function Site() {
                   : "Validando certificado…"}
               </Button>
             )}
-          </div>
+          </>
+        ) : pendingTurnOn && canWrite ? (
+          <Button
+            onClick={() => saveSite.mutate()}
+            disabled={saveSite.isPending || toggleSite.isPending || Boolean(slugError) || Boolean(brandingFieldError) || !name.trim()}
+          >
+            {saveSite.isPending || toggleSite.isPending ? (
+              <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <Save className="size-4" aria-hidden="true" />
+            )}
+            Salvar e publicar
+          </Button>
         ) : null}
+        </div>
       </PageHeader>
 
-      {siteExists && persistedEnabled ? (
+      {pendingTurnOn ? (
+        <div
+          className="flex flex-col gap-3 rounded-xl border border-status-warning/30 bg-status-warning-soft px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+          role="status"
+          aria-live="polite"
+        >
+          <div className="flex items-start gap-3">
+            <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-full bg-status-warning/15 text-status-warning">
+              {toggleSite.isPending || saveSite.isPending ? (
+                <Loader2 className="size-5 animate-spin" aria-hidden="true" />
+              ) : (
+                <ShieldAlert className="size-5" aria-hidden="true" />
+              )}
+            </span>
+            <div>
+              <p className="text-sm font-bold text-foreground">
+                {toggleSite.isPending || saveSite.isPending
+                  ? "Ativando seu site de imóveis"
+                  : "Publicação pendente de salvamento"}
+              </p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {toggleSite.isPending || saveSite.isPending
+                  ? "Salvando configuração e iniciando a publicação da vitrine."
+                  : `Salve as alterações para colocar o site no ar${previewUrl ? ` em ${previewUrl}` : ""}.`}
+              </p>
+            </div>
+          </div>
+          {canWrite ? (
+            <Button
+              size="sm"
+              onClick={() => saveSite.mutate()}
+              disabled={saveSite.isPending || toggleSite.isPending || Boolean(slugError) || Boolean(brandingFieldError) || !name.trim()}
+            >
+              {saveSite.isPending || toggleSite.isPending ? (
+                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Save className="size-4" aria-hidden="true" />
+              )}
+              Salvar e publicar
+            </Button>
+          ) : null}
+        </div>
+      ) : pendingTurnOff ? (
+        <div
+          className="flex flex-col gap-3 rounded-xl border border-status-warning/30 bg-status-warning-soft px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+          role="status"
+          aria-live="polite"
+        >
+          <div className="flex items-start gap-3">
+            <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-full bg-status-warning/15 text-status-warning">
+              <ShieldAlert className="size-5" aria-hidden="true" />
+            </span>
+            <div>
+              <p className="text-sm font-bold text-foreground">Desativação pendente</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                O site continua publicado até você salvar a alteração.
+              </p>
+            </div>
+          </div>
+          {canWrite ? (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => saveSite.mutate()}
+              disabled={saveSite.isPending || toggleSite.isPending || Boolean(slugError) || Boolean(brandingFieldError) || !name.trim()}
+            >
+              Salvar alterações
+            </Button>
+          ) : null}
+        </div>
+      ) : siteExists && persistedEnabled ? (
         <div
           className={`flex flex-col gap-3 rounded-xl border px-4 py-3 sm:flex-row sm:items-center sm:justify-between ${
             siteReady
-              ? "border-emerald-200 bg-emerald-50/70"
-              : "border-amber-200 bg-amber-50/70"
+              ? "border-status-ok/30 bg-status-ok-soft"
+              : "border-status-warning/30 bg-status-warning-soft"
           }`}
           role="status"
           aria-live="polite"
         >
           <div className="flex items-start gap-3">
-            <span className={`mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-full ${siteReady ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}`}>
+            <span className={`mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-full ${siteReady ? "bg-status-ok/15 text-status-ok" : "bg-status-warning/15 text-status-warning"}`}>
               {siteReady ? (
                 <ShieldCheck className="size-5" aria-hidden="true" />
               ) : (
@@ -479,8 +663,13 @@ export function Site() {
               </p>
             </div>
           </div>
-          {!siteReady && readiness.isError ? (
-            <Button variant="outline" size="sm" onClick={() => void readiness.refetch()}>
+          {!siteReady ? (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void readiness.refetch()}
+              disabled={readiness.isFetching}
+            >
               Verificar novamente
             </Button>
           ) : null}
@@ -489,7 +678,7 @@ export function Site() {
 
       {stats ? (
         <div className="space-y-3">
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
             <Metric icon={<Eye className="size-4" aria-hidden="true" />} label="Visualizações (7d)" value={stats.views_7d} />
             <Metric icon={<Users className="size-4" aria-hidden="true" />} label="Leads (7d)" value={stats.leads_7d} />
             <Metric icon={<Building2 className="size-4" aria-hidden="true" />} label="Imóveis publicados" value={stats.published_listings} />
@@ -497,7 +686,15 @@ export function Site() {
           </div>
           {!overview.data?.site?.enabled && (
             <p className="rounded-xl border border-border bg-muted/40 px-3.5 py-2 text-xs text-muted-foreground">
-              Os contadores acima refletem a vitrine pública. Ative a chave <strong className="text-foreground">Site de imóveis ativo</strong> e salve para publicar os imóveis com status Anunciado.
+              {pendingTurnOn ? (
+                <>
+                  Chave ativada, aguardando salvamento. Clique em <strong className="text-foreground">Salvar e publicar</strong> para colocar o site no ar e publicar os imóveis com status Anunciado.
+                </>
+              ) : (
+                <>
+                  Os contadores acima refletem a vitrine pública. Ative a chave <strong className="text-foreground">Site de imóveis ativo</strong> e salve para publicar os imóveis com status Anunciado.
+                </>
+              )}
             </p>
           )}
         </div>
@@ -517,15 +714,38 @@ export function Site() {
         <CardContent className="space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted/40 px-4 py-3">
             <div>
-              <p className="text-sm font-bold text-foreground">Site de imóveis ativo</p>
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-sm font-bold text-foreground">Site de imóveis ativo</p>
+                <span
+                  className={
+                    toggleSite.isPending || saveSite.isPending
+                      ? "rounded-full bg-status-warning-soft px-2 py-0.5 text-caption font-bold text-status-warning"
+                      : pendingTurnOn || pendingTurnOff
+                        ? "rounded-full bg-status-warning-soft px-2 py-0.5 text-caption font-bold text-status-warning"
+                        : persistedEnabled
+                          ? "rounded-full bg-status-ok-soft px-2 py-0.5 text-caption font-bold text-status-ok"
+                          : "rounded-full bg-muted px-2 py-0.5 text-caption font-bold text-muted-foreground"
+                  }
+                >
+                  {toggleSite.isPending || saveSite.isPending
+                    ? "Salvando…"
+                    : pendingTurnOn
+                      ? "Pendente de salvamento"
+                      : pendingTurnOff
+                        ? "Desativação pendente"
+                        : persistedEnabled
+                          ? "Publicado"
+                          : "Desligado"}
+                </span>
+              </div>
               <p className="text-xs text-muted-foreground">
                 Desligado, o endereço responde como inexistente e os anúncios saem da vitrine.
               </p>
             </div>
             <Switch
               checked={enabled}
-              disabled={!canWrite}
-              onCheckedChange={setEnabled}
+              disabled={!canWrite || toggleSite.isPending || saveSite.isPending}
+              onCheckedChange={handleToggleEnabled}
               aria-label="Ativar site de imóveis"
             />
           </div>
@@ -582,13 +802,43 @@ export function Site() {
             </div>
           </div>
 
-          <div className="rounded-xl border border-dashed border-border bg-muted/30 px-4 py-3">
-            <p className="text-caption font-bold uppercase tracking-wider text-muted-foreground">
-              Endereço do site
-            </p>
-            <p className="mt-1 break-all text-sm font-semibold text-foreground">
+          <div className="rounded-xl border border-dashed border-border bg-muted/30 px-4 py-3 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-caption font-bold uppercase tracking-wider text-muted-foreground">
+                Endereço do site (subdomínio Suitee)
+              </p>
+              {!hasWhiteLabel ? <PremiumFeatureBadge feature="site_white_label" compact /> : null}
+            </div>
+            <p className="break-all text-sm font-semibold text-foreground">
               {previewUrl || "Escolha uma marca para ver o endereço"}
             </p>
+            {!hasWhiteLabel ? (
+              <p className="text-xs text-muted-foreground">
+                Vitrine básica incluída no plano Starter (exibe “Vitrine por Suitee” no rodapé). No plano Pro o selo da Suitee é removido automaticamente.
+              </p>
+            ) : null}
+          </div>
+
+          <div className="flex flex-col gap-3 rounded-xl border border-border bg-muted/20 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <Crown className="size-4 text-primary" aria-hidden="true" />
+                <p className="text-sm font-semibold text-foreground">Domínio próprio</p>
+                <span className="rounded-full bg-muted px-2 py-0.5 text-caption font-semibold text-muted-foreground">
+                  Enterprise sob consulta
+                </span>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {hasCustomDomain
+                  ? "Domínio personalizado habilitado para este contrato. Nossa equipe coordena a publicação do DNS."
+                  : "Publicação em domínio próprio (ex.: www.suaimobiliaria.com.br) disponível exclusivamente sob consulta no plano Enterprise."}
+              </p>
+            </div>
+            {!hasCustomDomain ? (
+              <Button variant="outline" size="sm" asChild>
+                <Link to="/assinatura">Consultar Enterprise</Link>
+              </Button>
+            ) : null}
           </div>
 
           {canWrite ? (
@@ -874,9 +1124,11 @@ export function Site() {
             últimos cinco.
           </CardDescription>
           {canLeads ? (
-            <Button variant="outline" asChild>
-              <Link to="/leads">Ver todos os leads</Link>
-            </Button>
+            <CardAction>
+              <Button variant="outline" size="sm" asChild>
+                <Link to="/leads">Ver todos os leads</Link>
+              </Button>
+            </CardAction>
           ) : null}
         </CardHeader>
         <CardContent>
@@ -903,11 +1155,17 @@ export function Site() {
                     <span
                       className={
                         lead.status === "processed"
-                          ? "rounded-full bg-emerald-50 px-2.5 py-1 text-caption font-bold text-emerald-700"
-                          : "rounded-full bg-amber-50 px-2.5 py-1 text-caption font-bold text-amber-700"
+                          ? "rounded-full bg-status-ok-soft px-2.5 py-1 text-caption font-bold text-status-ok"
+                          : lead.status === "failed"
+                            ? "rounded-full bg-status-critical-soft px-2.5 py-1 text-caption font-bold text-status-critical"
+                            : "rounded-full bg-status-warning-soft px-2.5 py-1 text-caption font-bold text-status-warning"
                       }
                     >
-                      {lead.status === "processed" ? "No CRM" : "CRM pendente"}
+                      {lead.status === "processed"
+                        ? "No CRM"
+                        : lead.status === "failed"
+                          ? "Falha ao enviar ao CRM"
+                          : "CRM pendente"}
                     </span>
                     {canReadProperties && lead.property_id ? (
                       <Link
@@ -983,36 +1241,57 @@ export function Site() {
                 onChange={(event) => updatePage({ subtitle: event.target.value })}
               />
             </div>
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label htmlFor="page-seo-title">Título de SEO</Label>
-                <Input
-                  id="page-seo-title"
-                  value={currentPage.seo_title ?? ""}
-                  disabled={!canWrite}
-                  maxLength={70}
-                  placeholder={currentPage.title || "Título para buscadores"}
-                  onChange={(event) => updatePage({ seo_title: event.target.value })}
-                />
-                <p className="text-xs text-muted-foreground">
-                  {(currentPage.seo_title ?? "").length}/70 · se vazio, usamos o título da página.
+            <div className="space-y-3 rounded-xl border border-border bg-muted/20 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  SEO personalizado por página
                 </p>
+                <PremiumFeatureBadge feature="site_seo" compact />
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="page-seo-description">Descrição de SEO</Label>
-                <Textarea
-                  id="page-seo-description"
-                  rows={2}
-                  value={currentPage.seo_description ?? ""}
-                  disabled={!canWrite}
-                  maxLength={180}
-                  placeholder={currentPage.subtitle || "Resumo para Google e compartilhamento"}
-                  onChange={(event) => updatePage({ seo_description: event.target.value })}
-                />
-                <p className="text-xs text-muted-foreground">
-                  {(currentPage.seo_description ?? "").length}/180 · se vazio, usamos o subtítulo.
-                </p>
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="page-seo-title">Título de SEO</Label>
+                  <Input
+                    id="page-seo-title"
+                    value={currentPage.seo_title ?? ""}
+                    disabled={!canWrite || !canCustomSeo}
+                    maxLength={70}
+                    placeholder={currentPage.title || "Título para buscadores"}
+                    onChange={(event) => updatePage({ seo_title: event.target.value })}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    {(currentPage.seo_title ?? "").length}/70 ·{" "}
+                    {canCustomSeo
+                      ? "se vazio, usamos o título da página."
+                      : "no plano Starter usamos o título da página automaticamente."}
+                  </p>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="page-seo-description">Descrição de SEO</Label>
+                  <Textarea
+                    id="page-seo-description"
+                    rows={2}
+                    value={currentPage.seo_description ?? ""}
+                    disabled={!canWrite || !canCustomSeo}
+                    maxLength={180}
+                    placeholder={currentPage.subtitle || "Resumo para Google e compartilhamento"}
+                    onChange={(event) => updatePage({ seo_description: event.target.value })}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    {(currentPage.seo_description ?? "").length}/180 ·{" "}
+                    {canCustomSeo
+                      ? "se vazio, usamos o subtítulo."
+                      : "personalização liberada a partir do plano Pro."}
+                  </p>
+                </div>
               </div>
+              <CrossSellBanner
+                feature="site_seo"
+                title="SEO avançado e vitrine sem marca Suitee"
+                description="Personalize título e descrição para buscadores em cada página e remova o selo Suitee do rodapé no plano Pro."
+                trialDescription="Você está usando SEO personalizado e vitrine sem marca Suitee no seu teste grátis."
+                storageKey="site-seo-cross-sell"
+              />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="page-body">Conteúdo</Label>
@@ -1056,12 +1335,12 @@ export function Site() {
 
 function Metric({ icon, label, value }: { icon: ReactNode; label: string; value: number }) {
   return (
-    <div className="rounded-2xl border border-border bg-card px-4 py-3">
-      <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+    <div className="min-w-0 rounded-2xl border border-border bg-card px-4 py-3">
+      <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-muted-foreground min-w-0">
         {icon}
-        {label}
+        <span className="truncate">{label}</span>
       </div>
-      <p className="mt-1 text-2xl font-bold text-foreground">{value}</p>
+      <MetricValue value={value} size="lg" wrapperClassName="mt-1" className="text-foreground" />
     </div>
   );
 }

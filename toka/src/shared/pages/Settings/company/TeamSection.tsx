@@ -11,6 +11,7 @@ import { settingsService, type CustomRole } from "../../../services/settings.ser
 import { SectionCard, SettingsInput, SettingsSelect } from "../_shared";
 import { roleDisplayName } from "../accessProfiles";
 import { notifyApiError } from "../../../services/errorToast";
+import { PlanQuotaBadge } from "../../../components/subscription/PlanQuotaBadge";
 
 /**
  * Chip do papel/perfil do vínculo. Um PERFIL DE ACESSO personalizado (`cr_…`)
@@ -197,8 +198,11 @@ export function TeamSection({ companyId, user, teamMembers, invitations, groups,
       {confirmationDialog}
       <SectionCard title="Equipe da Empresa" subtitle="Gerencie os usuários que têm acesso a esta empresa" delay={0.15}>
         <div className="space-y-4">
-          <div className="flex justify-between items-center">
-            <p className="text-sm text-muted-foreground">Convide corretores, gerentes e assistentes para colaborar.</p>
+          <div className="flex flex-wrap justify-between items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-sm text-muted-foreground">Convide corretores, gerentes e assistentes para colaborar.</p>
+              <PlanQuotaBadge resource="users" />
+            </div>
             <Button
               onClick={() => setShowInviteModal(true)}
               variant="outline"

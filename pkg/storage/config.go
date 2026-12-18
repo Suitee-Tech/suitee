@@ -41,16 +41,62 @@ func NewFromEnv() (Service, error) {
 			secretKey = os.Getenv("MINIO_ROOT_PASSWORD")
 		}
 
-		cfg := S3Config{
-			Endpoint:       os.Getenv("S3_ENDPOINT"),
-			PublicEndpoint: os.Getenv("S3_PUBLIC_ENDPOINT"),
-			AccessKey:      accessKey,
-			SecretKey:      secretKey,
-			Region:         os.Getenv("S3_REGION"),
-			UseSSL:         os.Getenv("S3_USE_SSL") == "true",
+		region := strings.TrimSpace(os.Getenv("S3_REGION"))
+		if region == "" {
+			region = strings.TrimSpace(os.Getenv("AWS_REGION"))
 		}
-		if cfg.Region == "" {
-			cfg.Region = "us-east-1"
+		if region == "" {
+			region = "us-east-1"
+		}
+
+		endpoint := strings.TrimSpace(os.Getenv("S3_ENDPOINT"))
+		useSSL := os.Getenv("S3_USE_SSL") == "true"
+		if endpoint == "" && os.Getenv("S3_USE_SSL") != "false" {
+			useSSL = true
+		}
+
+		skipSetup := os.Getenv("S3_SKIP_BUCKET_SETUP") == "true" || endpoint == ""
+
+		bucketMap := map[string]string{}
+		for logical, envs := range map[string][]string{
+			"toca-documents":           {"S3_BUCKET_DOCUMENTS", "S3_BUCKET"},
+			"toca-avatars":             {"S3_BUCKET_AVATARS"},
+			"toca-logos":               {"S3_BUCKET_LOGOS"},
+			"toca-property-images":     {"S3_BUCKET_PROPERTY_IMAGES"},
+			"toca-message-attachments": {"S3_BUCKET_MESSAGE_ATTACHMENTS"},
+			InspectionsBucket:          {"S3_BUCKET_INSPECTIONS"},
+			FinancialProofsBucket:      {"S3_BUCKET_FINANCIAL_PROOFS"},
+			"exports":                  {"EXPORTS_BUCKET"},
+		} {
+			for _, envKey := range envs {
+				if val := strings.TrimSpace(os.Getenv(envKey)); val != "" {
+					bucketMap[logical] = val
+					break
+				}
+			}
+		}
+
+		publicBucketURLs := map[string]string{}
+		for logical, envKey := range map[string]string{
+			"toca-avatars":         "S3_PUBLIC_URL_AVATARS",
+			"toca-logos":           "S3_PUBLIC_URL_LOGOS",
+			"toca-property-images": "S3_PUBLIC_URL_PROPERTY_IMAGES",
+		} {
+			if val := strings.TrimRight(strings.TrimSpace(os.Getenv(envKey)), "/"); val != "" {
+				publicBucketURLs[logical] = val
+			}
+		}
+
+		cfg := S3Config{
+			Endpoint:         endpoint,
+			PublicEndpoint:   strings.TrimRight(strings.TrimSpace(os.Getenv("S3_PUBLIC_ENDPOINT")), "/"),
+			AccessKey:        accessKey,
+			SecretKey:        secretKey,
+			Region:           region,
+			UseSSL:           useSSL,
+			SkipBucketSetup:  skipSetup,
+			BucketMap:        bucketMap,
+			PublicBucketURLs: publicBucketURLs,
 		}
 		return NewS3Storage(cfg)
 	}

@@ -1,5 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import { clsx } from "clsx";
+import { MetricValue } from "../../ui/metric-value";
 
 export type FinanceKpiTone = "default" | "ok" | "info" | "warning" | "critical";
 
@@ -55,22 +56,21 @@ export function FinanceKpiCard({
     <>
       <div
         className={clsx(
-          "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border",
+          "flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl border",
           ICON_TONES[tone],
         )}
       >
-        <Icon className="h-5 w-5" aria-hidden="true" />
+        <Icon className="h-4.5 w-4.5 sm:h-5 sm:w-5" aria-hidden="true" />
       </div>
       <div className="min-w-0 flex-1">
         <p className="text-xs font-medium text-muted-foreground truncate">{label}</p>
-        <ValueTag
-          className={clsx(
-            "mt-1 text-xl xl:text-2xl font-bold tabular-nums whitespace-nowrap leading-tight",
-            emphasizeValue ? VALUE_TONES[tone] : "text-foreground",
-          )}
-        >
-          {value}
-        </ValueTag>
+        <MetricValue
+          as={ValueTag}
+          value={value}
+          size="lg"
+          wrapperClassName="mt-1"
+          className={emphasizeValue ? VALUE_TONES[tone] : "text-foreground"}
+        />
         {subtitle && (
           <p className="mt-0.5 text-caption text-muted-foreground truncate">{subtitle}</p>
         )}
@@ -79,7 +79,7 @@ export function FinanceKpiCard({
   );
 
   const baseClass = clsx(
-    "bg-card rounded-xl border border-border p-4 sm:p-5 shadow-sm flex items-start gap-3.5 min-w-0 h-full transition-colors",
+    "bg-card rounded-xl border border-border p-3.5 sm:p-5 shadow-sm flex items-start gap-2.5 sm:gap-3.5 min-w-0 h-full transition-colors",
     onClick &&
       "w-full text-left cursor-pointer hover:border-primary-200 hover:bg-muted/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
     className,

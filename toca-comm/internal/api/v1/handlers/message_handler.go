@@ -35,6 +35,9 @@ func NewMessageHandler(service *service.MessageService) *MessageHandler {
 }
 
 func respondChannelError(c *gin.Context, err error) {
+	if response.RespondIfPlanDenied(c, err) {
+		return
+	}
 	switch {
 	case errors.Is(err, message.ErrForbidden):
 		response.Forbidden(c, "permission denied")
@@ -102,6 +105,9 @@ func (h *MessageHandler) CreateChannel(c *gin.Context) {
 		ExternalPhone: req.ExternalPhone,
 	})
 	if err != nil {
+		if response.RespondIfPlanDenied(c, err) {
+			return
+		}
 		switch {
 		case errors.Is(err, message.ErrForbidden):
 			response.Forbidden(c, "permission denied")
@@ -453,6 +459,9 @@ func (h *MessageHandler) SendMessage(c *gin.Context) {
 
 	msg, err := h.service.SendMessage(ctx, channelID, req.Content)
 	if err != nil {
+		if response.RespondIfPlanDenied(c, err) {
+			return
+		}
 		switch {
 		case errors.Is(err, message.ErrForbidden):
 			response.Forbidden(c, "permission denied")
@@ -700,9 +709,30 @@ func (h *MessageHandler) DownloadAttachment(c *gin.Context) {
 	channelID := c.Param("id")
 	attachmentID := c.Param("attachmentId")
 
-	url, err := h.service.GetAttachmentDownloadURL(c.Request.Context(), channelID, attachmentID)
+	downloaded, url, err := h.service.DownloadAttachment(c.Request.Context(), channelID, attachmentID)
 	if err != nil {
 		respondChannelError(c, err)
+		return
+	}
+	if downloaded != nil && downloaded.Body != nil {
+		requestedDisp := c.Query("disposition")
+		if c.Query("download") == "1" {
+			requestedDisp = "attachment"
+		}
+		stream, contentType, contentDisposition, _ := storage.PrepareDownloadStream(
+			downloaded.Body,
+			downloaded.ContentType,
+			downloaded.HintContentType,
+			downloaded.Filename,
+			requestedDisp,
+		)
+		defer stream.Close()
+
+		c.Header("Cache-Control", "private, no-store")
+		c.Header("Content-Disposition", contentDisposition)
+		c.Header("X-Content-Type-Options", "nosniff")
+		c.Header("Referrer-Policy", "no-referrer")
+		c.DataFromReader(http.StatusOK, downloaded.Size, contentType, stream, nil)
 		return
 	}
 

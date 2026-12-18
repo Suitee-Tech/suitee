@@ -22,6 +22,7 @@ import { ReportKPICard } from "../../../components/reports/ReportKPICard";
 import { ChartCard } from "../../../components/reports/ChartCard";
 import { ComparisonIndicator } from "../../../components/reports/ComparisonIndicator";
 import { COLORS, currency } from "../helpers";
+import { MetricValue } from "../../../ui/metric-value";
 import { RC } from "./RC";
 
 export function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRevenueData, revenueByStatusData, cashFlowData, onDrillDownRevenueStatus, dre, prevDre, financeCurrent, dimensionFilterActive }: any) {
@@ -56,7 +57,7 @@ export function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRe
             exit={{ opacity: 0, height: 0 }}
             transition={{ duration: 0.3, ease: "easeInOut" }}
           >
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
               <ReportKPICard
                 label="Receita Total"
                 value={currency(revenueTotal)}
@@ -194,19 +195,19 @@ export function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRe
         <div className="px-5 py-4 border-b border-border flex items-center justify-between">
           <h3 className="text-sm font-bold text-foreground">Resumo Financeiro</h3>
         </div>
-        <div className="p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+        <div className="p-5 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-6">
           {[
             { label: "Receita Própria (DRE)", value: revenueTotal, color: "text-status-ok", bg: "bg-status-ok-soft", icon: CheckCircle2 },
             { label: "Total Arrecadado (Bruto)", value: financeCurrent.grossReceived, color: "text-status-info", bg: "bg-status-info-soft", icon: Wallet },
             { label: "A Receber (Pendente)", value: financeCurrent.pending, color: "text-status-warning", bg: "bg-status-warning-soft", icon: Clock },
             { label: "Em Atraso", value: financeCurrent.overdue, color: "text-status-critical", bg: "bg-status-critical-soft", icon: AlertCircle },
           ].map((item) => (
-            <div key={item.label} className="flex items-center gap-4">
-              <div className={clsx("w-12 h-12 rounded-xl flex items-center justify-center", item.bg)}>
+            <div key={item.label} className="min-w-0 flex items-center gap-4">
+              <div className={clsx("w-12 h-12 shrink-0 rounded-xl flex items-center justify-center", item.bg)}>
                 <item.icon className={clsx("w-6 h-6", item.color)} />
               </div>
-              <div>
-                <p className={clsx("text-xl font-bold", item.color)}>{currency(item.value)}</p>
+              <div className="min-w-0 flex-1">
+                <MetricValue value={currency(item.value)} size="md" className={item.color} />
                 <p className="text-xs text-muted-foreground">{item.label}</p>
               </div>
             </div>

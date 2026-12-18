@@ -124,7 +124,7 @@ Formulário de interesse e beacon de view chamam **toca-sites** (não o Payload)
 
 ## Go (`toca-sites`)
 
-Layout DDD: `cmd/server`, `internal/{api,domain,repository,service}`, `Dockerfile`, `go.mod` `github.com/oginoino/toca/toca-sites`, entrada em [`go.work`](go.work).
+Layout DDD: `cmd/server`, `internal/{api,domain,repository,service}`, `Dockerfile`, `go.mod` `github.com/oginoino/toca/toca-sites`, entrada em `go.work`.
 
 Consome (fila `toca-sites.property.updated`):
 

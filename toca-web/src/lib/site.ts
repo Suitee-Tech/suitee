@@ -2,6 +2,7 @@ import { unstable_cache } from 'next/cache'
 import { cache } from 'react'
 import { headers } from 'next/headers'
 import type { Tenant } from '@/payload-types'
+import { getInternalApiKey, getSitesInternalApiUrl } from './env'
 import {
   getCustomDomainHost,
   getSiteOriginFromHost,
@@ -12,11 +13,28 @@ import {
 import { SITE_CACHE_SECONDS, siteCacheTag } from './cache'
 import { getPayloadClient } from './payload'
 
+export interface SiteEntitlement {
+  controlEnabled: boolean
+  siteActive: boolean
+  whiteLabel: boolean
+  customSeo: boolean
+  customDomain: boolean
+}
+
+const DEFAULT_FALLBACK_ENTITLEMENT: SiteEntitlement = {
+  controlEnabled: false,
+  siteActive: true,
+  whiteLabel: false,
+  customSeo: false,
+  customDomain: false,
+}
+
 export interface SiteContext {
   tenant: Tenant
   slug: string
   host: string
   origin: string
+  entitlement?: SiteEntitlement
 }
 
 async function queryTenantBySlug(slug: string): Promise<Tenant | null> {
@@ -88,6 +106,67 @@ export async function getTenantByCustomDomain(domain: string): Promise<Tenant | 
   )()
 }
 
+async function fetchSiteEntitlement(suiteeTenantId: string): Promise<SiteEntitlement> {
+  const internalKey = getInternalApiKey()
+  if (!internalKey || !suiteeTenantId) {
+    return DEFAULT_FALLBACK_ENTITLEMENT
+  }
+
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), 3000)
+  try {
+    const url = `${getSitesInternalApiUrl()}/api/v1/sites/internal/public-entitlement?tenant_id=${encodeURIComponent(suiteeTenantId)}`
+    const response = await fetch(url, {
+      headers: {
+        Accept: 'application/json',
+        'X-Internal-Key': internalKey,
+        'X-Tenant-Id': suiteeTenantId,
+      },
+      cache: 'no-store',
+      signal: controller.signal,
+    })
+    if (!response.ok) {
+      return DEFAULT_FALLBACK_ENTITLEMENT
+    }
+    const payload = (await response.json()) as {
+      success?: boolean
+      data?: {
+        control_enabled?: boolean
+        site_active?: boolean
+        white_label?: boolean
+        custom_seo?: boolean
+        custom_domain?: boolean
+      }
+    }
+    const data = payload?.data
+    if (!payload?.success || !data) {
+      return DEFAULT_FALLBACK_ENTITLEMENT
+    }
+    return {
+      controlEnabled: Boolean(data.control_enabled),
+      siteActive: data.site_active !== false,
+      whiteLabel: Boolean(data.white_label),
+      customSeo: Boolean(data.custom_seo),
+      customDomain: Boolean(data.custom_domain),
+    }
+  } catch {
+    return DEFAULT_FALLBACK_ENTITLEMENT
+  } finally {
+    clearTimeout(timeout)
+  }
+}
+
+export async function getSiteEntitlement(suiteeTenantId: string, slug: string): Promise<SiteEntitlement> {
+  return unstable_cache(
+    async () => fetchSiteEntitlement(suiteeTenantId),
+    ['site-entitlement-v1', suiteeTenantId],
+    {
+      revalidate: 60,
+      tags: [siteCacheTag(slug)],
+    },
+  )()
+}
+
 /**
  * Request-scoped dedupe for the current Host. This function must remain
  * dynamic: the storefront never resolves a tenant from query params or cookies.
@@ -124,12 +203,22 @@ export const getSiteContext = cache(async (): Promise<SiteContext | null> => {
     return null
   }
 
+  const entitlement = tenant.suiteeTenantId
+    ? await getSiteEntitlement(tenant.suiteeTenantId, tenant.slug)
+    : DEFAULT_FALLBACK_ENTITLEMENT
+  if (entitlement.controlEnabled && !entitlement.siteActive) {
+    return null
+  }
+  if (!slug && customDomain && entitlement.controlEnabled && !entitlement.customDomain) {
+    return null
+  }
+
   const origin = getSiteOriginFromHost(host)
   if (!origin) {
     return null
   }
 
-  return { tenant, slug: tenant.slug, host, origin }
+  return { tenant, slug: tenant.slug, host, origin, entitlement }
 })
 
 export function tenantParamMatches(context: SiteContext, tenantParam: string): boolean {

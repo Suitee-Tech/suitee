@@ -77,7 +77,11 @@ export default async function TenantLayout({ children, params }: LayoutProps) {
       <main id="conteudo" className="site-main">
         {children}
       </main>
-      <SiteFooter tenant={context.tenant} portalUrl={portalUrl} />
+      <SiteFooter
+        tenant={context.tenant}
+        portalUrl={portalUrl}
+        showWatermark={context.entitlement ? !context.entitlement.whiteLabel : false}
+      />
       {whatsapp ? (
         <a
           className="whatsapp-fab"

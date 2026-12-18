@@ -33,7 +33,7 @@ const SESSION_QR_REQUIRED = {
 const SESSION_CONNECTED = {
   status: 'CONNECTED',
   session_id: 'tenant-wa-1',
-  phone: '5511920897534',
+  phone: '5511999990000',
   push_name: 'QA WhatsApp',
   connected_at: new Date(Date.now() - 3 * 60000).toISOString(), // 3 min atrás
   updated_at: new Date(Date.now() - 60000).toISOString(),
@@ -47,7 +47,7 @@ const CHANNEL_OPENWA = {
   type: 'whatsapp',
   status: 'open',
   external_provider: 'openwa',
-  external_phone: '5511920897534',
+  external_phone: '5511999990000',
   lead_id: 'lead-wa-1',
   participants: [],
   created_by: USER.id,
@@ -178,14 +178,14 @@ test.describe('WhatsApp Session Card — Configurações', () => {
     // Status CONNECTED deve aparecer
     await expect(page.getByText('Conectado', { exact: false }).first()).toBeVisible({ timeout: 8000 });
 
-    // Número deve estar mascarado (·····-7534) ou formatado completo
+    // Número deve estar mascarado (·····-0000) ou formatado completo
     const phoneEl = page.locator('[title*="Número completo"], [title*="Clique para revelar"]');
     if (await phoneEl.count() > 0) {
       await expect(phoneEl.first()).toBeVisible();
       // Hover deve revelar o número completo
       await phoneEl.first().hover();
       // O número completo aparece no title ou no conteúdo
-      await expect(phoneEl.first()).toHaveAttribute('title', /55.*11.*7534/);
+      await expect(phoneEl.first()).toHaveAttribute('title', /55.*11.*0000/);
     } else {
       // Se máscara não implementada, número formatado deve estar presente
       await expect(page.getByText('+55', { exact: false }).first()).toBeVisible();

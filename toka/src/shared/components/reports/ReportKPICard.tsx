@@ -3,6 +3,7 @@ import { motion } from "motion/react";
 import { TrendingUp, TrendingDown, Minus } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useTheme } from "../../context/ThemeContext";
+import { MetricValue } from "../../ui/metric-value";
 
 interface ReportKPICardProps {
   label: string;
@@ -41,7 +42,7 @@ export function ReportKPICard({
         // pintava o card com 90% da cor do texto (quase branco) enquanto valor e
         // rótulo usam `text-foreground`/`text-muted-foreground` — texto claro
         // sobre card claro, ilegível (era o "R$ 0" apagado dos Relatórios).
-        "rounded-2xl border shadow-sm p-5 flex flex-col gap-3 transition-colors",
+        "min-w-0 rounded-2xl border shadow-sm p-4 sm:p-5 flex flex-col gap-3 transition-colors",
         "bg-card border-border hover:border-border",
       )}
     >
@@ -67,8 +68,8 @@ export function ReportKPICard({
         )}
       </div>
 
-      <div>
-        <p className={clsx("text-2xl font-bold tracking-tight", "text-foreground")}>{value}</p>
+      <div className="min-w-0">
+        <MetricValue value={value} size="lg" className="text-foreground" />
         <p className={clsx("text-xs mt-0.5", "text-muted-foreground")}>{label}</p>
       </div>
 

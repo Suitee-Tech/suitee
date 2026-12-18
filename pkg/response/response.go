@@ -1,6 +1,7 @@
 package response
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -148,4 +149,36 @@ func Conflict(c *gin.Context, message string) {
 // and 409 (lifecycle conflict) so callers can react accordingly.
 func UnprocessableEntity(c *gin.Context, message string) {
 	Error(c, http.StatusUnprocessableEntity, message)
+}
+
+// PlanDenier is satisfied by client entitlement/quota denial errors without creating package cycles.
+type PlanDenier interface {
+	error
+	PlanDeniedPayload() (statusCode int, code, message string, data map[string]interface{})
+}
+
+// RespondIfPlanDenied writes a canonical 402/403 subscription/quota error when err
+// carries a plan denial, returning true if handled.
+func RespondIfPlanDenied(c *gin.Context, err error) bool {
+	var denier PlanDenier
+	if !errors.As(err, &denier) {
+		return false
+	}
+	statusCode, code, message, data := denier.PlanDeniedPayload()
+	PlanDenied(c, statusCode, code, message, data)
+	return true
+}
+
+// PlanDenied sends a structured subscription/quota denial response matching the gateway contract.
+func PlanDenied(c *gin.Context, statusCode int, code, message string, data interface{}) {
+	if statusCode < 400 {
+		statusCode = http.StatusForbidden
+	}
+	c.JSON(statusCode, gin.H{
+		"success":    false,
+		"code":       code,
+		"message":    message,
+		"statusCode": statusCode,
+		"data":       data,
+	})
 }

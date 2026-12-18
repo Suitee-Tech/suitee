@@ -377,10 +377,10 @@ export function PropertiesProvider({
           if (!isCurrent()) return null;
           toast.success("Imóvel criado com sucesso!");
           return createdProp;
-        } catch {
+        } catch (err) {
           if (!isCurrent()) return null;
           setProperties((prev) => prev.filter((p) => p.id !== tempId));
-          toast.error("Erro ao criar imóvel. Verifique os dados.");
+          notifyApiError(err, { context: "Erro ao criar imóvel" });
           return null;
         }
       })();

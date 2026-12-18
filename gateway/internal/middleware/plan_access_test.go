@@ -388,3 +388,48 @@ func TestRequireActiveSubscription_AllowsReadWhenPlanServiceIsUnavailable(t *tes
 		t.Fatalf("leitura deveria seguir para o destino, veio %d (%s)", recorder.Code, recorder.Body.String())
 	}
 }
+
+func TestRequirePlanQuota_EnforcesLimitsAndAllowsBelow(t *testing.T) {
+	server, _ := accessServer(t, func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"success": true,
+			"data": map[string]any{
+				"access_control_enabled": true,
+				"entitled":               true,
+				"status":                 "ACTIVE",
+				"features":               []string{"crm"},
+				"plan": map[string]any{
+					"tier":   "starter",
+					"limits": map[string]int{"leads": 200, "properties": 500, "users": 5},
+				},
+				"usage": map[string]int{"leads": 200, "properties": 100, "users": 5},
+			},
+		})
+	})
+
+	leadsGate := RequirePlanQuota(server.URL, "leads", true)
+	rec := runRequest(t, leadsGate, http.MethodPost, "/api/v1/leads", map[string]string{"Authorization": "Bearer t"})
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "plan_limit_reached") {
+		t.Fatalf("esperava 403 plan_limit_reached, veio %d (%s)", rec.Code, rec.Body.String())
+	}
+
+	propsGate := RequirePlanQuota(server.URL, "properties", true)
+	recProp := runRequest(t, propsGate, http.MethodPost, "/api/v1/properties", map[string]string{"Authorization": "Bearer t"})
+	if recProp.Code != http.StatusOK {
+		t.Fatalf("abaixo do limite deveria passar, veio %d (%s)", recProp.Code, recProp.Body.String())
+	}
+}
+
+func TestRequirePlanFeature_CustomDomainMentionsEnterprise(t *testing.T) {
+	server, _ := accessServer(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(accessEnvelope(true, true, "ACTIVE", "", "sites", "site_seo", "site_white_label")))
+	})
+	gate := RequirePlanFeature(server.URL, "custom_domain", true, false)
+	rec := runRequest(t, gate, http.MethodPut, "/api/v1/sites/me", map[string]string{"Authorization": "Bearer t"})
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("esperava 403, veio %d (%s)", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "Enterprise") {
+		t.Fatalf("mensagem de domínio próprio deveria apontar Enterprise, veio %s", rec.Body.String())
+	}
+}

@@ -203,7 +203,7 @@ export function ChatHistorySheet({
           <EmptyState
             icon={History}
             title="Nenhuma conversa salva"
-            message="Suas conversas com a Suitee Intelligence aparecem aqui automaticamente."
+            message="Suas conversas com a Suitee IA aparecem aqui automaticamente."
             className="p-6"
             action={
               <Button

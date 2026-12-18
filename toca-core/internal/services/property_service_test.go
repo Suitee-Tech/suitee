@@ -18,11 +18,12 @@ import (
 // Já existe propertyRepoStub em property_address_test.go, mas ela retorna
 // "not implemented" para GetByID/GetAll/Update – aqui precisamos de controlo total.
 type fakePropertyRepo struct {
-	store       map[string]*property.Property
-	createErr   error
-	updateErr   error
-	getByIDErr  error
-	getAllErr    error
+	store             map[string]*property.Property
+	createErr         error
+	updateErr         error
+	getByIDErr        error
+	getAllErr          error
+	lastGetByIDTenant string
 }
 
 func newFakePropertyRepo() *fakePropertyRepo {
@@ -37,7 +38,8 @@ func (r *fakePropertyRepo) Create(_ context.Context, p *property.Property) error
 	return nil
 }
 
-func (r *fakePropertyRepo) GetByID(_ context.Context, id, tenantID string) (*property.Property, error) {
+func (r *fakePropertyRepo) GetByID(ctx context.Context, id, tenantID string) (*property.Property, error) {
+	r.lastGetByIDTenant, _ = appctx.GetTenantID(ctx)
 	if r.getByIDErr != nil {
 		return nil, r.getByIDErr
 	}
@@ -388,6 +390,7 @@ func TestPropertyService_GetByIDForTenant_Found(t *testing.T) {
 	got, err := svc.GetByIDForTenant(context.Background(), "t1", "p1")
 	require.NoError(t, err)
 	assert.Equal(t, "p1", got.ID)
+	assert.Equal(t, "t1", repo.lastGetByIDTenant)
 }
 
 func TestPropertyService_ListingPurposeAndExpectedValue(t *testing.T) {

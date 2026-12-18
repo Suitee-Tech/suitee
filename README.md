@@ -30,14 +30,12 @@
 
 O **Suitee** é uma plataforma completa e modular projetada para simplificar a gestão imobiliária, englobando desde o CRM e atendimento de leads, até a esteira de propostas, geração de contratos e gestão financeira (comissões e recebíveis).
 
-> [!TIP]
-> **Quer testar ou hospedar o Suitee na nuvem?** Crie sua conta na Hostinger pelo link oficial de indicação ([**Criar conta na Hostinger (`REFERRALCODE=87WGINALDS4A`)**](https://www.hostinger.com/br?REFERRALCODE=87WGINALDS4A)) e siga o **[fluxo de hospedagem na VPS Hostinger](#-testar-e-hospedar-na-vps-hostinger)**.
 
 ## 🚀 Tecnologias
 
 - **Backend**: Go 1.25+, RabbitMQ, Postgres (Supabase), Redis
 - **Frontend**: React, Vite, TypeScript, TailwindCSS
-- **Infraestrutura**: Docker, Docker Compose e deploy direto na Hostinger por SSH/rsync
+- **Infraestrutura**: Docker e Docker Compose para desenvolvimento local e containers modulares
 
 ## 🏗️ Estrutura de Microsserviços
 
@@ -92,12 +90,10 @@ python3 -m venv .venv
 ```
 
 ### Tópicos Rápidos:
-- 🩺 **[Diagnóstico Técnico Atual](./docs/ANALISE_DIAGNOSTICO.md)**
 - ✅ **[TODO Consolidado e Priorizado](./docs/TODO.md)**
 - 🏗️ **[Arquitetura do Sistema](./docs/architecture/system-overview.md)**
 - 💻 **[Build, testes e deploy](./docs/development/build-test-deploy.md)**
 - 🧪 **[Guia de Desenvolvimento e Testes](./docs/development/testing.md)**
-- 🚀 **[Guia de Deploy (Hostinger)](./docs/deployment/hostinger.md)**
 - 🏢 **[Visão de Produto e Domínio](./docs/product/plataforma-suite-imobiliarias.md)**
 
 ## 🛠️ Como Iniciar (Ambiente Local)
@@ -201,11 +197,6 @@ tem ~2 GB). Num ambiente novo, rode o build normal quando o rate limit passar.
 
 O Compose principal inclui `toca-mcp`, `toca-ai`, `toca-ocr`, `toca-sites` e `toca-web`. O OCR é interno à rede Docker, é acessado sob demanda pelo serviço de IA e integra a cadeia de build/deploy de produção. Esses serviços exigem as variáveis descritas em `.env.example`.
 
-O caminho operacional de publicação é o pipeline direto da Hostinger. Ele
-sincroniza um snapshot Git write-once, constrói as imagens na VPS e só promove
-a SHA depois do gate de migrations, readiness e smoke público; falhas após a
-aplicação acionam o rollback da release pendente. Consulte o
-[guia de deploy](./docs/deployment/hostinger.md).
 
 ### 3. Rodando o Frontend (Toka)
 
@@ -241,11 +232,9 @@ flowchart LR
 ### Passo a passo para testar e hospedar
 
 1. **Crie sua conta e escolha a VPS:**  
-   Acesse **[https://www.hostinger.com/br?REFERRALCODE=87WGINALDS4A](https://www.hostinger.com/br?REFERRALCODE=87WGINALDS4A)**, crie sua conta e contrate um plano VPS **KVM** (recomendado **4 GB+ de RAM**, ex.: KVM 4, conforme [guia Hostinger](./docs/deployment/hostinger.md) e [provisionamento](./docs/deployment/hostinger-provisioning.md)). Ao provisionar, adicione sua chave pública SSH (`~/.ssh/id_ed25519.pub`) no **hPanel**.
 2. **Aponte o DNS para o IP da VPS:**  
    No painel de DNS do seu domínio, crie registros **`A`** (ex.: `app` e `api`) apontando para o IPv4 da VPS (caso use Cloudflare, mantenha o proxy desativado para permitir emissão de certificado TLS).
 3. **Prepare Docker e dependências na VPS:**  
-   Conecte por SSH (`ssh root@<IP_DA_VPS>`) e instale Docker, Compose, Git, Make e rsync (para Alpine Linux, consulte [`scripts/setup-vps-alpine.sh`](./scripts/setup-vps-alpine.sh) e os passos de firewall/IPv6 em [`docs/deployment/hostinger-provisioning.md`](./docs/deployment/hostinger-provisioning.md)).
 4. **Clone o repositório público e configure o `.env`:**  
    ```bash
    git clone https://github.com/Suitee-Tech/suitee.git suitee
@@ -258,7 +247,6 @@ flowchart LR
    make doctor ENV=local
    make up ENV=local
    ```
-   Para arquitetura completa com proxy Traefik, TLS automático, hardening de banco e checklist de produção, consulte os guias [`docs/deployment/hostinger.md`](./docs/deployment/hostinger.md), [`docs/deployment/hostinger-provisioning.md`](./docs/deployment/hostinger-provisioning.md) e [`docs/deployment/production-deploy.md`](./docs/deployment/production-deploy.md).
 
 ## 🔌 APIs e Swagger
 

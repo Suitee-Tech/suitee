@@ -1,22 +1,24 @@
-// Bootstrap idempotente de ambiente local para o Documenso.
-// Quando `DOCUMENSO_BOOTSTRAP_API_KEY` está configurada em dev (`local`/`development`)
-// e o token ainda não existe no banco recém-inicializado, cria usuário admin padrão,
+// Bootstrap idempotente para o Documenso (dev local e self-hosted em produção).
+// Quando `DOCUMENSO_BOOTSTRAP_API_KEY` está configurada e o ambiente é dev ou
+// `DOCUMENSO_AUTO_BOOTSTRAP=true`, garante usuário admin real (ignorando contas
+// internas `serviceaccount@` / `deleted-account@` criadas pelas migrations),
 // organização/time pessoal, ApiToken com o mesmo hash SHA-512 e Webhook interno
-// apontando para o toca-signature. Nunca executa fora de desenvolvimento.
+// apontando para o toca-signature.
 import crypto from "node:crypto";
 
 const envName = (process.env.DOCUMENSO_ENV || "development").trim().toLowerCase();
+const autoBootstrap = (process.env.DOCUMENSO_AUTO_BOOTSTRAP || "").trim().toLowerCase() === "true";
 const rawApiKey = (process.env.DOCUMENSO_BOOTSTRAP_API_KEY || "").trim();
 const webhookUrl = (
   process.env.DOCUMENSO_BOOTSTRAP_WEBHOOK_URL || "http://toca-signature:8093/webhooks/documenso"
 ).trim();
 const webhookSecret = (process.env.DOCUMENSO_BOOTSTRAP_WEBHOOK_SECRET || "").trim();
 
-if (!["development", "local", "dev", "test"].includes(envName) || !rawApiKey) {
+if ((!["development", "local", "dev", "test"].includes(envName) && !autoBootstrap) || !rawApiKey) {
   process.exit(0);
 }
 
-const ADMIN_EMAIL = "admin@suitee.local";
+const ADMIN_EMAIL = (process.env.DOCUMENSO_BOOTSTRAP_EMAIL || "admin@suitee.local").trim().toLowerCase();
 const WEBHOOK_TRIGGERS = [
   "DOCUMENT_CREATED",
   "DOCUMENT_SENT",
@@ -29,19 +31,25 @@ const WEBHOOK_TRIGGERS = [
   "DOCUMENT_RECIPIENT_COMPLETED",
 ];
 
+function isServiceAccountEmail(email) {
+  const normalized = (email || "").trim().toLowerCase();
+  return (
+    normalized.startsWith("serviceaccount@") ||
+    normalized.startsWith("deleted-account@")
+  );
+}
+
 async function main() {
   const { prisma } = await import("/app/apps/remix/build/server/hono/packages/prisma/index.js");
   const { hashString } = await import("/app/apps/remix/build/server/hono/packages/lib/server-only/auth/hash.js");
   const { createUser } = await import("/app/apps/remix/build/server/hono/packages/lib/server-only/user/create-user.js");
+  const { createPersonalOrganisation } = await import(
+    "/app/apps/remix/build/server/hono/packages/lib/server-only/organisation/create-organisation.js"
+  );
 
   const hashedToken = hashString(rawApiKey);
 
   try {
-    let existingToken = await prisma.apiToken.findFirst({
-      where: { token: hashedToken },
-      select: { id: true, teamId: true, userId: true },
-    });
-
     let user = await prisma.user.findFirst({
       where: { email: ADMIN_EMAIL },
       include: { ownedOrganisations: { include: { teams: true } } },
@@ -49,6 +57,12 @@ async function main() {
 
     if (!user) {
       user = await prisma.user.findFirst({
+        where: {
+          AND: [
+            { NOT: { email: { startsWith: "serviceaccount@" } } },
+            { NOT: { email: { startsWith: "deleted-account@" } } },
+          ],
+        },
         orderBy: { id: "asc" },
         include: { ownedOrganisations: { include: { teams: true } } },
       });
@@ -65,13 +79,7 @@ async function main() {
         include: { ownedOrganisations: { include: { teams: true } } },
       });
       if (user) {
-        await prisma.user.update({
-          where: { id: user.id },
-          data: {
-            roles: ["ADMIN", "USER"],
-            emailVerified: new Date(),
-          },
-        });
+        console.log("[documenso-bootstrap] created admin user id=" + user.id + " email=" + user.email);
       }
     }
 
@@ -80,16 +88,36 @@ async function main() {
       return;
     }
 
+    const currentRoles = Array.isArray(user.roles) ? user.roles : [];
+    if (!currentRoles.includes("ADMIN") || !user.emailVerified) {
+      await prisma.user.update({
+        where: { id: user.id },
+        data: {
+          roles: Array.from(new Set([...currentRoles, "ADMIN", "USER"])),
+          ...(user.emailVerified ? {} : { emailVerified: new Date() }),
+        },
+      });
+    }
+
     let teamId = user.ownedOrganisations?.[0]?.teams?.[0]?.id;
     if (!teamId) {
-      const anyTeam = await prisma.team.findFirst({ orderBy: { id: "asc" } });
-      teamId = anyTeam?.id;
+      await createPersonalOrganisation({ userId: user.id });
+      user = await prisma.user.findFirst({
+        where: { id: user.id },
+        include: { ownedOrganisations: { include: { teams: true } } },
+      });
+      teamId = user?.ownedOrganisations?.[0]?.teams?.[0]?.id;
     }
 
     if (!teamId) {
       console.warn("[documenso-bootstrap] unable to resolve bootstrap team");
       return;
     }
+
+    let existingToken = await prisma.apiToken.findFirst({
+      where: { token: hashedToken },
+      select: { id: true, teamId: true, userId: true },
+    });
 
     if (!existingToken) {
       existingToken = await prisma.apiToken.create({
@@ -100,12 +128,26 @@ async function main() {
           teamId,
         },
       });
-      console.log("[documenso-bootstrap] provisioned local ApiToken id=" + existingToken.id + " teamId=" + teamId);
+      console.log("[documenso-bootstrap] provisioned ApiToken id=" + existingToken.id + " teamId=" + teamId);
+    } else if (existingToken.userId !== user.id || existingToken.teamId !== teamId) {
+      const owner = await prisma.user.findUnique({
+        where: { id: existingToken.userId },
+        select: { email: true },
+      });
+      if (isServiceAccountEmail(owner?.email)) {
+        existingToken = await prisma.apiToken.update({
+          where: { id: existingToken.id },
+          data: { userId: user.id, teamId },
+          select: { id: true, teamId: true, userId: true },
+        });
+        console.log("[documenso-bootstrap] reassigned ApiToken id=" + existingToken.id + " to userId=" + user.id + " teamId=" + teamId);
+      }
     }
 
-    const existingWebhook = await prisma.webhook.findFirst({
-      where: { webhookUrl, teamId },
-    });
+    const existingWebhook =
+      (await prisma.webhook.findFirst({ where: { webhookUrl, teamId } })) ||
+      (await prisma.webhook.findFirst({ where: { webhookUrl } }));
+
     if (!existingWebhook) {
       await prisma.webhook.create({
         data: {
@@ -118,12 +160,27 @@ async function main() {
           teamId,
         },
       });
-      console.log("[documenso-bootstrap] provisioned local Webhook -> " + webhookUrl);
-    } else if (webhookSecret && existingWebhook.secret !== webhookSecret) {
-      await prisma.webhook.update({
-        where: { id: existingWebhook.id },
-        data: { secret: webhookSecret, enabled: true, eventTriggers: WEBHOOK_TRIGGERS },
+      console.log("[documenso-bootstrap] provisioned Webhook -> " + webhookUrl);
+    } else {
+      const whOwner = await prisma.user.findUnique({
+        where: { id: existingWebhook.userId },
+        select: { email: true },
       });
+      const shouldReassign = existingWebhook.teamId !== teamId && isServiceAccountEmail(whOwner?.email);
+      if (shouldReassign || (webhookSecret && existingWebhook.secret !== webhookSecret) || !existingWebhook.enabled) {
+        await prisma.webhook.update({
+          where: { id: existingWebhook.id },
+          data: {
+            ...(shouldReassign ? { userId: user.id, teamId } : {}),
+            secret: webhookSecret || null,
+            enabled: true,
+            eventTriggers: WEBHOOK_TRIGGERS,
+          },
+        });
+        if (shouldReassign) {
+          console.log("[documenso-bootstrap] reassigned Webhook id=" + existingWebhook.id + " to teamId=" + teamId);
+        }
+      }
     }
   } finally {
     await prisma.$disconnect().catch(() => {});

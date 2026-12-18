@@ -125,9 +125,13 @@ func (h *DealHandler) DownloadMyChecklistItem(c *gin.Context) {
 		return
 	}
 
-	url, err := h.service.GetPortalChecklistItemDownloadURL(c.Request.Context(), foundTenantID, id, itemID)
+	downloaded, url, err := h.service.DownloadPortalChecklistItem(c.Request.Context(), foundTenantID, id, itemID)
 	if err != nil {
 		response.InternalError(c, err)
+		return
+	}
+	if downloaded != nil {
+		streamDownloadedFile(c, downloaded)
 		return
 	}
 
@@ -163,9 +167,13 @@ func (h *DealHandler) DownloadChecklistItem(c *gin.Context) {
 		return
 	}
 
-	url, err := h.service.GetChecklistItemDownloadURL(c.Request.Context(), tenantID, id, brokerID, itemID)
+	downloaded, url, err := h.service.DownloadChecklistItem(c.Request.Context(), tenantID, id, brokerID, itemID)
 	if err != nil {
 		response.InternalError(c, err)
+		return
+	}
+	if downloaded != nil {
+		streamDownloadedFile(c, downloaded)
 		return
 	}
 

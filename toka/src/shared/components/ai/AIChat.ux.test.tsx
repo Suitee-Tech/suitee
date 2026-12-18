@@ -22,7 +22,7 @@ import { resolveContextLabel, useAIChatContext } from "./hooks/useAIChatContext"
 import { useAISSEStream } from "./hooks/useAISSEStream";
 import type { ChatMessage } from "./types";
 
-describe("Suitee Intelligence UI/UX & Accessibility Contracts", () => {
+describe("Suitee IA UI/UX & Accessibility Contracts", () => {
   it("resolves root route label to Painel instead of generic fallback", () => {
     expect(resolveContextLabel("/")).toBe("Painel");
     expect(resolveContextLabel("/leads/123")).toBe("Leads · Detalhes");
@@ -130,6 +130,9 @@ describe("Suitee Intelligence UI/UX & Accessibility Contracts", () => {
       />,
     );
 
+    const header = container.querySelector("header");
+    expect(header?.className).toContain("min-h-14");
+    expect(header?.className).not.toMatch(/(?:^|\s)h-14(?:\s|$)/);
     expect(container.querySelector(".bg-status-critical")).not.toBeNull();
     const expandBtn = screen.getByRole("button", { name: "Expandir painel" });
     expect(expandBtn.className).toContain("hidden");
@@ -149,6 +152,7 @@ describe("Suitee Intelligence UI/UX & Accessibility Contracts", () => {
       />,
     );
 
+    expect(container.querySelector("header")?.className).toContain("min-h-16");
     expect(container.querySelector(".bg-status-ok")).not.toBeNull();
     expect(screen.getByRole("button", { name: "Voltar ao painel" })).toBeInTheDocument();
   });
@@ -209,7 +213,7 @@ describe("Suitee Intelligence UI/UX & Accessibility Contracts", () => {
       </TooltipProvider>,
     );
 
-    const textbox = screen.getByRole("combobox", { name: "Pergunte à Suitee Intelligence" });
+    const textbox = screen.getByRole("combobox", { name: "Pergunte à Suitee IA" });
     fireEvent.keyDown(textbox, { key: "Enter" });
     expect(onInputChange).toHaveBeenCalledWith("");
     expect(onSend).not.toHaveBeenCalled();
@@ -807,7 +811,7 @@ describe("Suitee Intelligence UI/UX & Accessibility Contracts", () => {
       await waitFor(() => {
         expect(listToolsSpy).toHaveBeenCalled();
       });
-      const desktopDialog = screen.getByRole("dialog", { name: "Suitee Intelligence" });
+      const desktopDialog = screen.getByRole("dialog", { name: "Suitee IA" });
       expect(desktopDialog).toHaveAttribute("aria-modal", "false");
       expect(desktopDialog.className).toContain("origin-bottom-right");
       expect(desktopDialog.className).toContain("md:rounded-2xl");
@@ -826,9 +830,9 @@ describe("Suitee Intelligence UI/UX & Accessibility Contracts", () => {
         </TooltipProvider>,
       );
       await waitFor(() => {
-        expect(screen.getByRole("dialog", { name: "Suitee Intelligence" })).toHaveAttribute("aria-modal", "true");
+        expect(screen.getByRole("dialog", { name: "Suitee IA" })).toHaveAttribute("aria-modal", "true");
       });
-      const mobileDialog = screen.getByRole("dialog", { name: "Suitee Intelligence" });
+      const mobileDialog = screen.getByRole("dialog", { name: "Suitee IA" });
       expect(mobileDialog.className).toContain("h-[88dvh]");
       expect(mobileDialog.className).toContain("rounded-t-2xl");
     } finally {
@@ -924,7 +928,7 @@ describe("Suitee Intelligence UI/UX & Accessibility Contracts", () => {
     );
 
     expect(screen.getByText("Contexto")).toBeInTheDocument();
-    const textbox = screen.getByRole("combobox", { name: "Pergunte à Suitee Intelligence" });
+    const textbox = screen.getByRole("combobox", { name: "Pergunte à Suitee IA" });
     fireEvent.keyDown(textbox, { key: "Tab" });
     expect(onSlashTabComplete).toHaveBeenCalledWith(cmd);
     expect(onSlashSelect).not.toHaveBeenCalled();

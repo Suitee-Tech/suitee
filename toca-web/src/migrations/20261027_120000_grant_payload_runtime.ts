@@ -12,26 +12,17 @@ import { sql } from '@payloadcms/db-postgres'
 export async function up({ db }: MigrateUpArgs): Promise<void> {
   await db.execute(sql`
     DO $$
+    DECLARE r TEXT;
     BEGIN
-      IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'toca_app') THEN
-        GRANT USAGE ON SCHEMA payload TO toca_app;
-        GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA payload TO toca_app;
-        GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA payload TO toca_app;
-        ALTER DEFAULT PRIVILEGES IN SCHEMA payload
-          GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO toca_app;
-        ALTER DEFAULT PRIVILEGES IN SCHEMA payload
-          GRANT USAGE, SELECT ON SEQUENCES TO toca_app;
-      END IF;
-
-      IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'toca_service') THEN
-        GRANT USAGE ON SCHEMA payload TO toca_service;
-        GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA payload TO toca_service;
-        GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA payload TO toca_service;
-        ALTER DEFAULT PRIVILEGES IN SCHEMA payload
-          GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO toca_service;
-        ALTER DEFAULT PRIVILEGES IN SCHEMA payload
-          GRANT USAGE, SELECT ON SEQUENCES TO toca_service;
-      END IF;
+      FOREACH r IN ARRAY ARRAY['toca_app', 'toca_service', 'suitee_app', 'suitee_service'] LOOP
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
+          EXECUTE format('GRANT USAGE ON SCHEMA payload TO %I', r);
+          EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA payload TO %I', r);
+          EXECUTE format('GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA payload TO %I', r);
+          EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA payload GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO %I', r);
+          EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA payload GRANT USAGE, SELECT ON SEQUENCES TO %I', r);
+        END IF;
+      END LOOP;
     END
     $$;
   `)

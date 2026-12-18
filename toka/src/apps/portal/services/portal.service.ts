@@ -1,10 +1,10 @@
-import portalApi, { unwrapPortalData } from './portal-api';
+import portalApi, { setPortalAccessToken, unwrapPortalData } from './portal-api';
 import { isAxiosError } from 'axios';
 import type { DealDTO } from '../../../shared/services/deal.service';
+import type { LoginResponse, TwoFactorMethod } from '../../../shared/services/auth.service';
+import { send2FAChallengeEmailCode, verifyLogin2FA } from '../../../shared/services/auth.service';
 
-export interface PortalAuthResponse {
-  access_token: string;
-}
+export interface PortalAuthResponse extends LoginResponse {}
 
 export interface PortalUser {
   id: string;
@@ -18,6 +18,9 @@ export interface PortalUser {
   account_role?: string;
   functional_role?: string;
   account_type?: string;
+  has_password?: boolean;
+  two_factor_enabled?: boolean;
+  two_factor_method?: 'totp' | 'email' | '';
   avatar_url?: string;
   address?: {
     street: string;
@@ -106,6 +109,12 @@ function normalizePortalUser(rawInput: PortalUser | Record<string, unknown>): Po
     account_role: accountRole || undefined,
     functional_role: functional || undefined,
     account_type: asOptStr(raw.account_type),
+    has_password: typeof raw.has_password === "boolean" ? raw.has_password : undefined,
+    two_factor_enabled: typeof raw.two_factor_enabled === "boolean" ? raw.two_factor_enabled : undefined,
+    two_factor_method:
+      raw.two_factor_method === "totp" || raw.two_factor_method === "email" || raw.two_factor_method === ""
+        ? raw.two_factor_method
+        : undefined,
     avatar_url: asOptStr(raw.avatar_url),
     address: (raw.address as PortalUser["address"]) || undefined,
     notifications: (raw.notifications as PortalUser["notifications"]) || undefined,
@@ -493,6 +502,52 @@ export const portalService = {
   verifyOtp: async (contact: string, code: string): Promise<PortalAuthResponse> => {
     const response = await portalApi.post('/auth/otp/verify', { contact, code });
     return unwrapPortalData<PortalAuthResponse>(response);
+  },
+
+  loginWithPassword: async (email: string, password: string): Promise<PortalAuthResponse> => {
+    const response = await portalApi.post('/auth/portal/login', { email, password }, {
+      headers: { 'X-Auth-Version': 'legacy' },
+    });
+    return unwrapPortalData<PortalAuthResponse>(response);
+  },
+
+  requestActivation: async (email: string): Promise<void> => {
+    await portalApi.post('/auth/portal/activation/request', { email });
+  },
+
+  confirmActivation: async (email: string, code: string, password: string): Promise<PortalAuthResponse> => {
+    const response = await portalApi.post(
+      '/auth/portal/activation/confirm',
+      { email, code, password },
+      { headers: { 'X-Auth-Version': 'legacy' } },
+    );
+    return unwrapPortalData<PortalAuthResponse>(response);
+  },
+
+  verify2FA: async (challengeToken: string, method: TwoFactorMethod, code: string): Promise<PortalAuthResponse> => {
+    const data = await verifyLogin2FA(challengeToken, method, code, portalApi);
+    if (data?.access_token) {
+      setPortalAccessToken(data.access_token);
+    }
+    return data;
+  },
+
+  send2FAEmailCode: async (token: string, isSetup = false): Promise<void> => {
+    await send2FAChallengeEmailCode(token, isSetup, portalApi);
+  },
+
+  forgotPassword: async (email: string): Promise<void> => {
+    await portalApi.post('/auth/forgot-password', { email, portal: true });
+  },
+
+  getMyLGPDData: async (): Promise<unknown> => {
+    const response = await portalApi.get('/lgpd/me/data');
+    return unwrapPortalData(response);
+  },
+
+  deleteMyAccount: async (confirm: string, reason?: string): Promise<unknown> => {
+    const response = await portalApi.delete('/lgpd/me/account', { data: { confirm, reason } });
+    return unwrapPortalData(response);
   },
 
   logout: async (): Promise<void> => {

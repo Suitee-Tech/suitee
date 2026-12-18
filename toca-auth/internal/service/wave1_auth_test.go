@@ -115,8 +115,18 @@ func TestFinalizeAccountDeletion_RevokesAndPublishesOutboxEvent(t *testing.T) {
 
 	svc.FinalizeAccountDeletion(context.Background(), "acc-lgpd", "bearer-tok-lgpd")
 
-	if len(revoker.keys) != 1 {
-		t.Fatalf("expected company membership suspension mark, got %v", revoker.keys)
+	hasMembership := false
+	hasUserSuspend := false
+	for _, k := range revoker.keys {
+		if k == "revoked:company-1:acc-lgpd" {
+			hasMembership = true
+		}
+		if k == "revoked:user:acc-lgpd" {
+			hasUserSuspend = true
+		}
+	}
+	if !hasMembership || !hasUserSuspend {
+		t.Fatalf("expected company membership suspension and user suspension marks, got %v", revoker.keys)
 	}
 	if len(sb.logoutAllTokens) != 1 || sb.logoutAllTokens[0] != "bearer-tok-lgpd" {
 		t.Fatalf("expected LogoutAll with bearer token, got %v", sb.logoutAllTokens)

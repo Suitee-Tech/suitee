@@ -2,6 +2,7 @@ import { reportClientError } from "../../../shared/lib/errorDiagnostics";
 import axios from 'axios';
 import { getEnv } from '../../../lib/runtime-env';
 import { publishApiMutation } from '../../../shared/lib/dataSync';
+import { isPublicAuthRedirectExemptPath } from '../../../shared/lib/publicRoutes';
 import { createHttpClient, unwrapData } from '../../../shared/services/httpClient';
 import { createSessionRefreshHub, isTransientRefreshError } from '../../../shared/services/sessionRefresh';
 
@@ -117,6 +118,11 @@ export const refreshPortalAccessToken = (): Promise<string> =>
  * localStorage limpo) — o cliente ficava na tela de login com um refresh válido.
  * Exportado para teste direto da regra.
  */
+export const isPortalPublicAuthEndpoint = (url: string | undefined): boolean => {
+  const u = String(url ?? '');
+  return /\/auth\/(portal\/(login|otp\/(request|verify)|activation\/(request|confirm)|refresh)|otp\/|forgot-password|reset-password|2fa\/(verify|email-code|setup\/))/i.test(u);
+};
+
 export const shouldRefreshPortalRequest = ({
   error,
   originalRequest,
@@ -126,10 +132,9 @@ export const shouldRefreshPortalRequest = ({
 }): boolean => {
   if (error.response?.status !== 401) return false;
   if (originalRequest._retry) return false;
-  if (String(originalRequest.url ?? '').includes('/auth/otp/')) return false;
-  if (String(originalRequest.url ?? '').includes('/auth/portal/refresh')) return false;
-  if (String(originalRequest.url ?? '').includes('/auth/portal/logout')) return false;
-  if (String(originalRequest.url ?? '').includes('/auth/logout')) return false;
+  const url = String(originalRequest.url ?? '');
+  if (isPortalPublicAuthEndpoint(url)) return false;
+  if (url.includes('/auth/portal/logout') || url.includes('/auth/logout')) return false;
   return true;
 };
 
@@ -138,6 +143,7 @@ const portalApi = createHttpClient({
   withCredentials: true,
   getAccessToken: getPortalAccessToken,
   setAccessToken: setPortalAccessToken,
+  shouldAttachToken: (config) => !isPortalPublicAuthEndpoint(config.url),
   shouldRefresh: shouldRefreshPortalRequest,
   refreshAccessToken: async () => {
     return refreshPortalAccessToken();
@@ -147,7 +153,9 @@ const portalApi = createHttpClient({
       return;
     }
     setPortalAccessToken(null);
-    if (!originalRequest._silent && !isOnPortalLogin()) {
+    const onPublicPortalPage =
+      typeof window !== 'undefined' && isPublicAuthRedirectExemptPath(window.location?.pathname);
+    if (!originalRequest._silent && !onPublicPortalPage && !isOnPortalLogin()) {
       window.location.href = '/portal/login';
     }
   },

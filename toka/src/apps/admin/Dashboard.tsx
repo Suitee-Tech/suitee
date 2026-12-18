@@ -35,6 +35,7 @@ import { brokerService } from "../../shared/services/broker.service";
 import { commissionService } from "../../shared/services/commission.service";
 
 import { Button } from "../../shared/ui/button";
+import { MetricValue } from "../../shared/ui/metric-value";
 import { Avatar, AvatarFallback, AvatarImage } from "../../shared/ui/avatar";
 import { MediaImage } from "../../shared/components/MediaImage";
 import { getAvatarThumbUrl } from "../../shared/media";
@@ -288,19 +289,19 @@ export function Dashboard() {
               transition={{ duration: 0.3, ease: "easeInOut" }}
               style={{ overflow: "hidden" }}
             >
-              <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
                 <div
                   role="button"
                   tabIndex={0}
                   onClick={() => navigate("/leads")}
                   onKeyDown={(e) => handleCardKeyDown(e, () => navigate("/leads"))}
-                  className="bg-card p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between group cursor-pointer hover:border-primary-300 dark:hover:border-primary-600 transition-all"
+                  className="min-w-0 bg-card p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between gap-3 group cursor-pointer hover:border-primary-300 dark:hover:border-primary-600 transition-all"
                 >
-                  <div>
+                  <div className="min-w-0 flex-1">
                     <p className="text-muted-foreground text-sm font-medium mb-1">Leads Ativos</p>
-                    <h2 className="text-2xl font-bold text-foreground ">{activeLeadsCount}</h2>
+                    <MetricValue as="h2" value={activeLeadsCount} size="lg" className="text-foreground" />
                   </div>
-                  <div className="p-3 bg-primary-50 dark:bg-primary-900/40 text-primary-600 dark:text-primary-400 rounded-xl group-hover:bg-primary-100 dark:group-hover:bg-primary-900/60 transition-colors">
+                  <div className="p-3 shrink-0 bg-primary-50 dark:bg-primary-900/40 text-primary-600 dark:text-primary-400 rounded-xl group-hover:bg-primary-100 dark:group-hover:bg-primary-900/60 transition-colors">
                     <Users className="w-6 h-6" />
                   </div>
                 </div>
@@ -310,13 +311,13 @@ export function Dashboard() {
                   tabIndex={0}
                   onClick={() => navigate("/agenda")}
                   onKeyDown={(e) => handleCardKeyDown(e, () => navigate("/agenda"))}
-                  className="bg-card p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between group cursor-pointer hover:border-stage-contract/40 dark:hover:border-stage-contract transition-all"
+                  className="min-w-0 bg-card p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between gap-3 group cursor-pointer hover:border-stage-contract/40 dark:hover:border-stage-contract transition-all"
                 >
-                  <div>
+                  <div className="min-w-0 flex-1">
                     <p className="text-muted-foreground text-sm font-medium mb-1">Visitas Hoje</p>
-                    <h2 className="text-2xl font-bold text-foreground ">{visitsTodayCount}</h2>
+                    <MetricValue as="h2" value={visitsTodayCount} size="lg" className="text-foreground" />
                   </div>
-                  <div className="p-3 bg-stage-contract/10 text-stage-contract rounded-xl group-hover:bg-stage-contract/15 transition-colors">
+                  <div className="p-3 shrink-0 bg-stage-contract/10 text-stage-contract rounded-xl group-hover:bg-stage-contract/15 transition-colors">
                     <Calendar className="w-6 h-6" />
                   </div>
                 </div>
@@ -326,13 +327,13 @@ export function Dashboard() {
                   tabIndex={0}
                   onClick={() => navigate("/esteira")}
                   onKeyDown={(e) => handleCardKeyDown(e, () => navigate("/esteira"))}
-                  className="bg-card p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between group cursor-pointer hover:border-orange-300 dark:hover:border-orange-600 transition-all"
+                  className="min-w-0 bg-card p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between gap-3 group cursor-pointer hover:border-orange-300 dark:hover:border-orange-600 transition-all"
                 >
-                  <div>
+                  <div className="min-w-0 flex-1">
                     <p className="text-muted-foreground text-sm font-medium mb-1">Propostas Pendentes</p>
-                    <h2 className="text-2xl font-bold text-foreground ">{pendingProposalsCount}</h2>
+                    <MetricValue as="h2" value={pendingProposalsCount} size="lg" className="text-foreground" />
                   </div>
-                  <div className="p-3 bg-orange-50 dark:bg-orange-900/40 text-orange-600 dark:text-orange-400 rounded-xl group-hover:bg-orange-100 dark:group-hover:bg-orange-900/60 transition-colors">
+                  <div className="p-3 shrink-0 bg-orange-50 dark:bg-orange-900/40 text-orange-600 dark:text-orange-400 rounded-xl group-hover:bg-orange-100 dark:group-hover:bg-orange-900/60 transition-colors">
                     <FileText className="w-6 h-6" />
                   </div>
                 </div>
@@ -342,13 +343,13 @@ export function Dashboard() {
                   tabIndex={0}
                   onClick={() => navigate("/financeiro/comissoes")}
                   onKeyDown={(e) => handleCardKeyDown(e, () => navigate("/financeiro/comissoes"))}
-                  className="bg-card p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between group cursor-pointer hover:border-status-ok/40 dark:hover:border-status-ok transition-all"
+                  className="min-w-0 bg-card p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between gap-3 group cursor-pointer hover:border-status-ok/40 dark:hover:border-status-ok transition-all"
                 >
-                  <div>
+                  <div className="min-w-0 flex-1">
                     <p className="text-muted-foreground text-sm font-medium mb-1">Comissões (Est.)</p>
-                    <h2 className="text-2xl font-bold text-foreground ">{formatCurrency(commissionValue)}</h2>
+                    <MetricValue as="h2" value={formatCurrency(commissionValue)} size="lg" className="text-foreground" />
                   </div>
-                  <div className="p-3 bg-status-ok-soft text-status-ok rounded-xl group-hover:bg-status-ok-soft dark:group-hover:bg-status-ok/60 transition-colors">
+                  <div className="p-3 shrink-0 bg-status-ok-soft text-status-ok rounded-xl group-hover:bg-status-ok-soft dark:group-hover:bg-status-ok/60 transition-colors">
                     <Wallet className="w-6 h-6" />
                   </div>
                 </div>

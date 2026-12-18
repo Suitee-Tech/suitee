@@ -13,6 +13,7 @@ import {
 } from "../../../../shared/documents/analysisIntegration";
 import { ANALYSIS_CRITERION_LABELS, countFilledCriteriaForParty, criteriaForParty } from "../../../../shared/documents/types";
 import { DocumentViewerDialog } from "../../../../shared/components/DocumentViewerDialog";
+import { MetricValue } from "../../../../shared/ui/metric-value";
 import type { DocumentChecklistItem } from "../../../../shared/data";
 import { partyRoleLabel } from "../../../../shared/deals/partyLabels";
 import { useRequestScopeGuard } from "../../../../shared/hooks/useRequestScopeGuard";
@@ -984,9 +985,9 @@ export function MultiPartyAnalysis({
 
 function AnalysisSummaryMetric({ label, value, helper }: { label: string; value: string; helper: string }) {
   return (
-    <div className="bg-card px-4 py-3 sm:px-5">
+    <div className="min-w-0 bg-card px-4 py-3 sm:px-5">
       <p className="text-micro font-bold uppercase tracking-wide text-muted-foreground">{label}</p>
-      <p className="mt-0.5 text-lg font-bold tabular-nums text-foreground">{value}</p>
+      <MetricValue value={value} size="sm" wrapperClassName="mt-0.5" className="text-foreground" />
       <p className="text-micro text-muted-foreground">{helper}</p>
     </div>
   );

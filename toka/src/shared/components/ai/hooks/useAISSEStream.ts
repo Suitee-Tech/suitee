@@ -362,7 +362,7 @@ export function useAISSEStream({
         if (evt.type === "error") {
           erroRecebidoRef.current = true;
           conclusaoRecebidaRef.current = true;
-          console.error("[Suitee Intelligence] SSE error:", JSON.stringify(evt.data || {}));
+          console.error("[Suitee IA] SSE error:", JSON.stringify(evt.data || {}));
           setIsTyping(false);
           setExecutingActionId(null);
           pendingToolIdsRef.current.clear();
@@ -384,7 +384,7 @@ export function useAISSEStream({
         watchdog = window.setInterval(() => {
           const silencio = Date.now() - lastEventAtRef.current;
           if (silencio > WATCHDOG_SILENCIO_MS) {
-            console.warn(`[Suitee Intelligence] inatividade por ${Math.round(silencio / 1000)}s; abortando`);
+            console.warn(`[Suitee IA] inatividade por ${Math.round(silencio / 1000)}s; abortando`);
             watchdogAbortedRef.current = true;
             abortRef.current?.abort();
           }
@@ -457,7 +457,7 @@ export function useAISSEStream({
             streaming: false,
           });
         } else {
-          console.error("[Suitee Intelligence] stream failed:", errObj?.message || "unknown error");
+          console.error("[Suitee IA] stream failed:", errObj?.message || "unknown error");
           onConnectionChange(false);
           gotAssistantMessageRef.current = true;
           replaceOrAppendAssistant({

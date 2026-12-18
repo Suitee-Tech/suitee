@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/metrics"
+	"github.com/redis/go-redis/v9"
 )
 
 const (
@@ -59,6 +61,7 @@ type IPRateLimiter struct {
 	mu          sync.Mutex
 	visitors    map[string]*visitorEntry
 	cleanupOnce sync.Once
+	rdb         *redis.Client
 }
 
 type visitorEntry struct {
@@ -66,8 +69,80 @@ type visitorEntry struct {
 	lastSeen time.Time
 }
 
+var rateLimitIncrScript = redis.NewScript(`
+local current = redis.call("INCR", KEYS[1])
+if current == 1 then
+  redis.call("PEXPIRE", KEYS[1], ARGV[1])
+end
+local ttl = redis.call("PTTL", KEYS[1])
+return {current, ttl}
+`)
+
 func NewIPRateLimiter() *IPRateLimiter {
 	return &IPRateLimiter{visitors: make(map[string]*visitorEntry)}
+}
+
+// NewIPRateLimiterWithRedis compartilha o limite por IP via Redis entre réplicas do gateway,
+// mantendo fallback automático em memória se o Redis estiver ausente ou indisponível.
+func NewIPRateLimiterWithRedis(rdb *redis.Client) *IPRateLimiter {
+	return &IPRateLimiter{visitors: make(map[string]*visitorEntry), rdb: rdb}
+}
+
+func isStrictAuthRateLimitPath(method, path string) bool {
+	if strings.HasPrefix(path, "/api/v1/auth/login") ||
+		strings.HasPrefix(path, "/api/v1/auth/register") ||
+		strings.HasPrefix(path, "/api/v1/auth/email/verify") ||
+		strings.HasPrefix(path, "/api/v1/auth/forgot-password") ||
+		strings.HasPrefix(path, "/api/v1/auth/reset-password") ||
+		strings.HasPrefix(path, "/api/v1/auth/oauth/") ||
+		strings.HasPrefix(path, "/api/v1/auth/refresh") ||
+		strings.HasPrefix(path, "/api/v1/auth/invitations/") ||
+		strings.HasPrefix(path, "/api/v1/auth/check-email") ||
+		strings.HasPrefix(path, "/api/v1/auth/check-phone") ||
+		strings.HasPrefix(path, "/api/v1/auth/otp/") ||
+		strings.HasPrefix(path, "/api/v1/auth/portal/") ||
+		strings.HasPrefix(path, "/api/v1/auth/switch-context") ||
+		strings.HasPrefix(path, "/api/v1/auth/accept-invite") ||
+		strings.HasPrefix(path, "/api/v1/auth/security-code/") ||
+		strings.HasPrefix(path, "/api/v1/settings/change-password") {
+		return true
+	}
+	if strings.HasPrefix(path, "/api/v1/auth/2fa/") && method != http.MethodGet {
+		return true
+	}
+	if strings.HasPrefix(path, "/api/v1/settings/security-policy") && method != http.MethodGet {
+		return true
+	}
+	return false
+}
+
+func (l *IPRateLimiter) allowRedis(ctx context.Context, redisKey string, limit int, interval time.Duration) (remaining int, retryAfterSec int, allowed bool, ok bool) {
+	if l.rdb == nil {
+		return 0, 0, true, false
+	}
+	rctx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+	defer cancel()
+	res, err := rateLimitIncrScript.Run(rctx, l.rdb, []string{redisKey}, interval.Milliseconds()).Result()
+	if err != nil {
+		return 0, 0, true, false
+	}
+	pair, okPair := res.([]interface{})
+	if !okPair || len(pair) < 2 {
+		return 0, 0, true, false
+	}
+	count, okCnt := pair[0].(int64)
+	pttlMs, _ := pair[1].(int64)
+	if !okCnt {
+		return 0, 0, true, false
+	}
+	if int(count) > limit {
+		espera := int((pttlMs + 999) / 1000)
+		if espera < 1 {
+			espera = 1
+		}
+		return 0, espera, false, true
+	}
+	return limit - int(count), 0, true, true
 }
 
 func (l *IPRateLimiter) Middleware() gin.HandlerFunc {
@@ -108,17 +183,7 @@ func (l *IPRateLimiter) Middleware() gin.HandlerFunc {
 		// consultas de disponibilidade e o pedido de OTP — são as que permitem
 		// enumerar contato e gerar custo de envio. O limite por CONTATO vive no
 		// toca-auth (OTP_RATE_LIMIT_PER_CONTACT); aqui é a borda por IP.
-		if strings.HasPrefix(path, "/api/v1/auth/login") ||
-			strings.HasPrefix(path, "/api/v1/auth/register") ||
-			strings.HasPrefix(path, "/api/v1/auth/forgot-password") ||
-			strings.HasPrefix(path, "/api/v1/auth/reset-password") ||
-			strings.HasPrefix(path, "/api/v1/auth/oauth/") ||
-			strings.HasPrefix(path, "/api/v1/auth/refresh") ||
-			strings.HasPrefix(path, "/api/v1/auth/portal/refresh") ||
-			strings.HasPrefix(path, "/api/v1/auth/invitations/") ||
-			strings.HasPrefix(path, "/api/v1/auth/check-email") ||
-			strings.HasPrefix(path, "/api/v1/auth/check-phone") ||
-			strings.HasPrefix(path, "/api/v1/auth/otp/") {
+		if isStrictAuthRateLimitPath(c.Request.Method, path) {
 			limit = authRateLimit
 			endpointGroup = "auth"
 		}
@@ -135,6 +200,27 @@ func (l *IPRateLimiter) Middleware() gin.HandlerFunc {
 		if path == "/api/v1/client-errors" {
 			limit = 20
 			endpointGroup = "diagnostics"
+		}
+
+		// Em múltiplas réplicas ECS, limita endpoints sensíveis de autenticação/IA via Redis compartilhado.
+		if l.rdb != nil && endpointGroup != "general" {
+			redisKey := "gw:rl:" + endpointGroup + ":" + identityFingerprint(ip)
+			if rem, retrySec, allowed, handled := l.allowRedis(c.Request.Context(), redisKey, limit, interval); handled {
+				c.Header("X-RateLimit-Limit", strconv.Itoa(limit))
+				c.Header("X-RateLimit-Remaining", strconv.Itoa(rem))
+				if !allowed {
+					c.Header("Retry-After", strconv.Itoa(retrySec))
+					metrics.IncRateLimitRejected("ip:"+identityFingerprint(ip), endpointGroup)
+					c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{
+						"error":          "rate limit exceeded, please try again later",
+						"endpoint_group": endpointGroup,
+						"retry_after_s":  retrySec,
+					})
+					return
+				}
+				c.Next()
+				return
+			}
 		}
 
 		// Chave do bucket: identidade (IP confiável) + grupo do endpoint. Nunca

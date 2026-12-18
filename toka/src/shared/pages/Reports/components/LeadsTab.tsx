@@ -34,7 +34,7 @@ export function LeadsTab({ analytics, prevAnalytics, showComparison, leadFunnelD
             exit={{ opacity: 0, height: 0 }}
             transition={{ duration: 0.3, ease: "easeInOut" }}
           >
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
               <ReportKPICard
                 label="Total de Leads"
                 value={String(analytics.totalLeads)}

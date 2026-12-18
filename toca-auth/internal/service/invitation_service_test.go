@@ -98,7 +98,12 @@ func (r *fakeCredentialServiceRepo) GetByEmailService(_ context.Context, email s
 	return r.byEmail[email], nil
 }
 
-func (r *fakeCredentialServiceRepo) GetByAccountIDService(_ context.Context, _ string) (*auth.Credential, error) {
+func (r *fakeCredentialServiceRepo) GetByAccountIDService(_ context.Context, accountID string) (*auth.Credential, error) {
+	for _, c := range r.byEmail {
+		if c != nil && c.AccountID == accountID {
+			return c, nil
+		}
+	}
 	return nil, nil
 }
 
@@ -440,5 +445,62 @@ func TestInvitationService_AcceptPublicInvitation_ExistingUserSignsIn(t *testing
 	}
 	if pair == nil || pair.AccessToken == "" {
 		t.Fatal("esperava token pair")
+	}
+}
+
+func TestInvitationService_GetInvitation_PasswordlessClientRequiresSetupAndBlocksMFABypass(t *testing.T) {
+	token := "pwdless-invite-token"
+	inv := newPendingInvite(token, "cliente-portal@example.com", "company-5", "corretor", 48*time.Hour)
+	invRepo := &fakeInvitationRepo{byToken: map[string]*invitation.Invitation{token: inv}}
+	invSvcRepo := &fakeInvitationServiceRepo{fakeInvitationRepo: invRepo}
+
+	falseVal := false
+	clientAcc := &account.Account{
+		ID:   "client-acc-1",
+		Type: account.AccountTypeIndividual,
+		Individual: &user.User{
+			ID:       "client-acc-1",
+			Email:    "cliente-portal@example.com",
+			Role:     "user",
+			IsActive: true,
+		},
+	}
+	credRepo := &fakeCredentialServiceRepo{
+		byEmail: map[string]*auth.Credential{
+			"cliente-portal@example.com": {
+				ID:                 "client-acc-1",
+				AccountID:          "client-acc-1",
+				Email:              "cliente-portal@example.com",
+				PasswordHash:       "passwordless",
+				PasswordConfigured: &falseVal,
+				IsVerified:         true,
+				TwoFactorEnabled:   true,
+			},
+		},
+	}
+	accRepo := &fakeAccountRepo{byID: map[string]*account.Account{
+		"client-acc-1": clientAcc,
+	}}
+	svc := buildInvitationService(invSvcRepo, accRepo, credRepo, &fakeSupabaseForInvite{sessionUser: "client-acc-1"})
+
+	gotInv, isReg, err := svc.GetInvitation(context.Background(), token)
+	if err != nil {
+		t.Fatalf("GetInvitation: %v", err)
+	}
+	if gotInv == nil || isReg {
+		t.Fatalf("expected passwordless OTP client to have is_registered=false, got isReg=%v", isReg)
+	}
+
+	// Usuário existente com 2FA ativo NÃO pode contornar 2FA usando VerificationCode público no aceite.
+	credRepo.byEmail["cliente-portal@example.com"].PasswordHash = "cognito_managed"
+	trueVal := true
+	credRepo.byEmail["cliente-portal@example.com"].PasswordConfigured = &trueVal
+	_, err = svc.AcceptPublicInvitation(context.Background(), token, &auth.RegisterRequest{
+		Email:            "cliente-portal@example.com",
+		Password:         "CorrectPass1!",
+		VerificationCode: "123456",
+	})
+	if !errors.Is(err, auth.ErrMFARequired) {
+		t.Fatalf("expected ErrMFARequired when 2FA user tries to bypass MFA with VerificationCode, got %v", err)
 	}
 }

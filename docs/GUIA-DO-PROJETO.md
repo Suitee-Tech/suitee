@@ -634,8 +634,8 @@ Ou seja: a assinatura do SaaS está automatizada; a cobrança dos contratos dos 
 |---|---|---|---|
 | **local** | `docker-compose.yml` (+ `docker-compose.test.yml` no E2E) | sua máquina | Supabase local (`make supabase-local-start`, porta `54322`) ou remoto |
 | **test** | `docker-compose.yml` + `docker-compose.test.yml` | sua máquina/CI | efêmero |
-| **beta** | `docker-compose.prod.yml` + `docker-compose.beta.yml` (+ `hostinger-build.yml`) | VPS `177.7.63.203` (`/root/toca-beta`) | Supabase de beta |
-| **prod** | `docker-compose.prod.yml` (+ `hostinger-build.yml`) | VPS `srv2041788.hstgr.cloud` (`/root/toca`) | Supabase de produção |
+| **beta** | `docker-compose.prod.yml` + `docker-compose.beta.yml` (+ `hostinger-build.yml`) | VPS `<HOSTINGER_BETA_HOST>` (`/root/toca-beta`) | Supabase de beta |
+| **prod** | `docker-compose.prod.yml` (+ `hostinger-build.yml`) | VPS `<HOSTINGER_PROD_HOST>` (`/root/toca`) | Supabase de produção |
 
 `scripts/stack.sh` só aceita `local|test|beta|prod` (`:67-70`), e `beta|prod` nunca operam containers localmente (`:190-195`).
 

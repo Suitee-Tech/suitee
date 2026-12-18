@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-sites/internal/domain/site"
@@ -35,13 +36,21 @@ const (
 // EngagementService ingere pageviews e leads do site público. O tenant vem
 // SEMPRE do Host: nenhum campo do corpo escolhe a imobiliária.
 type EngagementService struct {
-	sites      site.SiteRepository
-	listings   site.ListingRepository
-	engagement site.EngagementRepository
-	crm        site.LeadSink
-	bus        ReliablePublisher
-	hostSuffix string
-	now        func() time.Time
+	sites           site.SiteRepository
+	listings        site.ListingRepository
+	engagement      site.EngagementRepository
+	crm             site.LeadSink
+	bus             ReliablePublisher
+	financialClient *clients.FinancialClient
+	hostSuffix      string
+	now             func() time.Time
+}
+
+// WithFinancialClient injeta o client de planos para suspender captação de
+// views/leads públicos quando a assinatura do tenant encerrar.
+func (s *EngagementService) WithFinancialClient(c *clients.FinancialClient) *EngagementService {
+	s.financialClient = c
+	return s
 }
 
 func NewEngagementService(
@@ -274,6 +283,13 @@ func (s *EngagementService) resolveSite(ctx context.Context, host string) (*site
 			return nil, site.ErrNotFound
 		}
 		return nil, err
+	}
+	if s.financialClient != nil {
+		if planErr := s.financialClient.EnsureFeature(ctx, siteRec.TenantID, "sites"); planErr != nil {
+			if _, denied := clients.AsPlanDeniedError(planErr); denied {
+				return nil, site.ErrNotFound
+			}
+		}
 	}
 	return siteRec, nil
 }

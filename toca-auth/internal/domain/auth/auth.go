@@ -12,14 +12,32 @@ import (
 var validate = validation.New()
 
 type Credential struct {
-	ID           string    `json:"id" bson:"_id,omitempty"`
-	AccountID    string    `json:"account_id" bson:"account_id" validate:"required"`
-	Email        string    `json:"email" bson:"email" validate:"required,email"`
-	PasswordHash string    `json:"-" bson:"password_hash" validate:"required"`
-	IsVerified   bool      `json:"is_verified" bson:"is_verified"`
-	Role         string    `json:"role" bson:"role"`
-	CreatedAt    time.Time `json:"created_at" bson:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at" bson:"updated_at"`
+	ID                       string     `json:"id" bson:"_id,omitempty"`
+	AccountID                string     `json:"account_id" bson:"account_id" validate:"required"`
+	Email                    string     `json:"email" bson:"email" validate:"required,email"`
+	PasswordHash             string     `json:"-" bson:"password_hash" validate:"required"`
+	IsVerified               bool       `json:"is_verified" bson:"is_verified"`
+	Role                     string     `json:"role" bson:"role"`
+	TwoFactorEnabled         bool       `json:"two_factor_enabled,omitempty" bson:"two_factor_enabled,omitempty"`
+	TwoFactorMethod          string     `json:"two_factor_method,omitempty" bson:"two_factor_method,omitempty"`
+	TwoFactorVerifiedAt      *time.Time `json:"two_factor_verified_at,omitempty" bson:"two_factor_verified_at,omitempty"`
+	RecoveryCodeHashes       []string   `json:"recovery_code_hashes,omitempty" bson:"recovery_code_hashes,omitempty"`
+	RecoveryCodesGeneratedAt *time.Time `json:"recovery_codes_generated_at,omitempty" bson:"recovery_codes_generated_at,omitempty"`
+	LocalTOTPSecretEnc       string     `json:"local_totp_secret_enc,omitempty" bson:"local_totp_secret_enc,omitempty"`
+	PasswordConfigured       *bool      `json:"password_configured,omitempty" bson:"password_configured,omitempty"`
+	CreatedAt                time.Time  `json:"created_at" bson:"created_at"`
+	UpdatedAt                time.Time  `json:"updated_at" bson:"updated_at"`
+}
+
+// HasPassword informa se a conta possui senha própria configurada (false para clientes pré-cadastrados OTP-only).
+func (c *Credential) HasPassword() bool {
+	if c == nil {
+		return false
+	}
+	if c.PasswordConfigured != nil {
+		return *c.PasswordConfigured
+	}
+	return c.PasswordHash != "passwordless"
 }
 
 func (c *Credential) Validate() error {
@@ -70,6 +88,10 @@ type RegisterRequest struct {
 	// For Company
 	CompanyName string `json:"company_name" validate:"required_if=Type company"`
 	TaxID       string `json:"tax_id" validate:"required_if=Type company,omitempty,cnpj_valid"`
+
+	// Optional 6-digit email verification code (panel invite activation)
+	VerificationCode string `json:"verification_code,omitempty"`
+	MFACode          string `json:"mfa_code,omitempty"`
 }
 
 func (r *RegisterRequest) Validate() error {

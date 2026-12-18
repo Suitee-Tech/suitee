@@ -28,13 +28,14 @@ import (
 
 // MessageService handles channel and message operations.
 type MessageService struct {
-	repo         repository.MessageRepository
-	hub          *Hub
-	storage      storage.Service
-	virusScanner virusscan.Scanner
-	inAppService *InAppNotificationService
-	openWASvc    *OpenWAService // nil quando OpenWA não está configurado
-	crmClient    *clients.CrmClient // nil quando CRM não está disponível
+	repo            repository.MessageRepository
+	hub             *Hub
+	storage         storage.Service
+	virusScanner    virusscan.Scanner
+	inAppService    *InAppNotificationService
+	openWASvc       *OpenWAService           // nil quando OpenWA não está configurado
+	crmClient       *clients.CrmClient       // nil quando CRM não está disponível
+	financialClient *clients.FinancialClient // nil em testes unitários sem plano
 }
 
 func NewMessageService(repo repository.MessageRepository, hub *Hub, storageService storage.Service, inAppService *InAppNotificationService) *MessageService {
@@ -62,6 +63,13 @@ func (s *MessageService) WithOpenWA(svc *OpenWAService) {
 // atualização de status de lead ao enviar primeira resposta outbound.
 func (s *MessageService) WithCrmClient(c *clients.CrmClient) {
 	s.crmClient = c
+}
+
+// WithFinancialClient injeta o FinancialClient para validar o recurso "whatsapp"
+// (plano Pro) ao abrir canais ou enviar mensagens OpenWA.
+func (s *MessageService) WithFinancialClient(c *clients.FinancialClient) *MessageService {
+	s.financialClient = c
+	return s
 }
 
 // Hub returns the WebSocket hub for event broadcasting
@@ -156,6 +164,13 @@ func (s *MessageService) CreateChannelWithOptions(ctx context.Context, input Cre
 	}
 
 	if input.Type == message.ChannelTypeWhatsApp {
+		if s.financialClient != nil {
+			if planErr := s.financialClient.EnsureFeature(ctx, tenantID, "whatsapp"); planErr != nil {
+				if _, denied := clients.AsPlanDeniedError(planErr); denied {
+					return nil, planErr
+				}
+			}
+		}
 		return s.createOrReuseWhatsAppChannel(ctx, tenantID, senderID, input, participants)
 	}
 
@@ -983,6 +998,13 @@ func (s *MessageService) SendMessage(ctx context.Context, channelID, content str
 	if ch.Status == message.ChannelStatusClosed {
 		return nil, errors.New("channel is closed")
 	}
+	if ch.Type == message.ChannelTypeWhatsApp && ch.ExternalProvider == "openwa" && s.financialClient != nil {
+		if planErr := s.financialClient.EnsureFeature(ctx, ch.TenantID, "whatsapp"); planErr != nil {
+			if _, denied := clients.AsPlanDeniedError(planErr); denied {
+				return nil, planErr
+			}
+		}
+	}
 
 	// Sempre usa o tenant do CANAL para a mensagem — o chamador (ex. cliente
 	// do portal) pode ter um tenant no token diferente do canal, o que faria
@@ -1564,7 +1586,7 @@ func inboundDefaultFilename(mimeType string) string {
 	}
 }
 
-func (s *MessageService) GetAttachmentDownloadURL(ctx context.Context, channelID, attachmentID string) (string, error) {
+func (s *MessageService) resolveAttachmentObjectKey(ctx context.Context, channelID, attachmentID string) (string, error) {
 	cleanID, err := sanitizeAttachmentSegment(attachmentID)
 	if err != nil {
 		return "", err
@@ -1581,9 +1603,47 @@ func (s *MessageService) GetAttachmentDownloadURL(ctx context.Context, channelID
 	if err := s.checkParticipant(ctx, ch); err != nil {
 		return "", err
 	}
-	ctx = pkgcontext.WithTenantID(ctx, ch.TenantID)
 
-	objectKey := attachmentStorageKey(ch.TenantID, channelID, cleanID)
+	return attachmentStorageKey(ch.TenantID, channelID, cleanID), nil
+}
+
+// DownloadAttachment abre o stream autenticado do anexo no storage privado, ou
+// devolve fallbackURL quando o provider não implementa DownloadService.
+func (s *MessageService) DownloadAttachment(ctx context.Context, channelID, attachmentID string) (*storage.DownloadedFile, string, error) {
+	objectKey, err := s.resolveAttachmentObjectKey(ctx, channelID, attachmentID)
+	if err != nil {
+		return nil, "", err
+	}
+	if s.storage == nil {
+		return nil, "", errors.New("storage service not configured")
+	}
+	if downloader, ok := s.storage.(storage.DownloadService); ok {
+		body, ct, size, err := downloader.Download(ctx, "toca-message-attachments", objectKey)
+		if err != nil {
+			return nil, "", err
+		}
+		return &storage.DownloadedFile{
+			Body:        body,
+			ContentType: ct,
+			Size:        size,
+			Filename:    path.Base(objectKey),
+		}, "", nil
+	}
+	url, err := s.storage.GetPresignedURL(ctx, "toca-message-attachments", objectKey, 15*time.Minute)
+	if err != nil {
+		return nil, "", err
+	}
+	return nil, url, nil
+}
+
+func (s *MessageService) GetAttachmentDownloadURL(ctx context.Context, channelID, attachmentID string) (string, error) {
+	objectKey, err := s.resolveAttachmentObjectKey(ctx, channelID, attachmentID)
+	if err != nil {
+		return "", err
+	}
+	if s.storage == nil {
+		return "", errors.New("storage service not configured")
+	}
 	storageURL, err := s.storage.GetPresignedURL(ctx, "toca-message-attachments", objectKey, 15*time.Minute)
 	if err != nil {
 		return "", err

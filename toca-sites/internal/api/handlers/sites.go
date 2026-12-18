@@ -10,6 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
+	pkgauth "github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/pagination"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/toca-sites/internal/domain/site"
@@ -239,6 +240,24 @@ func (h *SiteHandler) ReconcileMe(c *gin.Context) {
 	response.Success(c, "Sincronização da vitrine iniciada", gin.H{"started": true})
 }
 
+// PublicEntitlement expõe o recorte de plano da vitrine pública para o SSR (toca-web).
+func (h *SiteHandler) PublicEntitlement(c *gin.Context) {
+	tenantID, err := pkgauth.ResolveTenantForInternalRequest(c, c.Query("tenant_id"))
+	if err != nil {
+		switch {
+		case errors.Is(err, pkgauth.ErrInternalCrossTenant):
+			response.Forbidden(c, err.Error())
+		case errors.Is(err, pkgauth.ErrInternalTenantRequired):
+			response.ValidationError(c, err.Error())
+		default:
+			response.Unauthorized(c, err.Error())
+		}
+		return
+	}
+	entitlement := h.sites.GetPublicEntitlement(c.Request.Context(), tenantID)
+	response.Success(c, "Entitlement público do site", entitlement)
+}
+
 // PortalSite devolve a imobiliária do deal para o portal do cliente.
 // @Summary      Public site metadata for the client portal
 // @Tags         sites
@@ -287,6 +306,9 @@ func (h *SiteHandler) Leads(c *gin.Context) {
 }
 
 func writeError(c *gin.Context, err error) {
+	if response.RespondIfPlanDenied(c, err) {
+		return
+	}
 	var validation services.ValidationError
 	switch {
 	case errors.As(err, &validation):

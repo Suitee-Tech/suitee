@@ -17,4 +17,24 @@ describe("JsonTable", () => {
     expect(screen.queryByText(/\/transfers\//)).not.toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: /Imóvel/ }).length).toBeGreaterThan(0);
   });
+
+  it("traduz status ACCEPTED, tonalidades, perfis e metadados camelCase/snake_case", () => {
+    const data = JSON.stringify([
+      {
+        title: "Proposta Alpha",
+        status: "ACCEPTED",
+        role: "buyer",
+        tone: "info",
+        due_from: "2026-12-01",
+        surfaceId: "s-1",
+      },
+    ]);
+    render(<MemoryRouter><JsonTable content={data} /></MemoryRouter>);
+
+    expect(screen.getAllByText("Aceito").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Comprador").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Informativo").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Vencimento inicial").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Identificador do painel").length).toBeGreaterThan(0);
+  });
 });

@@ -12,20 +12,30 @@ fail() {
   failures=$((failures + 1))
 }
 
-# 1. O serviço clamav precisa existir no compose de produção com a porta 3310.
-if ! grep -qE '^\s+clamav:\s*$' "$repo_dir/docker-compose.prod.yml"; then
-  fail "docker-compose.prod.yml não declara o serviço clamav"
+# 1. O serviço clamav precisa existir no compose com a porta 3310 (em checkouts
+# públicos sem docker-compose.prod.yml, validamos docker-compose.yml).
+compose_file="$repo_dir/docker-compose.prod.yml"
+compose_label="docker-compose.prod.yml"
+clamav_env_pattern='CLAMAV_URL=clamav:3310'
+if [[ ! -f "$compose_file" ]]; then
+  compose_file="$repo_dir/docker-compose.yml"
+  compose_label="docker-compose.yml"
+  clamav_env_pattern='CLAMAV_URL=.*clamav:3310'
 fi
-if ! grep -q 'clamav/clamav:stable@sha256:' "$repo_dir/docker-compose.prod.yml"; then
-  fail "clamav no compose de produção não está pinado por digest (P1-16)"
+
+if ! grep -qE '^\s+clamav:\s*$' "$compose_file"; then
+  fail "$compose_label não declara o serviço clamav"
 fi
-if ! awk '/^  [a-z0-9-]+:\s*$/ { inblk=0 } /^  clamav:\s*$/ { inblk=1 } inblk' "$repo_dir/docker-compose.prod.yml" | grep -q '3310'; then
-  fail "serviço clamav não expõe a porta 3310 no compose de produção"
+if ! grep -q 'clamav/clamav:stable@sha256:' "$compose_file"; then
+  fail "clamav em $compose_label não está pinado por digest (P1-16)"
+fi
+if ! awk '/^  [a-z0-9-]+:\s*$/ { inblk=0 } /^  clamav:\s*$/ { inblk=1 } inblk' "$compose_file" | grep -q '3310'; then
+  fail "serviço clamav não expõe a porta 3310 em $compose_label"
 fi
 
 # 2. O bloco do toca-deal precisa declarar CLAMAV_URL apontando para o clamd.
-if ! awk '/^  [a-z0-9-]+:\s*$/ { inblk=0 } /^  toca-deal:\s*$/ { inblk=1 } inblk' "$repo_dir/docker-compose.prod.yml" | grep -q 'CLAMAV_URL=clamav:3310'; then
-  fail "bloco do toca-deal no compose de produção não declara CLAMAV_URL=clamav:3310"
+if ! awk '/^  [a-z0-9-]+:\s*$/ { inblk=0 } /^  toca-deal:\s*$/ { inblk=1 } inblk' "$compose_file" | grep -qE "$clamav_env_pattern"; then
+  fail "bloco do toca-deal em $compose_label não declara $clamav_env_pattern"
 fi
 
 # 3. O scanner é injetado no router do toca-deal.

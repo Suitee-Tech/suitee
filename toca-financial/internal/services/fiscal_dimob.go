@@ -456,6 +456,7 @@ func (s *FiscalService) collectDimobData(ctx context.Context, tenantID string, y
 	dealCache := map[string]*clients.DealDTO{}
 	leadCache := map[string]*clients.LeadDTO{}
 	propCache := map[string]*clients.PropertyAddressDTO{}
+	propErrCache := map[string]error{}
 
 	getContract := func(id string) *clients.ContractDTO {
 		if id == "" || s.dealClient == nil {
@@ -503,21 +504,23 @@ func (s *FiscalService) collectDimobData(ctx context.Context, tenantID string, y
 		leadCache[id] = l
 		return l
 	}
-	getProperty := func(id string) *clients.PropertyAddressDTO {
+	getProperty := func(id string) (*clients.PropertyAddressDTO, error) {
 		if id == "" || s.propertyClient == nil {
-			return nil
+			return nil, nil
 		}
 		if p, ok := propCache[id]; ok {
-			return p
+			return p, propErrCache[id]
 		}
 		p, err := s.propertyClient.GetProperty(ctx, tenantID, id)
 		if err != nil {
 			propCache[id] = nil
+			propErrCache[id] = err
 			logger.Warn("dimob.enrichment_failed", "event", "dimob.enrichment_failed", "property_id", id, "source", "core-property", "error", err.Error())
-			return nil
+			return nil, err
 		}
 		propCache[id] = p
-		return p
+		propErrCache[id] = nil
+		return p, nil
 	}
 
 	allTransfers, transfersByChargeID, saleTransfersByContract, err := s.loadTransfersForDimob(ctx, tenantID, year)
@@ -651,11 +654,7 @@ func (s *FiscalService) collectDimobData(ctx context.Context, tenantID string, y
 			base.LocadorNome, base.LocadorDoc = resolvePartyContact(base.LocadorNome, base.LocadorDoc, deal.OwnerID, getLead)
 		}
 
-		prop := getProperty(agg.propertyID)
-		applyPropertyDetails(prop, &label, &base.Endereco, &base.CEP, &base.UF, &base.CodigoMunicipio, &base.TipoImovel)
-		if strings.TrimSpace(base.Endereco) == "" || strings.TrimSpace(base.CEP) == "" {
-			out.pendingIssues = append(out.pendingIssues, fmt.Sprintf("%s: endereço/CEP do imóvel pendentes", label))
-		}
+		resolvePropertyForDimob(out, label, agg.propertyID, getProperty, &base.Endereco, &base.CEP, &base.UF, &base.CodigoMunicipio, &base.TipoImovel)
 
 		if len(owners) > 1 {
 			splitRentals := splitRentalByOwners(base, agg.monthlyRentCents, agg.monthlyCommCents, agg.monthlyTaxCents, owners)
@@ -680,7 +679,7 @@ func (s *FiscalService) collectSaleOperations(
 	out *dimobCollectedData,
 	getDeal func(string) *clients.DealDTO,
 	getLead func(string) *clients.LeadDTO,
-	getProperty func(string) *clients.PropertyAddressDTO,
+	getProperty func(string) (*clients.PropertyAddressDTO, error),
 	paidInYear map[string]int64,
 	totalPaid map[string]int64,
 	saleTransfers map[string][]*transfer.OwnerTransfer,
@@ -744,12 +743,12 @@ func (s *FiscalService) collectSaleOperations(
 		dataContrato := contractDateDDMMAAAA(ctr)
 		label := contractDisplayLabel("contrato de venda", ctr, ctr.ID)
 
-		var endereco, cep, uf, municipio, tipo string
-		prop := getProperty(ctr.PropertyID)
-		applyPropertyDetails(prop, &label, &endereco, &cep, &uf, &municipio, &tipo)
-		if strings.TrimSpace(endereco) == "" || strings.TrimSpace(cep) == "" {
-			out.pendingIssues = append(out.pendingIssues, fmt.Sprintf("%s: endereço/CEP do imóvel pendentes", label))
+		propID := strings.TrimSpace(ctr.PropertyID)
+		if propID == "" && deal != nil {
+			propID = strings.TrimSpace(deal.PropertyID)
 		}
+		var endereco, cep, uf, municipio, tipo string
+		resolvePropertyForDimob(out, label, propID, getProperty, &endereco, &cep, &uf, &municipio, &tipo)
 
 		kind := strings.ToLower(strings.TrimSpace(ctr.SaleDimobKind))
 		if kind == "construction" || kind == "incorporacao" || kind == "r03" {
@@ -1374,6 +1373,24 @@ func (s *FiscalService) fillPartiesFromSignatories(ctr *clients.ContractDTO, r *
 			}
 		}
 	}
+}
+
+func resolvePropertyForDimob(
+	out *dimobCollectedData,
+	label, propID string,
+	getProperty func(string) (*clients.PropertyAddressDTO, error),
+	endereco, cep, uf, municipio, tipo *string,
+) {
+	prop, err := getProperty(strings.TrimSpace(propID))
+	applyPropertyDetails(prop, &label, endereco, cep, uf, municipio, tipo)
+	if strings.TrimSpace(*endereco) != "" && strings.TrimSpace(*cep) != "" {
+		return
+	}
+	if err != nil && !strings.Contains(err.Error(), "status: 404") {
+		out.pendingIssues = append(out.pendingIssues, fmt.Sprintf("%s: falha ao consultar imóvel no serviço de imóveis", label))
+		return
+	}
+	out.pendingIssues = append(out.pendingIssues, fmt.Sprintf("%s: endereço/CEP do imóvel pendentes", label))
 }
 
 func applyPropertyDetails(prop *clients.PropertyAddressDTO, label, endereco, cep, uf, municipio, tipo *string) {

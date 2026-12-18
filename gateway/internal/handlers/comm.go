@@ -2,6 +2,7 @@ package handlers
 
 import (
 	gwconfig "github.com/oginoino/toca/gateway/internal/config"
+	gwmiddleware "github.com/oginoino/toca/gateway/internal/middleware"
 	"github.com/oginoino/toca/gateway/internal/services/proxy"
 
 	"github.com/gin-gonic/gin"
@@ -37,9 +38,11 @@ func RegisterComm(r *gin.Engine, cfg gwconfig.Config, pxy *proxy.Service) {
 	r.Any("/uploads/*path", pxy.ReverseProxy(cfg.CommServiceURL))
 
 	// ── OpenWA / WhatsApp ────────────────────────────────────────────────────
-	// Sessão WhatsApp por tenant (requer JWT — validado pelo toca-comm).
-	r.Any("/api/v1/comm/whatsapp/session", pxy.ReverseProxy(cfg.CommServiceURL))
-	r.Any("/api/v1/comm/whatsapp/session/*path", pxy.ReverseProxy(cfg.CommServiceURL))
+	// Sessão WhatsApp por tenant (requer JWT — validado pelo toca-comm — e
+	// feature "whatsapp" disponível no plano Pro).
+	whatsappAccess := gwmiddleware.RequirePlanFeature(cfg.FinancialServiceURL, "whatsapp", cfg.PlanAccessEnabled, false)
+	r.Any("/api/v1/comm/whatsapp/session", whatsappAccess, pxy.ReverseProxy(cfg.CommServiceURL))
+	r.Any("/api/v1/comm/whatsapp/session/*path", whatsappAccess, pxy.ReverseProxy(cfg.CommServiceURL))
 
 	// Webhook inbound do OpenWA — sem JWT, autenticado por HMAC-SHA256
 	// (X-OpenWA-Signature). O container openwa chama esta URL diretamente.

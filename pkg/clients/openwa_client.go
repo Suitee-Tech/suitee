@@ -151,7 +151,7 @@ type OpenWASession struct {
 	InternalUUID string              `json:"internal_uuid,omitempty"` // "id" interno do OpenWA (UUID gerado pelo OpenWA)
 	Status       OpenWASessionStatus `json:"status"`
 	QRCode       string              `json:"qr_code,omitempty"`    // base64 PNG quando status = QR_REQUIRED
-	Phone        string              `json:"phone,omitempty"`       // número conectado (ex.: "5511920897534")
+	Phone        string              `json:"phone,omitempty"`       // número conectado (ex.: "5511999990000")
 	PushName     string              `json:"push_name,omitempty"`   // nome do perfil WhatsApp
 	ConnectedAt    *time.Time        `json:"connected_at,omitempty"`    // timestamp da última conexão bem-sucedida
 	DisconnectedAt *time.Time        `json:"disconnected_at,omitempty"` // timestamp da última desconexão
@@ -165,7 +165,7 @@ func NewOpenWAClient(cfg OpenWAConfig) (*OpenWAClient, error) {
 	}
 	timeout := cfg.Timeout
 	if timeout <= 0 {
-		timeout = 15 * time.Second
+		timeout = 8 * time.Second
 	}
 	httpCl := cfg.HTTPClient
 	if httpCl == nil {
@@ -196,7 +196,7 @@ func NewOpenWAClient(cfg OpenWAConfig) (*OpenWAClient, error) {
 // Retorna (nil, ErrOpenWANotConfigured) quando o ambiente não tem OpenWA
 // configurado — sinal legítimo para o caller desabilitar o canal.
 func NewOpenWAClientFromEnv() (*OpenWAClient, error) {
-	timeoutSec := 15
+	timeoutSec := 8
 	if v := os.Getenv("OPENWA_TIMEOUT_SECONDS"); v != "" {
 		if parsed, err := strconv.Atoi(v); err == nil && parsed > 0 {
 			timeoutSec = parsed
@@ -385,7 +385,7 @@ func (c *OpenWAClient) GetSessionStatus(ctx context.Context, sessionID string) (
 				PushName:     s.PushName,
 			}
 			// Se status é qr_ready, buscar o QR code separadamente
-			if s.Status == "qr_ready" {
+			if sess.Status == OpenWASessionStatusQRRequired {
 				sess.QRCode = c.fetchQRCode(ctx, s.ID)
 			}
 			return sess, nil
@@ -434,18 +434,25 @@ func (c *OpenWAClient) fetchQRCode(ctx context.Context, sessionUUID string) stri
 	return qr
 }
 
-// CreateSession inicia (ou reinicia) a sessão do tenant no OpenWA.
+// CreateSession inicia (ou reconecta) a sessão do tenant no OpenWA.
 // A resposta pode vir com status QR_REQUIRED — o caller deve exibir o QRCode
-// para o tenant escanear. Idempotente: se a sessão já existe, retorna o status atual.
+// para o tenant escanear. Idempotente: se a sessão já está conectada ou já tem
+// QR ativo, retorna o estado atual sem reiniciar o socket.
 func (c *OpenWAClient) CreateSession(ctx context.Context, sessionID string) (*OpenWASession, error) {
 	// 1. Verificar se já existe uma sessão com esse nome
 	existing, err := c.GetSessionStatus(ctx, sessionID)
 	if err == nil {
-		// Sessão já existe — se não está conectada, tentar (re)iniciar
-		if existing.Status != OpenWASessionStatusConnected {
-			return c.startExistingSession(ctx, sessionID)
+		if existing.Status == OpenWASessionStatusConnected {
+			return existing, nil
 		}
-		return existing, nil
+		if existing.Status == OpenWASessionStatusQRRequired && existing.QRCode != "" {
+			return existing, nil
+		}
+		if existing.Status == OpenWASessionStatusInitializing {
+			return c.waitForQRReady(ctx, sessionID, existing)
+		}
+		// Sessão parada/desconectada ou qr_ready sem código — iniciar
+		return c.startExistingSession(ctx, sessionID)
 	}
 	if !errors.Is(err, ErrOpenWASessionNotFound) {
 		return nil, err
@@ -502,12 +509,56 @@ func (c *OpenWAClient) CreateSession(ctx context.Context, sessionID string) (*Op
 	}
 
 	// Se já está em qr_ready, buscar o QR code
-	if result.Status == "qr_ready" {
+	if sess.Status == OpenWASessionStatusQRRequired {
 		sess.QRCode = c.fetchQRCode(ctx, result.ID)
 		sess.Status = OpenWASessionStatusQRRequired
+	} else if sess.Status == OpenWASessionStatusInitializing {
+		return c.waitForQRReady(ctx, sessionID, sess)
 	}
 
 	return sess, nil
+}
+
+// waitForQRReady aguarda brevemente (até ~4s) pela emissão inicial do QR Code
+// do Baileys após POST /start, evitando devolver LOADING com qr_code vazio quando
+// o QR fica pronto em ~1.5-2s. Respeita o cancelamento de ctx.
+func (c *OpenWAClient) waitForQRReady(ctx context.Context, sessionName string, fallback *OpenWASession) (*OpenWASession, error) {
+	const (
+		pollInterval = 500 * time.Millisecond
+		maxWait      = 4 * time.Second
+	)
+	deadline := time.NewTimer(maxWait)
+	defer deadline.Stop()
+	ticker := time.NewTicker(pollInterval)
+	defer ticker.Stop()
+
+	last := fallback
+	for {
+		select {
+		case <-ctx.Done():
+			if last != nil {
+				return last, nil
+			}
+			return nil, ctx.Err()
+		case <-deadline.C:
+			if last != nil {
+				return last, nil
+			}
+			return c.GetSessionStatus(ctx, sessionName)
+		case <-ticker.C:
+			current, err := c.GetSessionStatus(ctx, sessionName)
+			if err != nil {
+				continue
+			}
+			last = current
+			if current.Status == OpenWASessionStatusConnected {
+				return current, nil
+			}
+			if current.Status == OpenWASessionStatusQRRequired && current.QRCode != "" {
+				return current, nil
+			}
+		}
+	}
 }
 
 // startExistingSession aciona POST /api/sessions/:id/start para uma sessão existente.
@@ -577,17 +628,22 @@ func (c *OpenWAClient) startExistingSession(ctx context.Context, sessionName str
 	}
 
 	if startResp.StatusCode < 200 || startResp.StatusCode >= 300 {
-		// 400 "Session is already starting" — estado transitório válido.
-		// Retornar o status atual da sessão em vez de erro.
+		// 400 "Session is already starting" / "Session is already started" — estado transitório ou QR ativo.
+		// Retornar o status atual (aguardando brevemente caso ainda esteja inicializando).
 		if startResp.StatusCode == 400 {
 			var errBody struct {
 				Message string `json:"message"`
 			}
 			_ = json.Unmarshal(startBody, &errBody)
-			if strings.Contains(strings.ToLower(errBody.Message), "already starting") ||
-				strings.Contains(strings.ToLower(errBody.Message), "already initializing") {
-				// Buscar status atual
-				return c.GetSessionStatus(ctx, sessionName)
+			lowerMsg := strings.ToLower(errBody.Message)
+			if strings.Contains(lowerMsg, "already started") ||
+				strings.Contains(lowerMsg, "already starting") ||
+				strings.Contains(lowerMsg, "already initializing") {
+				current, statusErr := c.GetSessionStatus(ctx, sessionName)
+				if statusErr == nil && current.Status == OpenWASessionStatusInitializing {
+					return c.waitForQRReady(ctx, sessionName, current)
+				}
+				return current, statusErr
 			}
 		}
 		return nil, fmt.Errorf("%w: start status=%d raw=%s", ErrOpenWAAPIError, startResp.StatusCode, truncate(string(startBody), 200))
@@ -607,9 +663,11 @@ func (c *OpenWAClient) startExistingSession(ctx context.Context, sessionName str
 		InternalUUID: result.ID, // UUID interno do OpenWA para lookup de webhooks
 		Status:       openWAStatusToCanonical(result.Status),
 	}
-	if result.Status == "qr_ready" {
+	if sess.Status == OpenWASessionStatusQRRequired {
 		sess.QRCode = c.fetchQRCode(ctx, result.ID)
 		sess.Status = OpenWASessionStatusQRRequired
+	} else if sess.Status == OpenWASessionStatusInitializing {
+		return c.waitForQRReady(ctx, sessionName, sess)
 	}
 	return sess, nil
 }

@@ -237,17 +237,17 @@ func (s *EmailService) sendTemplateEmail(ctx context.Context, to, templateID str
 }
 
 func (s *EmailService) SendWelcomeEmail(ctx context.Context, email, name, appURL string) error {
+	htmlContent := s.buildEmailHTML(
+		"Bem-vindo à Suitee",
+		fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Olá <strong>%s</strong>,</p><p style='margin: 0 0 32px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Sua conta está pronta. Use o botão abaixo para acessar a plataforma.</p>", html.EscapeString(name)),
+		"Acessar Suitee",
+		appURL,
+		"Este é um e-mail automático de boas-vindas.",
+	)
 	// O template do Resend não existe no SMTP local. No compose local
 	// (SMTP_HOST=host.docker.internal) o fluxo de cadastro também precisa
 	// aparecer no Mailpit.
 	if s.smtpEnabled() {
-		htmlContent := s.buildEmailHTML(
-			"Bem-vindo à Suitee",
-			fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Olá <strong>%s</strong>,</p><p style='margin: 0 0 32px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Sua conta está pronta. Use o botão abaixo para acessar a plataforma.</p>", html.EscapeString(name)),
-			"Acessar Suitee",
-			appURL,
-			"Este é um e-mail automático de boas-vindas.",
-		)
 		return s.SendRawEmail(ctx, email, "Bem-vindo à Suitee", htmlContent)
 	}
 
@@ -257,7 +257,10 @@ func (s *EmailService) SendWelcomeEmail(ctx context.Context, email, name, appURL
 		"SUITEE_URL": appURL,
 		"LOGO_URL":   s.logoURL(),
 	}
-	return s.sendTemplateEmail(ctx, email, "fc0c800d-ebad-46bf-96f5-279b9f08ef5b", variables)
+	if err := s.sendTemplateEmail(ctx, email, "fc0c800d-ebad-46bf-96f5-279b9f08ef5b", variables); err == nil {
+		return nil
+	}
+	return s.SendRawEmail(ctx, email, "Bem-vindo à Suitee", htmlContent)
 }
 
 func (s *EmailService) SendPasswordResetEmail(ctx context.Context, email, resetURL string) error {
@@ -284,14 +287,14 @@ func (s *EmailService) SendPasswordResetEmail(ctx context.Context, email, resetU
 }
 
 func (s *EmailService) SendInvitationEmail(ctx context.Context, email, companyName, inviteURL string) error {
+	htmlContent := s.buildEmailHTML(
+		"Convite para a Suitee",
+		fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Você foi convidado(a) para participar da operação da <strong>%s</strong> na Suitee.</p>", html.EscapeString(companyName)),
+		"Aceitar convite",
+		inviteURL,
+		"Se você não esperava este convite, ignore esta mensagem.",
+	)
 	if s.smtpEnabled() {
-		htmlContent := s.buildEmailHTML(
-			"Convite para a Suitee",
-			fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Você foi convidado(a) para participar da operação da <strong>%s</strong> na Suitee.</p>", html.EscapeString(companyName)),
-			"Aceitar convite",
-			inviteURL,
-			"Se você não esperava este convite, ignore esta mensagem.",
-		)
 		return s.SendRawEmail(ctx, email, "Convite para a Suitee", htmlContent)
 	}
 
@@ -302,7 +305,10 @@ func (s *EmailService) SendInvitationEmail(ctx context.Context, email, companyNa
 		"SUITEE_URL":   inviteURL,
 		"LOGO_URL":     s.logoURL(),
 	}
-	return s.sendTemplateEmail(ctx, email, "0551da37-6822-4675-b08f-9d2b9d0ee87b", variables)
+	if err := s.sendTemplateEmail(ctx, email, "0551da37-6822-4675-b08f-9d2b9d0ee87b", variables); err == nil {
+		return nil
+	}
+	return s.SendRawEmail(ctx, email, "Convite para a Suitee", htmlContent)
 }
 
 // SendClientInvitationEmail sends an email to the client with a magic link
@@ -391,6 +397,79 @@ func (s *EmailService) SendOTPEmail(ctx context.Context, to string, code string)
 	})
 	if err != nil {
 		logger.Error("Failed to send otp email", "error", err)
+		return err
+	}
+
+	return nil
+}
+
+// SendVerificationCodeEmail envia o código de 6 dígitos para confirmação do
+// endereço de e-mail no cadastro / login (Cognito + Resend).
+func (s *EmailService) SendVerificationCodeEmail(ctx context.Context, to string, code string) error {
+	htmlContent := s.buildEmailHTML(
+		"Confirme seu e-mail na Suitee",
+		fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Use o código abaixo para confirmar seu endereço de e-mail e ativar o acesso à sua conta:</p><div style='background-color: #f3f4f6; border-radius: 8px; padding: 16px; text-align: center; margin-bottom: 32px;'><span style='font-size: 32px; font-weight: 700; color: #111827; letter-spacing: 6px;'>%s</span></div>", html.EscapeString(code)),
+		"",
+		"",
+		"Este código é válido por 15 minutos. Se você não criou uma conta na Suitee, ignore este e-mail.",
+	)
+
+	err := s.sendEmail(ctx, resendEmailRequest{
+		From:    s.cfg.FromAddress,
+		To:      []string{to},
+		Subject: "Código de confirmação de e-mail · Suitee",
+		HTML:    htmlContent,
+	})
+	if err != nil {
+		logger.Error("Failed to send verification code email", "error", err)
+		return err
+	}
+
+	return nil
+}
+
+// SendSecurityCodeEmail envia o código de 6 dígitos de segundo fator (2FA / operação sensível).
+func (s *EmailService) SendSecurityCodeEmail(ctx context.Context, to string, code string) error {
+	htmlContent := s.buildEmailHTML(
+		"Código de segurança da sua conta",
+		fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Use o código de segurança abaixo para concluir a verificação em duas etapas na Suitee:</p><div style='background-color: #f3f4f6; border-radius: 8px; padding: 16px; text-align: center; margin-bottom: 32px;'><span style='font-size: 32px; font-weight: 700; color: #111827; letter-spacing: 6px;'>%s</span></div>", html.EscapeString(code)),
+		"",
+		"",
+		"Este código é válido por 10 minutos e não deve ser compartilhado. Se você não iniciou esta tentativa de acesso, recomendamos alterar sua senha imediatamente.",
+	)
+
+	err := s.sendEmail(ctx, resendEmailRequest{
+		From:    s.cfg.FromAddress,
+		To:      []string{to},
+		Subject: "Código de segurança · Suitee",
+		HTML:    htmlContent,
+	})
+	if err != nil {
+		logger.Error("Failed to send security code email", "error", err)
+		return err
+	}
+
+	return nil
+}
+
+// SendPortalActivationEmail envia o código de 6 dígitos para ativação do primeiro acesso com senha no Portal do Cliente.
+func (s *EmailService) SendPortalActivationEmail(ctx context.Context, to string, code string) error {
+	htmlContent := s.buildEmailHTML(
+		"Ative sua conta no Portal do Cliente",
+		fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Use o código abaixo para confirmar seu e-mail e definir sua senha de acesso ao Portal do Cliente Suitee:</p><div style='background-color: #f3f4f6; border-radius: 8px; padding: 16px; text-align: center; margin-bottom: 32px;'><span style='font-size: 32px; font-weight: 700; color: #111827; letter-spacing: 6px;'>%s</span></div>", html.EscapeString(code)),
+		"",
+		"",
+		"Este código é válido por 15 minutos. Se você não solicitou a ativação da sua conta no portal, ignore este e-mail.",
+	)
+
+	err := s.sendEmail(ctx, resendEmailRequest{
+		From:    s.cfg.FromAddress,
+		To:      []string{to},
+		Subject: "Ativação do Portal do Cliente · Suitee",
+		HTML:    htmlContent,
+	})
+	if err != nil {
+		logger.Error("Failed to send portal activation email", "error", err)
 		return err
 	}
 

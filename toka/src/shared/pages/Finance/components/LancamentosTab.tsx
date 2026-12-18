@@ -15,6 +15,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
 import { Button } from "../../../ui/button";
+import { MetricValue } from "../../../ui/metric-value";
 import { MoneyInput } from "../../../ui/money-input";
 import { PercentInput } from "../../../ui/percent-input";
 import { formatCurrency } from "../presentation";
@@ -247,10 +248,10 @@ export function LancamentosTab({
                 </p>
               </div>
             </div>
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
               {summaryStats.map((stat, i) => (
                 <div key={i} className="bg-card rounded-2xl border border-border p-4 shadow-sm min-w-0">
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
                     <div className={clsx("w-10 h-10 shrink-0 rounded-xl flex items-center justify-center", stat.iconBg)}>
                       <stat.icon className={clsx("w-5 h-5", stat.iconColor)} />
                     </div>
@@ -258,9 +259,7 @@ export function LancamentosTab({
                       <p className="text-micro font-bold text-muted-foreground uppercase tracking-wider truncate">
                         {stat.label}
                       </p>
-                      <p className="text-xl font-bold text-foreground mt-0.5 break-words leading-tight">
-                        {stat.value}
-                      </p>
+                      <MetricValue value={stat.value} size="md" wrapperClassName="mt-0.5" className="text-foreground" />
                     </div>
                   </div>
                 </div>

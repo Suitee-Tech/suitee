@@ -12,7 +12,7 @@ const access = (tier: string, features: string[]) => ({
   subscription_enabled: true,
   entitled: true,
   status: "ACTIVE",
-  plan: { tier, name: tier, amount_cents: 98700, cycle: "MONTHLY", description: "", limits: { leads: 1000, properties: 3000, users: 20 }, contact_only: false, trial_days: 15 },
+  plan: { tier, name: tier, amount_cents: 9700, cycle: "MONTHLY", description: "", limits: { leads: 1000, properties: 3000, users: 20 }, contact_only: false, trial_days: 15 },
   features,
 });
 

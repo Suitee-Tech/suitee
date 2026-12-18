@@ -1,7 +1,7 @@
 # Triagem dos advisors de performance do Supabase (P2-08)
 
 Data da triagem: 03/10/2026, contra o banco vivo do **beta**
-(`ubmfdrpghhfepziroxow`). As observações valem como snapshot; decisões de
+(`<beta-project-ref>`). As observações valem como snapshot; decisões de
 remoção exigem a janela descrita abaixo — **nada é removido
 automaticamente**.
 

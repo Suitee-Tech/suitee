@@ -17,7 +17,8 @@ type PasswordResetToken struct {
 }
 
 type ForgotPasswordRequest struct {
-	Email string `json:"email" validate:"required,email"`
+	Email  string `json:"email" validate:"required,email"`
+	Portal bool   `json:"portal,omitempty"`
 }
 
 // ResetPasswordWithSessionRequest carrega a SESSÃO DE RECUPERAÇÃO que o link do
@@ -51,4 +52,31 @@ func (r *ResetPasswordWithSessionRequest) Validate() error {
 		return errors.New("informe o token_hash ou a sessão de recuperação")
 	}
 	return nil
+}
+
+type VerifyEmailRequest struct {
+	Email    string `json:"email" validate:"required,email"`
+	Code     string `json:"code" validate:"required,len=6,numeric"`
+	Password string `json:"password,omitempty"`
+}
+
+func (r *VerifyEmailRequest) Validate() error {
+	r.Email = strings.ToLower(strings.TrimSpace(r.Email))
+	r.Code = strings.TrimSpace(r.Code)
+	return validate.Struct(r)
+}
+
+type ResendEmailVerificationRequest struct {
+	Email string `json:"email" validate:"required,email"`
+}
+
+func (r *ResendEmailVerificationRequest) Validate() error {
+	r.Email = strings.ToLower(strings.TrimSpace(r.Email))
+	return validate.Struct(r)
+}
+
+type RegisterOutcome struct {
+	Tokens               *TokenPair `json:"-"`
+	RequiresVerification bool       `json:"requires_verification"`
+	Email                string     `json:"email,omitempty"`
 }

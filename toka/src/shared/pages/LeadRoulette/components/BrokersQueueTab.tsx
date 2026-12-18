@@ -4,6 +4,7 @@ import { Users, Clock, RefreshCw, Search, Settings, Building2, UserCheck, Activi
 import { Button } from "../../../ui/button";
 import { MediaImage } from "../../../components/MediaImage";
 import { NativeSelect } from "../../../ui/native-select";
+import { MetricValue } from "../../../ui/metric-value";
 
 type BrokerRow = {
   id: string;
@@ -76,49 +77,49 @@ export function BrokersQueueTab({
   return (
     <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="space-y-6">
       {!focusMode && (
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-          <div className="bg-card p-6 rounded-2xl border border-border shadow-sm flex flex-col gap-4">
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-full bg-status-ok-soft flex items-center justify-center">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 lg:gap-6">
+          <div className="min-w-0 bg-card p-6 rounded-2xl border border-border shadow-sm flex flex-col gap-4">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-8 h-8 rounded-full bg-status-ok-soft flex items-center justify-center shrink-0">
                 <UserCheck className="w-4 h-4 text-status-ok" />
               </div>
-              <span className="text-sm font-medium text-muted-foreground">Corretores Online</span>
+              <span className="text-sm font-medium text-muted-foreground truncate">Corretores Online</span>
             </div>
-            <h2 className="text-3xl font-bold text-foreground">
+            <MetricValue as="h2" size="xl" className="text-foreground">
               {onlineBrokersCount} <span className="text-sm font-medium text-muted-foreground">/ {activeBrokersCount} ativos</span>
-            </h2>
+            </MetricValue>
           </div>
 
-          <div className="bg-card p-6 rounded-2xl border border-border shadow-sm flex flex-col gap-4">
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-full bg-primary-50 flex items-center justify-center">
+          <div className="min-w-0 bg-card p-6 rounded-2xl border border-border shadow-sm flex flex-col gap-4">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-8 h-8 rounded-full bg-primary-50 flex items-center justify-center shrink-0">
                 <Activity className="w-4 h-4 text-primary-600" />
               </div>
-              <span className="text-sm font-medium text-muted-foreground">Leads Hoje</span>
+              <span className="text-sm font-medium text-muted-foreground truncate">Leads Hoje</span>
             </div>
-            <h2 className="text-3xl font-bold text-foreground">{leadsHojeReal}</h2>
+            <MetricValue as="h2" value={leadsHojeReal} size="xl" className="text-foreground" />
           </div>
 
-          <div className="bg-card p-6 rounded-2xl border border-border shadow-sm flex flex-col gap-4">
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-full bg-status-warning-soft flex items-center justify-center">
+          <div className="min-w-0 bg-card p-6 rounded-2xl border border-border shadow-sm flex flex-col gap-4">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-8 h-8 rounded-full bg-status-warning-soft flex items-center justify-center shrink-0">
                 <Clock className="w-4 h-4 text-status-warning" />
               </div>
-              <span className="text-sm font-medium text-muted-foreground">Tempo Médio (SLA)</span>
+              <span className="text-sm font-medium text-muted-foreground truncate">Tempo Médio (SLA)</span>
             </div>
-            <h2 className="text-3xl font-bold text-foreground">{slaMedioHoje}</h2>
+            <MetricValue as="h2" value={slaMedioHoje} size="xl" className="text-foreground" />
           </div>
 
-          <div className="bg-card p-6 rounded-2xl border border-border shadow-sm flex flex-col gap-4">
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-full bg-status-critical-soft flex items-center justify-center">
+          <div className="min-w-0 bg-card p-6 rounded-2xl border border-border shadow-sm flex flex-col gap-4">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-8 h-8 rounded-full bg-status-critical-soft flex items-center justify-center shrink-0">
                 <RefreshCw className="w-4 h-4 text-status-critical" />
               </div>
-              <span className="text-sm font-medium text-muted-foreground">Redirecionados (Hoje)</span>
+              <span className="text-sm font-medium text-muted-foreground truncate">Redirecionados (Hoje)</span>
             </div>
-            <h2 className="text-3xl font-bold text-foreground">
+            <MetricValue as="h2" size="xl" className="text-foreground">
               {redirecionadosHojeCount} <span className="text-sm font-medium text-muted-foreground">({pctRedirecionados}%)</span>
-            </h2>
+            </MetricValue>
           </div>
         </div>
       )}

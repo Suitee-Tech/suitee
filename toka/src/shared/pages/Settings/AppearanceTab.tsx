@@ -20,6 +20,8 @@ import {
 } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
+import { Badge } from "../../ui/badge";
+import { PlanActionButton } from "../../components/subscription/PlanActionButton";
 import { useTheme, type ThemeSettings, DEFAULT_THEME } from "../../context/ThemeContext";
 import { useOptionalAuth } from "../../context/AuthContext";
 import { Button } from "../../ui/button";
@@ -173,8 +175,6 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void; onClean?
     },
   }));
 
-  const [verifyingDomain, setVerifyingDomain] = useState(false);
-
   useEffect(() => {
     const pending = hasPendingAppearance(tenantId);
     setHasPending(pending);
@@ -216,15 +216,6 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void; onClean?
       updateTheme(key, patch[key as keyof AppearanceSettings] as any);
     });
     applyPendingPatch(patch);
-  };
-
-  const handleVerifyDomain = () => {
-    setVerifyingDomain(true);
-    setTimeout(() => {
-      setVerifyingDomain(false);
-      update("domainVerified", true);
-      toast.success("Dominio verificado com sucesso!");
-    }, 2000);
   };
 
   const [uploadingBanner, setUploadingBanner] = useState(false);
@@ -581,41 +572,34 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void; onClean?
         </div>
       </SectionCard>
 
-      <SectionCard title="Dominio Personalizado" subtitle="Acesse o CRM atraves do seu proprio dominio" delay={0.1}>
-        <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row gap-3">
-            <div className="flex-1">
-              <SettingsInput ariaLabel="Domínio personalizado" value={settings.customDomain} onChange={(v) => update("customDomain", v)} icon={<Globe className="w-4 h-4" />} />
-            </div>
-            <Button
-              onClick={handleVerifyDomain}
-              disabled={verifyingDomain || settings.domainVerified}
-              loading={verifyingDomain}
-              loadingText="Verificando..."
-              className={clsx(
-                "shrink-0",
-                settings.domainVerified &&
-                  "bg-status-ok-soft text-status-ok border border-status-ok/30 hover:bg-status-ok-soft",
-              )}
-            >
-              {settings.domainVerified ? (
-                <>
-                  <CheckCircle2 className="w-4 h-4" /> Verificado
-                </>
-              ) : (
-                "Verificar Dominio"
-              )}
-            </Button>
-          </div>
-          {!settings.domainVerified && (
-            <div className="flex items-start gap-2 bg-status-warning-soft text-status-warning p-4 rounded-xl border border-status-warning/30">
-              <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
-              <p className="text-sm">
-                Configure o registro CNAME no seu provedor de dominio (Registro.br, Cloudflare, etc) apontando para{" "}
-                <strong>cname.suiteecrm.com</strong>.
+      <SectionCard
+        title="Domínio Próprio e Vitrine Pública"
+        subtitle="Endereço da imobiliária e opções de domínio personalizado"
+        delay={0.1}
+      >
+        <div className="flex flex-col gap-4 rounded-xl border border-border bg-muted/40 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <Globe className="w-4 h-4 text-primary" aria-hidden="true" />
+              <p className="text-sm font-semibold text-foreground">
+                Domínio próprio (ex.: www.suaimobiliaria.com.br)
               </p>
+              <Badge variant="neutral">Enterprise sob consulta</Badge>
             </div>
-          )}
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              Todos os planos já publicam em subdomínio dedicado em{" "}
+              <strong className="text-foreground">Site de imóveis</strong>. O apontamento de domínio
+              próprio é habilitado exclusivamente sob consulta no plano Enterprise.
+            </p>
+          </div>
+          <div className="flex shrink-0 flex-wrap gap-2">
+            <PlanActionButton variant="outline" size="sm" to="/site">
+              Configurar vitrine
+            </PlanActionButton>
+            <PlanActionButton size="sm" to="/assinatura">
+              Ver plano Enterprise
+            </PlanActionButton>
+          </div>
         </div>
       </SectionCard>
 

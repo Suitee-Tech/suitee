@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Button } from "../../../shared/ui/button";
 import { Input } from "../../../shared/ui/input";
 import { Textarea } from "../../../shared/ui/textarea";
-import { settingsService } from "../../../shared/services/settings.service";
+import { portalService } from "../services/portal.service";
 import { usePortalAuth } from "../context/PortalAuthContext";
 
 const EXPECTED_CONFIRM = "EXCLUIR MINHA CONTA";
@@ -25,7 +25,7 @@ export function DeleteAccountCard() {
     if (!canSubmit) return;
     setSubmitting(true);
     try {
-      const result = (await settingsService.deleteMyAccount(EXPECTED_CONFIRM, reason.trim() || undefined)) as {
+      const result = (await portalService.deleteMyAccount(EXPECTED_CONFIRM, reason.trim() || undefined)) as {
         failed?: string[];
       };
       if (result?.failed?.length) {

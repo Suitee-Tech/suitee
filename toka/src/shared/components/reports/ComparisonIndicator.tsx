@@ -1,6 +1,7 @@
 import { clsx } from "clsx";
 import { TrendingUp, TrendingDown, Minus, ArrowRight } from "lucide-react";
 import { useTheme } from "../../context/ThemeContext";
+import { MetricValue } from "../../ui/metric-value";
 
 interface ComparisonIndicatorProps {
   currentValue: number;
@@ -60,7 +61,7 @@ export function ComparisonIndicator({
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
         <div className="min-w-0 text-center sm:flex-1">
           <p className={clsx("text-micro font-bold uppercase tracking-wider mb-1", "text-muted-foreground")}>{previousLabel}</p>
-          <p className={clsx("truncate text-lg font-bold", "text-muted-foreground")} title={format(previousValue)}>{format(previousValue)}</p>
+          <MetricValue value={format(previousValue)} size="sm" className="text-muted-foreground" title={format(previousValue)} />
         </div>
 
         <div className="flex flex-col items-center gap-1">
@@ -82,7 +83,7 @@ export function ComparisonIndicator({
 
         <div className="min-w-0 text-center sm:flex-1">
           <p className={clsx("text-micro font-bold uppercase tracking-wider mb-1", "text-muted-foreground")}>{label}</p>
-          <p className={clsx("truncate text-lg font-bold", "text-foreground")} title={format(currentValue)}>{format(currentValue)}</p>
+          <MetricValue value={format(currentValue)} size="sm" className="text-foreground" title={format(currentValue)} />
         </div>
       </div>
       {label && hasBaseline && (

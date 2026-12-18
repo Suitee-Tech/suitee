@@ -193,3 +193,57 @@ func TestResendContract_OpensCircuitAfterConsecutiveFailures(t *testing.T) {
 		t.Fatalf("open circuit should reject locally: calls=%d", got)
 	}
 }
+
+func TestResendContract_WelcomeAndInvitationFallbackToRawHTML(t *testing.T) {
+	var rawSubjects []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		if _, hasTemplate := body["template"]; hasTemplate {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"name":"not_found","message":"template not found"}`))
+			return
+		}
+		if subj, _ := body["subject"].(string); subj != "" {
+			rawSubjects = append(rawSubjects, subj)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"email_fallback_ok"}`))
+	}))
+	defer server.Close()
+
+	service := newResendContractService(server)
+	if err := service.SendWelcomeEmail(context.Background(), "ana@example.com", "Ana", "https://app.suitee.com.br"); err != nil {
+		t.Fatalf("SendWelcomeEmail fallback: %v", err)
+	}
+	if err := service.SendInvitationEmail(context.Background(), "ana@example.com", "Cariri Imóveis", "https://app.suitee.com.br/invite?token=xyz"); err != nil {
+		t.Fatalf("SendInvitationEmail fallback: %v", err)
+	}
+	if len(rawSubjects) != 2 || rawSubjects[0] != "Bem-vindo à Suitee" || rawSubjects[1] != "Convite para a Suitee" {
+		t.Fatalf("unexpected fallback subjects: %v", rawSubjects)
+	}
+}
+
+func TestResendContract_SendVerificationCodeEmail(t *testing.T) {
+	var capturedBody map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&capturedBody); err != nil {
+			t.Fatal(err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"email_verify_1"}`))
+	}))
+	defer server.Close()
+
+	service := newResendContractService(server)
+	if err := service.SendVerificationCodeEmail(context.Background(), "ana@example.com", "654321"); err != nil {
+		t.Fatalf("SendVerificationCodeEmail: %v", err)
+	}
+	htmlBody, _ := capturedBody["html"].(string)
+	if !strings.Contains(htmlBody, "654321") {
+		t.Fatalf("expected verification code in HTML email body")
+	}
+}

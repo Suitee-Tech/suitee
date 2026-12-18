@@ -13,6 +13,9 @@ import {
   formatChannelTime,
   getInitials,
 } from "./presentation";
+import { useSubscriptionAccess } from "../../context/SubscriptionAccessContext";
+import { PremiumFeatureBadge } from "../../components/subscription/PremiumFeatureBadge";
+import { PlanActionButton } from "../../components/subscription/PlanActionButton";
 
 interface ChannelSidebarProps {
   activeChannelId: string | null;
@@ -91,6 +94,9 @@ export function ChannelSidebar({
   resolveChannelName,
   userId,
 }: ChannelSidebarProps) {
+  const { access, hasFeature } = useSubscriptionAccess();
+  const whatsappLocked = Boolean(access?.access_control_enabled) && !hasFeature("whatsapp");
+
   return (
       <div
         className={clsx(
@@ -229,20 +235,39 @@ export function ChannelSidebar({
                   })}
                 </div>
                 {newChannelType === "whatsapp" && (
-                  <input
-                    type="tel"
-                    placeholder="Ex: 5511999999999 (DDI+DDD+número)"
-                    value={newExternalPhone}
-                    onChange={(e) => setNewExternalPhone(e.target.value)}
-                    className="w-full px-3 py-2 text-sm border border-border rounded-lg bg-card text-foreground focus:ring-2 focus:ring-primary-500 outline-none"
-                    aria-label="Número do WhatsApp"
-                  />
+                  whatsappLocked ? (
+                    <div className="space-y-2 rounded-lg border border-status-warning/30 bg-status-warning-soft/40 p-3 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-foreground">Canal WhatsApp</span>
+                        <PremiumFeatureBadge feature="whatsapp" compact />
+                      </div>
+                      <p className="text-muted-foreground">
+                        Atendimento direto por WhatsApp integrado (OpenWA) faz parte do plano Pro.
+                      </p>
+                      <PlanActionButton size="sm" variant="outline" className="w-full">
+                        Conhecer plano Pro
+                      </PlanActionButton>
+                    </div>
+                  ) : (
+                    <input
+                      type="tel"
+                      placeholder="Ex: 5511999999999 (DDI+DDD+número)"
+                      value={newExternalPhone}
+                      onChange={(e) => setNewExternalPhone(e.target.value)}
+                      className="w-full px-3 py-2 text-sm border border-border rounded-lg bg-card text-foreground focus:ring-2 focus:ring-primary-500 outline-none"
+                      aria-label="Número do WhatsApp"
+                    />
+                  )
                 )}
                 <div className="flex gap-2">
                   <Button variant="outline" onClick={() => setIsCreating(false)} className="flex-1">
                     Cancelar
                   </Button>
-                  <Button onClick={handleCreateChannel} disabled={!newChannelName.trim()} className="flex-1">
+                  <Button
+                    onClick={handleCreateChannel}
+                    disabled={!newChannelName.trim() || (newChannelType === "whatsapp" && whatsappLocked)}
+                    className="flex-1"
+                  >
                     Criar Canal
                   </Button>
                 </div>

@@ -16,6 +16,7 @@ import {
   getDatabaseUri,
   getPayloadPublicServerUrl,
   getPayloadSecret,
+  getS3Credentials,
   isS3Configured,
 } from './lib/env'
 
@@ -44,6 +45,7 @@ const serverURL = getPayloadPublicServerUrl()
 const payloadSecret = getPayloadSecret()
 
 const s3Configured = isS3Configured()
+const s3Credentials = getS3Credentials()
 
 /**
  * The S3 plugin is always registered with `alwaysInsertFields` so the database
@@ -63,10 +65,19 @@ const storagePlugin = s3Storage({
     region: process.env.S3_REGION?.trim() || 'us-east-1',
     endpoint: process.env.S3_ENDPOINT?.trim() || undefined,
     forcePathStyle: process.env.S3_FORCE_PATH_STYLE === 'true',
-    credentials: {
-      accessKeyId: process.env.S3_ACCESS_KEY_ID?.trim() || 'disabled',
-      secretAccessKey: process.env.S3_SECRET_ACCESS_KEY?.trim() || 'disabled',
-    },
+    // Em AWS ECS com IAM Task Role, omitimos `credentials` quando não há chaves
+    // estáticas para o @aws-sdk/client-s3 resolver via ECS Task Role; quando o
+    // plugin está desabilitado em dev, mantemos placeholder seguro.
+    ...(s3Credentials
+      ? { credentials: s3Credentials }
+      : s3Configured
+        ? {}
+        : {
+            credentials: {
+              accessKeyId: 'disabled',
+              secretAccessKey: 'disabled',
+            },
+          }),
   },
   disableLocalStorage: true,
 })

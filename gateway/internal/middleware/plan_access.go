@@ -24,8 +24,18 @@ type planAccessEnvelope struct {
 		Status         string `json:"status"`
 		Reason         string `json:"reason"`
 		Plan           *struct {
-			Tier string `json:"tier"`
+			Tier   string `json:"tier"`
+			Limits struct {
+				Leads      int `json:"leads"`
+				Properties int `json:"properties"`
+				Users      int `json:"users"`
+			} `json:"limits"`
 		} `json:"plan"`
+		Usage struct {
+			Leads      int `json:"leads"`
+			Properties int `json:"properties"`
+			Users      int `json:"users"`
+		} `json:"usage"`
 		Features []string `json:"features"`
 	} `json:"data"`
 }
@@ -85,6 +95,27 @@ func requirePlanOrFallbackOnRead(c *gin.Context, feature, reason string, err err
 	writePlanAccessError(c, http.StatusServiceUnavailable)
 }
 
+func resolveAndValidatePlanAccess(c *gin.Context, financialServiceURL, scopeLabel string) (*planAccessEnvelope, bool) {
+	access, status, err := resolvePlanAccess(c, financialServiceURL)
+	if errors.Is(err, errPlanAccessNotApplicable) {
+		c.Next()
+		return nil, false
+	}
+	if errors.Is(err, errPlanAccessUnavailable) {
+		requirePlanOrFallbackOnRead(c, scopeLabel, "plan_access_unavailable", err)
+		return nil, false
+	}
+	if err != nil || access == nil {
+		writePlanAccessError(c, status)
+		return nil, false
+	}
+	if !access.Data.ControlEnabled {
+		c.Next()
+		return nil, false
+	}
+	return access, true
+}
+
 // RequireActiveSubscription enforces a write lock after the paid period or
 // first-access trial ends, while preserving reads so the tenant can retrieve
 // existing data and choose a plan. Plan-management and session routes stay open.
@@ -101,24 +132,11 @@ func RequireActiveSubscription(financialServiceURL string, enabled bool) gin.Han
 			c.Next()
 			return
 		}
-		access, status, err := resolvePlanAccess(c, financialServiceURL)
-		if errors.Is(err, errPlanAccessNotApplicable) {
-			// Não é a equipe da imobiliária (portal do cliente): o bloqueio de
-			// gravação por assinatura não se aplica.
-			c.Next()
+		access, ok := resolveAndValidatePlanAccess(c, financialServiceURL, "subscription")
+		if !ok {
 			return
 		}
-		if errors.Is(err, errPlanAccessUnavailable) {
-			// Falha de infraestrutura: leitura segue para a permissão do
-			// destino, escrita continua bloqueada.
-			requirePlanOrFallbackOnRead(c, "subscription", "plan_access_unavailable", err)
-			return
-		}
-		if err != nil || access == nil {
-			writePlanAccessError(c, status)
-			return
-		}
-		if !access.Data.ControlEnabled || access.Data.Entitled {
+		if access.Data.Entitled {
 			c.Next()
 			return
 		}
@@ -140,28 +158,8 @@ func RequirePlanFeature(financialServiceURL, feature string, enabled, mutatingOn
 			c.Next()
 			return
 		}
-		access, status, err := resolvePlanAccess(c, financialServiceURL)
-		if errors.Is(err, errPlanAccessNotApplicable) {
-			// Mesma regra do bloqueio de gravação: quem não é da equipe resolve a
-			// autorização no serviço de destino (permissão do recurso).
-			c.Next()
-			return
-		}
-		if err != nil || access == nil {
-			if errors.Is(err, errPlanAccessUnavailable) {
-				// Este é o caso do incidente dos relatórios: o serviço de
-				// assinatura respondeu algo que não dá para confirmar (ex.: 500)
-				// e uma tela de leitura devolvia 503. Leitura segue; escrita
-				// continua fechada; a permissão do recurso é revalidada no
-				// destino.
-				requirePlanOrFallbackOnRead(c, feature, "plan_access_unavailable", err)
-				return
-			}
-			writePlanAccessError(c, status)
-			return
-		}
-		if !access.Data.ControlEnabled {
-			c.Next()
+		access, ok := resolveAndValidatePlanAccess(c, financialServiceURL, feature)
+		if !ok {
 			return
 		}
 		if !access.Data.Entitled {
@@ -174,16 +172,68 @@ func RequirePlanFeature(financialServiceURL, feature string, enabled, mutatingOn
 				return
 			}
 		}
+		upgradeMsg := "Este recurso está disponível no plano Pro."
+		if feature == "custom_domain" {
+			upgradeMsg = "Domínio próprio no Site está disponível no plano Enterprise sob consulta."
+		}
 		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
 			"success": false,
 			"code":    "plan_upgrade_required",
-			"message": "Este recurso está disponível no plano Pro.",
+			"message": upgradeMsg,
 			"data": gin.H{
 				"feature":     feature,
 				"plan":        access.Data.Plan,
 				"upgrade_url": "/assinatura",
 			},
 		})
+	}
+}
+
+// RequirePlanQuota enforces metered tenant quotas ("leads", "properties", "users") on
+// write requests using the usage snapshot carried by toca-financial access payload.
+func RequirePlanQuota(financialServiceURL, resource string, enabled bool) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if !enabled || c.Request.Method == http.MethodOptions || c.Request.Method == http.MethodGet || c.Request.Method == http.MethodHead {
+			c.Next()
+			return
+		}
+		if strings.TrimSpace(c.GetHeader("Authorization")) == "" {
+			c.Next()
+			return
+		}
+		access, ok := resolveAndValidatePlanAccess(c, financialServiceURL, "quota:"+resource)
+		if !ok {
+			return
+		}
+		if !access.Data.Entitled || access.Data.Plan == nil {
+			writePlanRequired(c, "subscription", access.Data.Plan, access.Data.Reason)
+			return
+		}
+		var used, limit int
+		switch resource {
+		case "leads":
+			used, limit = access.Data.Usage.Leads, access.Data.Plan.Limits.Leads
+		case "properties":
+			used, limit = access.Data.Usage.Properties, access.Data.Plan.Limits.Properties
+		case "users":
+			used, limit = access.Data.Usage.Users, access.Data.Plan.Limits.Users
+		}
+		if limit > 0 && used >= limit {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
+				"success": false,
+				"code":    "plan_limit_reached",
+				"message": fmt.Sprintf("Limite de %s do seu plano (%d/%d) atingido. Faça upgrade para ampliar sua capacidade.", resource, used, limit),
+				"data": gin.H{
+					"resource":    resource,
+					"used":        used,
+					"limit":       limit,
+					"plan_tier":   access.Data.Plan.Tier,
+					"upgrade_url": "/assinatura",
+				},
+			})
+			return
+		}
+		c.Next()
 	}
 }
 
@@ -248,6 +298,9 @@ func skipPlanAccess(path string) bool {
 		"/api/v1/platform-subscription",
 		"/api/v1/client-portal",
 		"/api/v1/portal",
+		"/webhooks/abacatepay",
+		"/webhooks/clicksign",
+		"/webhooks/payment",
 	} {
 		if path == strings.TrimSuffix(prefix, "/") || strings.HasPrefix(path, prefix+"/") {
 			return true

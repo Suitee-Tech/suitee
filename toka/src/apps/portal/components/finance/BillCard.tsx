@@ -9,6 +9,7 @@ import { QrCode, Barcode } from "lucide-react";
 import { format } from "date-fns";
 import type { PortalCharge } from "../../services/portal.service";
 import { Button } from "../../../../shared/ui/button";
+import { MetricValue } from "../../../../shared/ui/metric-value";
 import { PDFDownloadButton } from "../PDFDownloadButton";
 import { PortalChargeBreakdown, shouldShowChargeBreakdown } from "../PortalChargeBreakdown";
 import { openSafeExternalUrl } from "../../../../shared/utils/sanitizeHtmlUrl";
@@ -60,9 +61,12 @@ export function BillCard({ bill }: BillCardProps) {
         </span>
       </div>
 
-      <p className="text-lg font-bold text-foreground mb-4">
-        {formatCurrencyBRL(bill.total_amount || bill.amount)}
-      </p>
+      <MetricValue
+        value={formatCurrencyBRL(bill.total_amount || bill.amount)}
+        size="sm"
+        wrapperClassName="mb-4"
+        className="text-foreground"
+      />
 
       {shouldShowChargeBreakdown(bill) && (
         <PortalChargeBreakdown charge={bill} showDaysOverdue className="mb-4" />

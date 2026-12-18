@@ -11,9 +11,9 @@ import (
 
 func TestPlatformSubscriptionReceiptFitsOnePageAndFormatsTheDocument(t *testing.T) {
 	pdf, err := RenderPlatformSubscriptionReceiptPDF(PlatformSubscriptionReceiptContext{
-		Payment: ps.Payment{ID: "card_1", SubscriptionID: "subs_1", AmountCents: 49700,
+		Payment: ps.Payment{ID: "card_1", SubscriptionID: "subs_1", AmountCents: 4900,
 			PaidAt: time.Date(2026, 10, 3, 22, 46, 0, 0, time.UTC)},
-		Plan:          &ps.Plan{Tier: "starter", Name: "Starter", Cycle: "MONTHLY", AmountCents: 49700},
+		Plan:          &ps.Plan{Tier: "starter", Name: "Starter", Cycle: "MONTHLY", AmountCents: 4900},
 		PaymentMethod: &ps.PaymentMethod{Kind: "CARD", Brand: "VISA", Last4: "4242"},
 		TenantName:    "Cariri Imóveis", TenantDocument: "74684712000103", Sandbox: true,
 	})

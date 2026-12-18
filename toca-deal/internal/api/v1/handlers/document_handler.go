@@ -330,6 +330,9 @@ func (h *DocumentHandler) ReExtract(c *gin.Context) {
 		return
 	}
 	if err := h.service.RequeueExtraction(c.Request.Context(), id, tenantID); err != nil {
+		if response.RespondIfPlanDenied(c, err) {
+			return
+		}
 		response.InternalError(c, err)
 		return
 	}
@@ -388,10 +391,17 @@ func (h *DocumentHandler) UploadToExisting(c *gin.Context) {
 		return
 	}
 
+	existing.Extraction = nil
+	existing.ExtractionStatus = ""
+	existing.ExtractionError = ""
+	existing.ExtractionUpdatedAt = nil
+
 	if err := h.service.Update(c.Request.Context(), existing); err != nil {
 		response.InternalError(c, err)
 		return
 	}
+
+	h.service.PublishUploaded(c.Request.Context(), existing)
 
 	response.Success(c, "File uploaded to document successfully", existing)
 }
@@ -482,9 +492,13 @@ func (h *DocumentHandler) Download(c *gin.Context) {
 		return
 	}
 
-	url, err := h.service.GetDownloadURL(c.Request.Context(), id, tenantID)
+	downloaded, url, err := h.service.Download(c.Request.Context(), id, tenantID)
 	if err != nil {
 		respondDocumentDownloadError(c, err)
+		return
+	}
+	if downloaded != nil {
+		streamDownloadedFile(c, downloaded)
 		return
 	}
 

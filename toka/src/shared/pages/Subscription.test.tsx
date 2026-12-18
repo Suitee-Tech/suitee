@@ -17,12 +17,12 @@ vi.mock("../services/platformSubscription.service", async importOriginal => ({ .
 
 const highlights = ["Leads e imóveis sem planilha paralela", "Contratos, locação e financeiro no mesmo lugar"];
 const starter = {
-  tier: "starter", name: "Starter", amount_cents: 49700, cycle: "MONTHLY" as const,
+  tier: "starter", name: "Starter", amount_cents: 4900, cycle: "MONTHLY" as const,
   description: "Para organizar a operação.", limits: { leads: 200, properties: 500, users: 5 }, contact_only: false, trial_days: 15, highlights,
 };
-const pro = { ...starter, tier: "pro", name: "Pro", amount_cents: 98700, limits: { leads: 1000, properties: 3000, users: 20 }, highlights: ["Tudo do Starter, com limites 5x maiores"] };
+const pro = { ...starter, tier: "pro", name: "Pro", amount_cents: 9700, limits: { leads: 1000, properties: 3000, users: 20 }, highlights: ["Tudo do Starter, com limites ampliados"] };
 const enterprise = { ...starter, tier: "enterprise", name: "Enterprise", cycle: "MONTHLY" as const, contact_only: true, amount_cents: 0, highlights: undefined, limits: { leads: 0, properties: 0, users: 0 } };
-const catalog = [starter, { ...starter, cycle: "ANNUALLY" as const, amount_cents: 477120 }, pro, { ...pro, cycle: "ANNUALLY" as const, amount_cents: 947520 }, enterprise];
+const catalog = [starter, { ...starter, cycle: "ANNUALLY" as const, amount_cents: 47040 }, pro, { ...pro, cycle: "ANNUALLY" as const, amount_cents: 93120 }, enterprise];
 
 const snapshot = (over: Partial<SubscriptionSnapshot> = {}): SubscriptionSnapshot => ({
   subscription: { status: "NONE", plan: null, dev_mode: true },
@@ -46,7 +46,7 @@ describe("Assinatura e pagamento", () => {
     expect(await screen.findByText("Plano Atual: Nenhum")).toBeInTheDocument();
     expect(screen.getByText("Nenhum pagamento confirmado.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Anual/ }));
-    expect(screen.getByText("R$ 4.771,20")).toBeInTheDocument();
+    expect(screen.getByText("R$ 470,40")).toBeInTheDocument();
     expect(screen.queryByText(/4092/)).not.toBeInTheDocument();
   });
 
@@ -161,7 +161,7 @@ describe("Assinatura e pagamento", () => {
     const panel = await screen.findByRole("region", { name: "Mudança agendada" });
     expect(panel).toHaveTextContent("Upgrade para Pro já liberado");
     expect(panel).toHaveTextContent("Todos os membros da empresa já têm os benefícios e limites do Pro");
-    expect(panel).toHaveTextContent("R$ 987,00");
+    expect(panel).toHaveTextContent("R$ 97,00");
     expect(panel).toHaveTextContent("começa na próxima renovação");
     expect(panel).toHaveTextContent(pro.highlights[0]);
   });
@@ -173,7 +173,7 @@ describe("Assinatura e pagamento", () => {
     await screen.findByText("Plano Atual: Pro");
     fireEvent.click(screen.getByRole("button", { name: "Mudar para Starter" }));
     const dialog = screen.getByRole("dialog");
-    expect(dialog).toHaveTextContent("usuários: 20 → 5");
+    expect(dialog).toHaveTextContent("membros: 20 → 5");
     expect(dialog).toHaveTextContent("você usa 2");
     expect(dialog).toHaveTextContent("Deixa de estar incluído");
     expect(dialog).toHaveTextContent("Seu uso atual cabe neste plano");
@@ -209,7 +209,7 @@ describe("Assinatura e pagamento", () => {
       />,
     );
     const dialog = screen.getByRole("dialog");
-    expect(dialog).toHaveTextContent("Seu uso atual passa do que o Starter cobre em usuários");
+    expect(dialog).toHaveTextContent("Seu uso atual passa do que o Starter cobre em membros");
     expect(within(dialog).getByRole("button", { name: "Agendar redução para Starter" })).toBeDisabled();
   });
 
@@ -250,9 +250,9 @@ describe("Assinatura e pagamento", () => {
     await screen.findByText("Plano Atual: Starter");
 
     const row = (label: string) => screen.getByText(label).closest("div")!.parentElement!;
-    expect(within(row("Leads cadastrados")).getByText("11 / 1000")).toBeInTheDocument();
-    expect(within(row("Usuários da equipe")).getByText("5 / 20")).toBeInTheDocument();
-    // Sem "limite atingido": 5 de 20 usuários não é o teto do plano em vigor.
+    expect(within(row("Leads cadastrados")).getByText("11 / 1.000")).toBeInTheDocument();
+    expect(within(row("Membros da equipe")).getByText("5 / 20")).toBeInTheDocument();
+    // Sem "limite atingido": 5 de 20 membros não é o teto do plano em vigor.
     expect(screen.queryByText("Limite do plano atingido.")).not.toBeInTheDocument();
   });
 
@@ -449,7 +449,7 @@ describe("Assinatura e pagamento", () => {
   it("emite o comprovante do pagamento em vez de dizer indisponível", async () => {
     mocks.get.mockResolvedValue(snapshot({
       subscription: { status: "ACTIVE", plan: starter, subscription_id: "subs_a", paid_through: "2027-01-01T12:00:00Z", dev_mode: true },
-      payments: [{ id: "card_1", amount_cents: 49700, paid_at: "2026-10-03T12:00:00Z" }],
+      payments: [{ id: "card_1", amount_cents: 4900, paid_at: "2026-10-03T12:00:00Z", plan_name: "Starter", plan_cycle: "MONTHLY" }],
     }));
     const open = vi.fn();
     vi.stubGlobal("open", open);
@@ -468,7 +468,7 @@ describe("Assinatura e pagamento", () => {
   it("mostra o recibo do provedor quando ele existe e avisa quando o comprovante falha", async () => {
     mocks.get.mockResolvedValue(snapshot({
       subscription: { status: "ACTIVE", plan: starter, subscription_id: "subs_a", paid_through: "2027-01-01T12:00:00Z", dev_mode: true },
-      payments: [{ id: "card_1", amount_cents: 49700, paid_at: "2026-10-03T12:00:00Z", receipt_url: "https://app.abacatepay.com/receipt/card_1" }],
+      payments: [{ id: "card_1", amount_cents: 4900, paid_at: "2026-10-03T12:00:00Z", receipt_url: "https://app.abacatepay.com/receipt/card_1" }],
     }));
     mocks.receipt.mockRejectedValue(new Error("falhou"));
     render(<Subscription />);
@@ -554,5 +554,84 @@ describe("trial e checkout pendente", () => {
     expect(panel).not.toBeNull();
     fireEvent.click(within(panel as HTMLElement).getByRole("button", { name: /Continuar pagamento/i }));
     await waitFor(() => expect(mocks.select).toHaveBeenCalledWith("starter", "MONTHLY"));
+  });
+
+  it("exibe chamada de reativação quando o período gratuito encerrou e upsell anual no plano mensal", async () => {
+    mocks.get.mockResolvedValueOnce(snapshot({
+      subscription: { status: "EXPIRED", plan: null, dev_mode: true },
+      access: {
+        access_control_enabled: true, subscription_enabled: true, entitled: false,
+        status: "EXPIRED", plan: null, features: [],
+      },
+    }));
+    render(<Subscription />);
+    expect(await screen.findByRole("region", { name: "Reativar assinatura" })).toBeInTheDocument();
+    const comparison = screen.getByRole("region", { name: "Comparativo de planos Starter, Pro e Enterprise" });
+    expect(comparison).toHaveTextContent("DIMOB e Informes");
+    expect(comparison).toHaveTextContent("Enterprise");
+    expect(comparison).toHaveTextContent("Sob consulta");
+    expect(comparison).toHaveTextContent("WhatsApp integrado (OpenWA)");
+
+    mocks.get.mockResolvedValueOnce(active(starter, { leads: 10, properties: 3, users: 2 }));
+    fireEvent.click(screen.getByRole("button", { name: "Atualizar" }));
+    expect(await screen.findByText(/Economize 20% passando para o Starter Anual/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Trocar para 12 meses \(-20%\)/i })).toBeInTheDocument();
+  });
+
+  it("mantém selo Mais popular no ciclo anual, oculta troca anual no trial sem cartão e ajusta texto de cancelada", async () => {
+    mocks.get.mockResolvedValueOnce(snapshot({
+      subscription: {
+        status: "TRIALING",
+        plan: null,
+        trial_plan: pro,
+        trial_ends_at: new Date(Date.now() + 10 * 86_400_000).toISOString(),
+        dev_mode: false,
+      },
+      usage: { leads: 10, properties: 3, users: 2 },
+    }));
+    render(<Subscription />);
+    await screen.findByText("Plano Atual: Pro");
+    expect(screen.queryByText(/Economize 20% passando para/i)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Anual/ }));
+    const proCard = screen.getByLabelText("Plano Pro");
+    expect(within(proCard).getByText("Mais popular")).toBeInTheDocument();
+
+    mocks.get.mockResolvedValueOnce(snapshot({
+      subscription: {
+        status: "CANCELLED",
+        plan: starter,
+        subscription_id: "subs_c",
+        paid_through: "2027-02-15T12:00:00Z",
+        dev_mode: false,
+      },
+      usage: { leads: 10, properties: 3, users: 2 },
+    }));
+    fireEvent.click(screen.getByRole("button", { name: "Atualizar" }));
+    const paymentPanel = await screen.findByRole("region", { name: "Forma de pagamento" });
+    expect(paymentPanel).toHaveTextContent("Acesso vigente até 15/02/2027 (sem próxima cobrança).");
+    expect(paymentPanel).not.toHaveTextContent("Próxima cobrança:");
+  });
+
+  it("lista features perdidas reais no downgrade quando o catálogo fornece features", () => {
+    render(
+      <ChangePlanDialog
+        open
+        target={{ ...starter, features: ["crm", "sites"] }}
+        current={{
+          status: "ACTIVE",
+          plan: { ...pro, features: ["crm", "sites", "whatsapp", "site_seo"] },
+          subscription_id: "subs_a",
+          dev_mode: true,
+        }}
+        usage={{ leads: 10, properties: 3, users: 2 }}
+        busy={false}
+        onCancel={() => undefined}
+        onConfirm={() => undefined}
+      />,
+    );
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent("WhatsApp integrado (OpenWA)");
+    expect(dialog).toHaveTextContent("SEO personalizado por página no site");
   });
 });

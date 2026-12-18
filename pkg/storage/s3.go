@@ -8,6 +8,7 @@ import (
 	"mime"
 	"net/url"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/minio/minio-go/v7"
@@ -15,12 +16,15 @@ import (
 )
 
 type S3Config struct {
-	Endpoint       string
-	PublicEndpoint string
-	AccessKey      string
-	SecretKey      string
-	Region         string
-	UseSSL         bool
+	Endpoint         string
+	PublicEndpoint   string
+	AccessKey        string
+	SecretKey        string
+	Region           string
+	UseSSL           bool
+	SkipBucketSetup  bool
+	BucketMap        map[string]string
+	PublicBucketURLs map[string]string
 }
 
 var (
@@ -39,24 +43,49 @@ var (
 )
 
 type S3Storage struct {
-	client         *minio.Client
-	presignClient  *minio.Client
-	cfg            S3Config
-	publicBuckets  map[string]bool
-	privateBuckets map[string]bool
+	client           *minio.Client
+	presignClient    *minio.Client
+	cfg              S3Config
+	publicBuckets    map[string]bool
+	privateBuckets   map[string]bool
+	bucketMap        map[string]string
+	publicBucketURLs map[string]string
+}
+
+func buildS3Credentials(cfg S3Config) *credentials.Credentials {
+	if cfg.AccessKey != "" && cfg.SecretKey != "" {
+		return credentials.NewStaticV4(cfg.AccessKey, cfg.SecretKey, "")
+	}
+	return credentials.NewChainCredentials([]credentials.Provider{
+		&credentials.EnvAWS{},
+		&credentials.IAM{Region: cfg.Region},
+	})
 }
 
 func NewS3Storage(cfg S3Config) (*S3Storage, error) {
 	if cfg.Region == "" {
 		cfg.Region = "us-east-1"
 	}
-	client, err := minio.New(cfg.Endpoint, &minio.Options{
-		Creds:  credentials.NewStaticV4(cfg.AccessKey, cfg.SecretKey, ""),
-		Secure: cfg.UseSSL,
-		Region: cfg.Region,
+
+	endpoint := strings.TrimSpace(cfg.Endpoint)
+	useSSL := cfg.UseSSL
+	bucketLookup := minio.BucketLookupAuto
+	awsNative := endpoint == ""
+	if awsNative {
+		endpoint = fmt.Sprintf("s3.%s.amazonaws.com", cfg.Region)
+		useSSL = true
+		bucketLookup = minio.BucketLookupDNS
+	}
+
+	creds := buildS3Credentials(cfg)
+	client, err := minio.New(endpoint, &minio.Options{
+		Creds:        creds,
+		Secure:       useSSL,
+		Region:       cfg.Region,
+		BucketLookup: bucketLookup,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("failed to create minio client: %w", err)
+		return nil, fmt.Errorf("failed to create s3/minio client: %w", err)
 	}
 
 	// Presigned URLs include the `Host` header in AWS SigV4. Signing with the
@@ -67,67 +96,105 @@ func NewS3Storage(cfg S3Config) (*S3Storage, error) {
 	if cfg.PublicEndpoint != "" {
 		if pub, parseErr := url.Parse(cfg.PublicEndpoint); parseErr == nil && pub.Host != "" {
 			if pc, pcErr := minio.New(pub.Host, &minio.Options{
-				Creds:  credentials.NewStaticV4(cfg.AccessKey, cfg.SecretKey, ""),
-				Secure: pub.Scheme == "https",
-				Region: cfg.Region,
+				Creds:        creds,
+				Secure:       pub.Scheme == "https",
+				Region:       cfg.Region,
+				BucketLookup: bucketLookup,
 			}); pcErr == nil {
 				presignClient = pc
 			}
 		}
 	}
 
-	publicBuckets := s3PublicBuckets
-	privateBuckets := s3PrivateBuckets
-
-	ctx := context.Background()
-
-	// Initialize buckets
-	allBuckets := []string{"toca-avatars", "toca-logos", "toca-message-attachments", "toca-property-images", "toca-documents", InspectionsBucket, FinancialProofsBucket}
-	for _, bucket := range allBuckets {
-		err = client.MakeBucket(ctx, bucket, minio.MakeBucketOptions{Region: cfg.Region})
-		if err != nil {
-			exists, errBucketExists := client.BucketExists(ctx, bucket)
-			if errBucketExists == nil && exists {
-				// Bucket already exists, fine
-			} else {
-				return nil, fmt.Errorf("failed to create bucket %s: %w", bucket, err)
+	publicBuckets := map[string]bool{}
+	for k, v := range s3PublicBuckets {
+		publicBuckets[k] = v
+	}
+	privateBuckets := map[string]bool{}
+	for k, v := range s3PrivateBuckets {
+		privateBuckets[k] = v
+	}
+	bucketMap := map[string]string{}
+	for logical, physical := range cfg.BucketMap {
+		if physical != "" {
+			bucketMap[logical] = physical
+			if s3PrivateBuckets[logical] {
+				privateBuckets[physical] = true
+			}
+			if s3PublicBuckets[logical] {
+				publicBuckets[physical] = true
 			}
 		}
-
-		if publicBuckets[bucket] {
-			policy := fmt.Sprintf(`{
-				"Version": "2012-10-17",
-				"Statement": [
-					{
-						"Effect": "Allow",
-						"Principal": {"AWS": ["*"]},
-						"Action": ["s3:GetObject"],
-						"Resource": ["arn:aws:s3:::%s/*"]
-					}
-				]
-			}`, bucket)
-			if err := client.SetBucketPolicy(ctx, bucket, policy); err != nil {
-				log.Printf("[storage-s3] WARN: failed to set public policy for %s (bucket ainda funciona, mas pode precisar de politica manual): %v", bucket, err)
+	}
+	publicBucketURLs := map[string]string{}
+	for logical, baseURL := range cfg.PublicBucketURLs {
+		if baseURL != "" {
+			publicBucketURLs[logical] = strings.TrimRight(baseURL, "/")
+			if physical, ok := bucketMap[logical]; ok {
+				publicBucketURLs[physical] = strings.TrimRight(baseURL, "/")
 			}
 		}
 	}
 
-	return &S3Storage{
-		client:         client,
-		presignClient:  presignClient,
-		cfg:            cfg,
-		publicBuckets:  publicBuckets,
-		privateBuckets: privateBuckets,
-	}, nil
+	st := &S3Storage{
+		client:           client,
+		presignClient:    presignClient,
+		cfg:              cfg,
+		publicBuckets:    publicBuckets,
+		privateBuckets:   privateBuckets,
+		bucketMap:        bucketMap,
+		publicBucketURLs: publicBucketURLs,
+	}
+
+	// Em AWS S3 real, os buckets são provisionados pelo Terraform com BlockPublicAccess;
+	// o runtime ECS não possui s3:CreateBucket / s3:PutBucketPolicy.
+	if !cfg.SkipBucketSetup && !awsNative {
+		ctx := context.Background()
+		allBuckets := []string{"toca-avatars", "toca-logos", "toca-message-attachments", "toca-property-images", "toca-documents", InspectionsBucket, FinancialProofsBucket}
+		for _, logical := range allBuckets {
+			bucket := st.resolveBucket(logical)
+			err = client.MakeBucket(ctx, bucket, minio.MakeBucketOptions{Region: cfg.Region})
+			if err != nil {
+				exists, errBucketExists := client.BucketExists(ctx, bucket)
+				if errBucketExists == nil && exists {
+					// Bucket already exists, fine
+				} else {
+					return nil, fmt.Errorf("failed to create bucket %s: %w", bucket, err)
+				}
+			}
+
+			if st.publicBuckets[bucket] {
+				policy := fmt.Sprintf(`{
+					"Version": "2012-10-17",
+					"Statement": [
+						{
+							"Effect": "Allow",
+							"Principal": {"AWS": ["*"]},
+							"Action": ["s3:GetObject"],
+							"Resource": ["arn:aws:s3:::%s/*"]
+						}
+					]
+				}`, bucket)
+				if err := client.SetBucketPolicy(ctx, bucket, policy); err != nil {
+					log.Printf("[storage-s3] WARN: failed to set public policy for %s (bucket ainda funciona, mas pode precisar de politica manual): %v", bucket, err)
+				}
+			}
+		}
+	}
+
+	return st, nil
+}
+
+func (s *S3Storage) resolveBucket(bucket string) string {
+	if mapped, ok := s.bucketMap[bucket]; ok && mapped != "" {
+		return mapped
+	}
+	return bucket
 }
 
 func (s *S3Storage) Upload(ctx context.Context, bucket, filename string, contentType string, content io.Reader) (string, error) {
-	// Read all content to get size, minio-go PutObject prefers known size or -1 for unknown.
-	// Since it's streaming, we can use -1 but we need a Seekable stream or we must read it into buffer if it's small.
-	// Using -1 for size if io.Reader is not io.Seeker
-	// Wait, standard PutObject can stream if size is -1 and partSize is specified.
-	// Better yet, just use minio.PutObject with size -1
-	_, err := s.client.PutObject(ctx, bucket, filename, content, -1, minio.PutObjectOptions{
+	physicalBucket := s.resolveBucket(bucket)
+	_, err := s.client.PutObject(ctx, physicalBucket, filename, content, -1, minio.PutObjectOptions{
 		ContentType: contentType,
 		PartSize:    10 * 1024 * 1024,
 	})
@@ -143,14 +210,25 @@ func (s *S3Storage) Upload(ctx context.Context, bucket, filename string, content
 }
 
 func (s *S3Storage) Delete(ctx context.Context, bucket, filename string) error {
-	return s.client.RemoveObject(ctx, bucket, filename, minio.RemoveObjectOptions{})
+	return s.client.RemoveObject(ctx, s.resolveBucket(bucket), filename, minio.RemoveObjectOptions{})
 }
 
 func (s *S3Storage) GetURL(bucket, filename string) string {
 	if s.IsPrivate(bucket) {
 		return ""
 	}
-	return fmt.Sprintf("%s/%s/%s", s.cfg.PublicEndpoint, bucket, filename)
+	key := strings.TrimLeft(filename, "/")
+	if cdnBase, ok := s.publicBucketURLs[bucket]; ok && cdnBase != "" {
+		return fmt.Sprintf("%s/%s", cdnBase, key)
+	}
+	physical := s.resolveBucket(bucket)
+	if cdnBase, ok := s.publicBucketURLs[physical]; ok && cdnBase != "" {
+		return fmt.Sprintf("%s/%s", cdnBase, key)
+	}
+	if strings.TrimSpace(s.cfg.Endpoint) == "" {
+		return fmt.Sprintf("https://%s.s3.%s.amazonaws.com/%s", physical, s.cfg.Region, key)
+	}
+	return fmt.Sprintf("%s/%s/%s", strings.TrimRight(s.cfg.PublicEndpoint, "/"), physical, key)
 }
 
 func (s *S3Storage) signerClient() *minio.Client {
@@ -162,7 +240,7 @@ func (s *S3Storage) signerClient() *minio.Client {
 
 func (s *S3Storage) presignGetObject(ctx context.Context, client *minio.Client, bucket, filename string, expiry time.Duration) (string, error) {
 	reqParams := make(map[string][]string)
-	u, err := client.PresignedGetObject(ctx, bucket, filename, expiry, reqParams)
+	u, err := client.PresignedGetObject(ctx, s.resolveBucket(bucket), filename, expiry, reqParams)
 	if err != nil {
 		return "", fmt.Errorf("failed to generate presigned URL: %w", err)
 	}
@@ -181,7 +259,7 @@ func (s *S3Storage) GetInternalPresignedURL(ctx context.Context, bucket, filenam
 }
 
 func (s *S3Storage) Download(ctx context.Context, bucket, filename string) (io.ReadCloser, string, int64, error) {
-	object, err := s.client.GetObject(ctx, bucket, filename, minio.GetObjectOptions{})
+	object, err := s.client.GetObject(ctx, s.resolveBucket(bucket), filename, minio.GetObjectOptions{})
 	if err != nil {
 		return nil, "", 0, fmt.Errorf("failed to open object in minio: %w", err)
 	}
@@ -192,8 +270,10 @@ func (s *S3Storage) Download(ctx context.Context, bucket, filename string) (io.R
 		return nil, "", 0, fmt.Errorf("failed to stat object in minio: %w", err)
 	}
 	contentType := info.ContentType
-	if contentType == "" {
-		contentType = mime.TypeByExtension(filepath.Ext(filename))
+	if isGenericContentType(contentType) {
+		if byExt := mime.TypeByExtension(filepath.Ext(filename)); byExt != "" {
+			contentType = byExt
+		}
 	}
 	if contentType == "" {
 		contentType = "application/octet-stream"
@@ -202,7 +282,7 @@ func (s *S3Storage) Download(ctx context.Context, bucket, filename string) (io.R
 }
 
 func (s *S3Storage) GetPresignedPutURL(ctx context.Context, bucket, filename string, expiry time.Duration) (string, error) {
-	url, err := s.signerClient().PresignedPutObject(ctx, bucket, filename, expiry)
+	url, err := s.signerClient().PresignedPutObject(ctx, s.resolveBucket(bucket), filename, expiry)
 	if err != nil {
 		return "", fmt.Errorf("failed to generate presigned PUT URL: %w", err)
 	}
@@ -210,12 +290,15 @@ func (s *S3Storage) GetPresignedPutURL(ctx context.Context, bucket, filename str
 }
 
 func (s *S3Storage) IsPrivate(bucket string) bool {
-	return s.privateBuckets[bucket]
+	if s.privateBuckets[bucket] {
+		return true
+	}
+	return s.privateBuckets[s.resolveBucket(bucket)]
 }
 
 // Exists returns true when the object at key filename exists in the bucket.
 func (s *S3Storage) Exists(ctx context.Context, bucket, filename string) (bool, error) {
-	_, err := s.client.StatObject(ctx, bucket, filename, minio.StatObjectOptions{})
+	_, err := s.client.StatObject(ctx, s.resolveBucket(bucket), filename, minio.StatObjectOptions{})
 	if err != nil {
 		errResponse := minio.ToErrorResponse(err)
 		if errResponse.Code == "NoSuchKey" || errResponse.StatusCode == 404 {

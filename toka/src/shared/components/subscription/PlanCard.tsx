@@ -1,4 +1,5 @@
-import { Check } from "lucide-react";
+import { useState } from "react";
+import { Check, Copy } from "lucide-react";
 import { Badge } from "../../ui/badge";
 import { Button } from "../../ui/button";
 import { planAddsBenefits, planRemovesBenefits, type PlatformPlan, type PlatformSubscription } from "../../services/platformSubscription.service";
@@ -26,13 +27,59 @@ export interface PlanCardProps {
 
 /** One catalogue card: price, what the plan unlocks and the next step. */
 export function PlanCard({ plan, trialDays, monthlyPlan, state, entitled: resolvedEntitled, usage, canManage, enabled, busy, recommended, onSelect }: PlanCardProps) {
+  const [copiedContact, setCopiedContact] = useState(false);
+
   if (plan.contact_only) {
+    const highlights = plan.highlights?.length
+      ? plan.highlights
+      : [
+          "Capacidade sob medida para redes e grandes carteiras",
+          "Todos os recursos do plano Pro liberados",
+          "Domínio próprio no Site de imóveis sob consulta",
+          "Implantação guiada e suporte comercial dedicado",
+        ];
+    const copyContactEmail = () => {
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        void navigator.clipboard.writeText("comercial@suitee.com.br").then(() => {
+          setCopiedContact(true);
+          window.setTimeout(() => setCopiedContact(false), 2500);
+        }).catch(() => undefined);
+      }
+    };
     return (
       <article className="flex flex-col rounded-xl border border-border bg-card p-6">
-        <h3 className="text-xl font-bold">{plan.name}</h3>
+        <div className="flex items-start justify-between gap-3">
+          <h3 className="text-xl font-bold">{plan.name}</h3>
+          <Badge variant="neutral">Sob medida</Badge>
+        </div>
         <p className="mt-2 text-sm text-muted-foreground">{plan.description}</p>
         <p className="my-5 text-3xl font-bold">Sob consulta</p>
-        <p className="mt-auto text-sm text-muted-foreground">Fale com o time para uma proposta com as regras da sua operação.</p>
+        <ul className="space-y-2 text-sm text-muted-foreground">
+          {highlights.map((item) => (
+            <li key={item} className="flex items-start gap-2">
+              <Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+              <span>{item}</span>
+            </li>
+          ))}
+        </ul>
+        <div className="mt-auto space-y-2 pt-6">
+          <Button className="w-full" variant="outline" asChild>
+            <a href="mailto:comercial@suitee.com.br?subject=Plano%20Enterprise%20Suitee">
+              Falar com consultor
+            </a>
+          </Button>
+          <button
+            type="button"
+            onClick={copyContactEmail}
+            className="flex w-full items-center justify-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+          >
+            <Copy className="h-3 w-3" />
+            {copiedContact ? "E-mail copiado: comercial@suitee.com.br" : "comercial@suitee.com.br"}
+          </button>
+          <p className="text-xs text-muted-foreground">
+            Atendimento direto para redes acima de 20 membros ou com domínio próprio no site.
+          </p>
+        </div>
       </article>
     );
   }
@@ -87,9 +134,12 @@ export function PlanCard({ plan, trialDays, monthlyPlan, state, entitled: resolv
       </div>
       <p className="mt-2 text-sm text-muted-foreground">{plan.description}</p>
 
-      <p className="mt-5 text-3xl font-bold">
-        {money(plan.amount_cents)}
-        <span className="text-sm font-normal"> /{planPeriod(plan)}</span>
+      <p className="mt-5 flex flex-wrap items-baseline gap-2 text-3xl font-bold">
+        <span>
+          {money(plan.amount_cents)}
+          <span className="text-sm font-normal"> /{planPeriod(plan)}</span>
+        </span>
+        {plan.cycle === "ANNUALLY" && <Badge variant="success">-20%</Badge>}
       </p>
       {plan.cycle === "ANNUALLY" && monthlyPlan && (
         <p className="mt-1 text-sm text-muted-foreground">
@@ -110,7 +160,7 @@ export function PlanCard({ plan, trialDays, monthlyPlan, state, entitled: resolv
         <li className="flex items-start gap-2">
           <Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
           <span>
-            Até <strong>{plan.limits.users}</strong> usuários · <strong>{plan.limits.leads}</strong> leads · <strong>{plan.limits.properties}</strong> imóveis
+            Até <strong>{plan.limits.users}</strong> membros · <strong>{plan.limits.leads}</strong> leads · <strong>{plan.limits.properties}</strong> imóveis
           </span>
         </li>
         {(plan.highlights ?? []).map(item => (
@@ -152,6 +202,6 @@ function planHelper({ exceeds, entitled, pending, pendingUpgrade, pendingDowngra
   if (pendingUpgrade) return "Benefícios liberados para toda a equipe; o novo valor começa na próxima renovação.";
   if (pendingDowngrade) return "Redução aplicada após o fim do período atual, na próxima renovação.";
   if (pending) return "Os benefícios atuais são mantidos; a nova cobrança começa na próxima renovação.";
-  if (entitled) return "A mudança de cobrança começa na próxima renovação.";
+  if (entitled) return state.subscription_id ? "A mudança de cobrança começa na próxima renovação." : "Escolha este plano para iniciar sua assinatura sem perder os dias de teste restantes.";
   return null;
 }

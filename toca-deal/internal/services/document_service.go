@@ -112,8 +112,15 @@ type DocumentService struct {
 	eventBus       events.EventBus
 	// virusScanner varre TODO byte antes do storage (P1-13). Fail-closed:
 	// nil = upload recusado; o router injeta o clamd conforme CLAMAV_URL.
-	virusScanner virusscan.Scanner
-	httpClient   *http.Client
+	virusScanner    virusscan.Scanner
+	httpClient      *http.Client
+	financialClient *clients.FinancialClient
+}
+
+// WithFinancialClient configures plan entitlement checks before dispatching OCR+AI extraction.
+func (s *DocumentService) WithFinancialClient(c *clients.FinancialClient) *DocumentService {
+	s.financialClient = c
+	return s
 }
 
 type internalStorageURLResolver interface {
@@ -287,7 +294,7 @@ func shouldExtract(d *document.Document) bool {
 	default:
 		return false
 	}
-	ft := strings.ToLower(d.FileType)
+	ft := strings.TrimSpace(strings.ToLower(strings.Split(d.FileType, ";")[0]))
 	return ft == "application/pdf" || strings.HasPrefix(ft, "image/")
 }
 
@@ -297,6 +304,24 @@ func shouldExtract(d *document.Document) bool {
 func (s *DocumentService) PublishUploaded(ctx context.Context, d *document.Document) {
 	if s.eventBus == nil || !shouldExtract(d) {
 		return
+	}
+	pubCtx := ctx
+	if _, err := pkgcontext.GetTenantID(pubCtx); err != nil && strings.TrimSpace(d.TenantID) != "" {
+		pubCtx = pkgcontext.WithTenantID(pubCtx, d.TenantID)
+	}
+	if s.financialClient != nil && strings.TrimSpace(d.TenantID) != "" {
+		if err := s.financialClient.EnsureFeature(pubCtx, d.TenantID, "intelligence"); err != nil {
+			// Skip async AI extraction when intelligence is not entitled or could not be verified,
+			// preserving the document upload itself.
+			return
+		}
+	}
+	if d.ExtractionStatus == "" {
+		// Marca pending antes de enfileirar para evitar race com o consumer e
+		// manter o polling da esteira ativo desde a resposta do upload.
+		if err := s.SetExtractionStatus(pubCtx, d.ID, document.ExtractionPending, ""); err == nil {
+			d.ExtractionStatus = document.ExtractionPending
+		}
 	}
 	evt := contracts.DocumentUploadedEvent{
 		Data: contracts.DocumentUploadedEventPayload{
@@ -310,7 +335,7 @@ func (s *DocumentService) PublishUploaded(ctx context.Context, d *document.Docum
 			Timestamp:  time.Now().UTC().Format(time.RFC3339),
 		},
 	}
-	if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+	if err := s.eventBus.PublishReliable(pubCtx, evt); err != nil {
 		log.Printf("WARN: failed to enqueue document.uploaded for doc=%s: %v", d.ID, err)
 	}
 }
@@ -373,6 +398,11 @@ func (s *DocumentService) GetExtraction(ctx context.Context, id, tenantID string
 // RequeueExtraction marks a document pending and re-publishes document.uploaded so
 // the extraction subscriber runs again (manual re-extract from the UI).
 func (s *DocumentService) RequeueExtraction(ctx context.Context, id, tenantID string) error {
+	if s.financialClient != nil {
+		if err := s.financialClient.EnsureFeature(ctx, tenantID, "intelligence"); err != nil {
+			return err
+		}
+	}
 	d, err := s.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return err
@@ -730,6 +760,70 @@ func drainAndClose(body io.ReadCloser) {
 	}
 	_, _ = io.Copy(io.Discard, body)
 	_ = body.Close()
+}
+
+// Download abre o stream autenticado do documento quando armazenado em
+// storage privado, ou devolve fallbackURL para anexos externos/legados.
+func (s *DocumentService) Download(ctx context.Context, id, tenantID string) (*storage.DownloadedFile, string, error) {
+	doc, err := s.GetByID(ctx, tenantID, id)
+	if err != nil {
+		return nil, "", err
+	}
+	if doc.TenantID != tenantID {
+		return nil, "", fmt.Errorf("access denied")
+	}
+	if s.contractPDFRequiresPersist(ctx, doc) && s.contractLookup != nil {
+		if _, refreshErr := s.EnsureSignedPDFURL(ctx, tenantID, doc.ContractID); refreshErr == nil {
+			if refreshedDoc, derr := s.GetByID(ctx, tenantID, id); derr == nil && refreshedDoc != nil {
+				doc = refreshedDoc
+			}
+		}
+	}
+	if isSignedContractMissingPDF(doc) {
+		return nil, "", fmt.Errorf("signed PDF not available yet (document has no file uploaded)")
+	}
+	if doc.StorageKey == "" && doc.Category == document.CategoryContrato && doc.ContractID != "" && s.contractLookup != nil {
+		externalURL, _ := s.contractLookup.GetSignedDocumentURL(ctx, tenantID, doc.ContractID)
+		if externalURL != "" {
+			if err := s.PersistSignedContractPDF(ctx, tenantID, doc.ContractID, externalURL); err == nil {
+				if fresh, ferr := s.repo.GetByID(ctx, tenantID, id); ferr == nil && fresh != nil && fresh.StorageKey != "" {
+					doc = fresh
+				}
+			}
+		}
+	}
+	if doc.StorageKey != "" {
+		if s.storage == nil {
+			return nil, "", fmt.Errorf("document storage is not configured")
+		}
+		if downloader, ok := s.storage.(storage.DownloadService); ok {
+			body, ct, size, err := downloader.Download(ctx, documentBucket, doc.StorageKey)
+			if err != nil {
+				return nil, "", err
+			}
+			filename := strings.TrimSpace(doc.Name)
+			if filename == "" {
+				filename = filepath.Base(doc.StorageKey)
+			}
+			if filepath.Ext(filename) == "" {
+				if ext := filepath.Ext(doc.StorageKey); ext != "" {
+					filename += ext
+				}
+			}
+			return &storage.DownloadedFile{
+				Body:            body,
+				ContentType:     ct,
+				HintContentType: doc.FileType,
+				Size:            size,
+				Filename:        filename,
+			}, "", nil
+		}
+	}
+	fallbackURL, err := s.getDownloadURL(ctx, id, tenantID, false)
+	if err != nil {
+		return nil, "", err
+	}
+	return nil, fallbackURL, nil
 }
 
 func (s *DocumentService) GetDownloadURL(ctx context.Context, id, tenantID string) (string, error) {
@@ -2039,10 +2133,7 @@ func (s *DocumentService) EnsureForChecklistItem(ctx context.Context, in Checkli
 
 	classification := document.ClassifyChecklistItem(in.ItemName, in.ItemCategory, in.RequestedFieldLabels...)
 	name := checklistDocumentName(in)
-	fileType := strings.TrimSpace(in.ContentType)
-	if fileType == "" {
-		fileType = mimeForChecklistFile(in.FileName)
-	}
+	fileType := normalizeChecklistContentType(in.ContentType, in.FileName)
 	entityType := document.EntityDeal
 	entityID := in.DealID
 	if entityID == "" {
@@ -2078,6 +2169,12 @@ func (s *DocumentService) EnsureForChecklistItem(ctx context.Context, in Checkli
 		if in.StorageKey != "" && existing.StorageKey != in.StorageKey {
 			existing.StorageKey = in.StorageKey
 			existing.Version++
+			// Novo arquivo invalida extração anterior para que PublishUploaded
+			// dispare OCR novamente em vez de reutilizar dados do envio antigo.
+			existing.Extraction = nil
+			existing.ExtractionStatus = ""
+			existing.ExtractionError = ""
+			existing.ExtractionUpdatedAt = nil
 			changed = true
 		}
 		if name != "" && existing.Name != name {
@@ -2296,6 +2393,15 @@ func documentBelongsToDeal(doc *document.Document, dealID string, contractIDs []
 		}
 	}
 	return false
+}
+
+func normalizeChecklistContentType(contentType, fileName string) string {
+	trimmed := strings.TrimSpace(contentType)
+	base := strings.TrimSpace(strings.ToLower(strings.Split(trimmed, ";")[0]))
+	if base == "" || base == "application/octet-stream" || base == "binary/octet-stream" {
+		return mimeForChecklistFile(fileName)
+	}
+	return trimmed
 }
 
 // mimeForChecklistFile cobre o caso em que o upload não informa o content-type.

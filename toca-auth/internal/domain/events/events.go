@@ -40,6 +40,33 @@ type OTPRequestedEvent struct {
 func (e OTPRequestedEvent) Name() string         { return "auth.otp.requested" }
 func (e OTPRequestedEvent) Payload() interface{} { return e }
 
+type EmailVerificationRequestedEvent struct {
+	Email string `json:"email"`
+	Code  string `json:"code"`
+}
+
+func (e EmailVerificationRequestedEvent) Name() string         { return "auth.email_verification.requested" }
+func (e EmailVerificationRequestedEvent) Payload() interface{} { return e }
+
+type MFACodeRequestedEvent struct {
+	Email   string `json:"email"`
+	Code    string `json:"code"`
+	Purpose string `json:"purpose"`
+}
+
+func (e MFACodeRequestedEvent) Name() string         { return "auth.mfa_code.requested" }
+func (e MFACodeRequestedEvent) Payload() interface{} { return e }
+func (e MFACodeRequestedEvent) EventID() string      { return "" }
+
+type PortalActivationRequestedEvent struct {
+	Email string `json:"email"`
+	Code  string `json:"code"`
+}
+
+func (e PortalActivationRequestedEvent) Name() string         { return "auth.portal_activation.requested" }
+func (e PortalActivationRequestedEvent) Payload() interface{} { return e }
+func (e PortalActivationRequestedEvent) EventID() string      { return "" }
+
 func (e InvitationCreatedEvent) EventID() string {
 	return ""
 }
@@ -53,5 +80,9 @@ func (e UserRegisteredEvent) EventID() string {
 }
 
 func (e OTPRequestedEvent) EventID() string {
+	return ""
+}
+
+func (e EmailVerificationRequestedEvent) EventID() string {
 	return ""
 }

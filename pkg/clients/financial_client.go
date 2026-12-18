@@ -160,3 +160,232 @@ func (c *FinancialClient) listCharges(ctx context.Context, path string) ([]*Char
 
 	return response.Data, nil
 }
+
+// PlanLimits defines maximum active resources included in a platform tier.
+type PlanLimits struct {
+	Leads      int `json:"leads"`
+	Properties int `json:"properties"`
+	Users      int `json:"users"`
+}
+
+// PlanSummary describes the commercial tier returned by toca-financial.
+type PlanSummary struct {
+	Tier        string     `json:"tier"`
+	Name        string     `json:"name"`
+	Cycle       string     `json:"cycle"`
+	AmountCents int64      `json:"amount_cents"`
+	Limits      PlanLimits `json:"limits"`
+	Features    []string   `json:"features"`
+}
+
+// PlanAccess mirrors the internal entitlement payload exposed by toca-financial.
+type PlanAccess struct {
+	ControlEnabled      bool         `json:"access_control_enabled"`
+	SubscriptionEnabled bool         `json:"subscription_enabled"`
+	Entitled            bool         `json:"entitled"`
+	Status              string       `json:"status"`
+	Plan                *PlanSummary `json:"plan"`
+	Features            []string     `json:"features"`
+	Usage               PlanLimits   `json:"usage"`
+	OverLimit           []string     `json:"over_limit,omitempty"`
+	Reason              string       `json:"reason,omitempty"`
+}
+
+// PlanQuotaCheck mirrors the internal quota verification payload exposed by toca-financial.
+type PlanQuotaCheck struct {
+	Allowed  bool   `json:"allowed"`
+	Resource string `json:"resource"`
+	Used     int    `json:"used"`
+	Limit    int    `json:"limit"`
+	Status   string `json:"status"`
+	PlanTier string `json:"plan_tier,omitempty"`
+	Reason   string `json:"reason,omitempty"`
+}
+
+// PlanDeniedError represents an entitlement or quota gate rejection from toca-financial.
+type PlanDeniedError struct {
+	StatusCode int
+	Code       string
+	Message    string
+	Feature    string
+	Resource   string
+	Used       int
+	Limit      int
+	PlanTier   string
+	UpgradeURL string
+}
+
+func (e *PlanDeniedError) Error() string {
+	if e.Message != "" {
+		return e.Message
+	}
+	return e.Code
+}
+
+// PlanDeniedPayload returns HTTP status, error code, message and structured metadata
+// matching the API gateway subscription denial contract.
+func (e *PlanDeniedError) PlanDeniedPayload() (int, string, string, map[string]interface{}) {
+	data := map[string]interface{}{"upgrade_url": e.UpgradeURL}
+	if e.Feature != "" {
+		data["feature"] = e.Feature
+	}
+	if e.Resource != "" {
+		data["resource"] = e.Resource
+	}
+	if e.Limit > 0 {
+		data["used"] = e.Used
+		data["limit"] = e.Limit
+	}
+	if e.PlanTier != "" {
+		data["plan_tier"] = e.PlanTier
+	}
+	return e.StatusCode, e.Code, e.Error(), data
+}
+
+// AsPlanDeniedError unwraps err into *PlanDeniedError when present.
+func AsPlanDeniedError(err error) (*PlanDeniedError, bool) {
+	var target *PlanDeniedError
+	if errors.As(err, &target) {
+		return target, true
+	}
+	return nil, false
+}
+
+func (c *FinancialClient) configured() bool {
+	return c != nil && c.BaseClient != nil && strings.TrimSpace(c.BaseClient.BaseURL) != ""
+}
+
+// GetPlatformAccess queries the read-only internal entitlement decision for tenantID.
+func (c *FinancialClient) GetPlatformAccess(ctx context.Context, tenantID string) (*PlanAccess, error) {
+	if strings.TrimSpace(tenantID) == "" {
+		return nil, ErrFinancialTenantRequired
+	}
+	if !c.configured() {
+		return nil, fmt.Errorf("financial service url not configured")
+	}
+	query := url.Values{"tenant_id": {tenantID}}
+	path := "/api/v1/financial/internal/platform-subscription/access?" + query.Encode()
+	resp, err := c.BaseClient.Do(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("financial service returned status: %d", resp.StatusCode)
+	}
+	var envelope struct {
+		Success bool       `json:"success"`
+		Data    PlanAccess `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&envelope); err != nil {
+		return nil, err
+	}
+	if !envelope.Success {
+		return nil, fmt.Errorf("financial service returned invalid access envelope")
+	}
+	return &envelope.Data, nil
+}
+
+// CheckPlatformQuota queries whether tenantID can create another unit of resource.
+func (c *FinancialClient) CheckPlatformQuota(ctx context.Context, tenantID, resource string) (*PlanQuotaCheck, error) {
+	if strings.TrimSpace(tenantID) == "" {
+		return nil, ErrFinancialTenantRequired
+	}
+	if !c.configured() {
+		return nil, fmt.Errorf("financial service url not configured")
+	}
+	query := url.Values{"tenant_id": {tenantID}, "resource": {resource}}
+	path := "/api/v1/financial/internal/platform-subscription/quota-check?" + query.Encode()
+	resp, err := c.BaseClient.Do(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("financial service returned status: %d", resp.StatusCode)
+	}
+	var envelope struct {
+		Success bool           `json:"success"`
+		Data    PlanQuotaCheck `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&envelope); err != nil {
+		return nil, err
+	}
+	if !envelope.Success {
+		return nil, fmt.Errorf("financial service returned invalid quota envelope")
+	}
+	return &envelope.Data, nil
+}
+
+// EnsureFeature returns nil when unconfigured, control is disabled, or tenantID holds the feature.
+func (c *FinancialClient) EnsureFeature(ctx context.Context, tenantID, feature string) error {
+	if !c.configured() || strings.TrimSpace(tenantID) == "" {
+		return nil
+	}
+	access, err := c.GetPlatformAccess(ctx, tenantID)
+	if err != nil {
+		return err
+	}
+	if !access.ControlEnabled {
+		return nil
+	}
+	if !access.Entitled {
+		return &PlanDeniedError{
+			StatusCode: http.StatusPaymentRequired,
+			Code:       "plan_required",
+			Message:    "Seu período gratuito ou assinatura encerrou. Escolha um plano para continuar.",
+			Feature:    feature,
+			UpgradeURL: "/assinatura",
+		}
+	}
+	for _, f := range access.Features {
+		if f == feature {
+			return nil
+		}
+	}
+	upgradeMsg := "Este recurso faz parte do plano Pro. Faça upgrade para liberar."
+	if feature == "custom_domain" {
+		upgradeMsg = "Domínio próprio no Site está disponível no plano Enterprise sob consulta."
+	}
+	return &PlanDeniedError{
+		StatusCode: http.StatusForbidden,
+		Code:       "plan_upgrade_required",
+		Message:    upgradeMsg,
+		Feature:    feature,
+		UpgradeURL: "/assinatura",
+	}
+}
+
+// EnsureQuota returns nil when unconfigured, control is disabled, or tenantID is below resource quota.
+func (c *FinancialClient) EnsureQuota(ctx context.Context, tenantID, resource string) error {
+	if !c.configured() || strings.TrimSpace(tenantID) == "" {
+		return nil
+	}
+	check, err := c.CheckPlatformQuota(ctx, tenantID, resource)
+	if err != nil {
+		return err
+	}
+	if check.Allowed {
+		return nil
+	}
+	if check.Reason == "plan_inactive" {
+		return &PlanDeniedError{
+			StatusCode: http.StatusPaymentRequired,
+			Code:       "plan_required",
+			Message:    "Seu período gratuito ou assinatura encerrou. Escolha um plano para continuar.",
+			Feature:    "subscription",
+			Resource:   resource,
+			UpgradeURL: "/assinatura",
+		}
+	}
+	return &PlanDeniedError{
+		StatusCode: http.StatusForbidden,
+		Code:       "plan_limit_reached",
+		Message:    fmt.Sprintf("Limite de %s do seu plano (%d/%d) atingido. Faça upgrade para ampliar sua capacidade.", resource, check.Used, check.Limit),
+		Resource:   resource,
+		Used:       check.Used,
+		Limit:      check.Limit,
+		PlanTier:   check.PlanTier,
+		UpgradeURL: "/assinatura",
+	}
+}

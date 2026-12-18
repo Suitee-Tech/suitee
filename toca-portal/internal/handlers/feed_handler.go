@@ -5,13 +5,15 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/toca-portal/internal/domain/integration"
 	service "github.com/oginoino/toca/toca-portal/internal/services"
 )
 
 type FeedHandler struct {
-	integService *service.IntegrationService
-	feedService  *service.FeedService
+	integService    *service.IntegrationService
+	feedService     *service.FeedService
+	financialClient *clients.FinancialClient
 }
 
 func NewFeedHandler(integService *service.IntegrationService, feedService *service.FeedService) *FeedHandler {
@@ -19,6 +21,13 @@ func NewFeedHandler(integService *service.IntegrationService, feedService *servi
 		integService: integService,
 		feedService:  feedService,
 	}
+}
+
+// WithFinancialClient injeta o client de planos para desativar feeds públicos quando
+// a imobiliária faz downgrade ou a assinatura expira.
+func (h *FeedHandler) WithFinancialClient(c *clients.FinancialClient) *FeedHandler {
+	h.financialClient = c
+	return h
 }
 
 // ServeFeed godoc
@@ -54,6 +63,15 @@ func (h *FeedHandler) ServeFeed(c *gin.Context) {
 		c.Header("Cache-Control", "no-store")
 		c.String(http.StatusServiceUnavailable, "Integration is not active")
 		return
+	}
+	if h.financialClient != nil {
+		if err := h.financialClient.EnsureFeature(c.Request.Context(), integ.TenantID, "portals"); err != nil {
+			if _, denied := clients.AsPlanDeniedError(err); denied {
+				c.Header("Cache-Control", "no-store")
+				c.String(http.StatusServiceUnavailable, "Integration unavailable on current plan")
+				return
+			}
+		}
 	}
 
 	// Serve cached XML

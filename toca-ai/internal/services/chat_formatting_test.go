@@ -23,7 +23,7 @@ func TestSanitizeAssistantOutput_EmptyInputReturnsEmpty(t *testing.T) {
 }
 
 func TestSanitizeAssistantOutput_StripsGreetingBoilerplate(t *testing.T) {
-	in := "Olá! Sou a Suitee Intelligence.\nAqui está o resumo dos leads do mês."
+	in := "Olá! Sou a Suitee IA.\nAqui está o resumo dos leads do mês."
 	out := sanitizeAssistantOutput(in)
 	assert.NotContains(t, strings.ToLower(out), "olá", "saudação deve ser removida")
 	assert.Contains(t, out, "resumo dos leads", "conteúdo útil deve permanecer")
@@ -193,4 +193,37 @@ func TestToolWritePermission_ReadOnlyToolNotFound(t *testing.T) {
 func TestToolWritePermission_UnknownToolNotFound(t *testing.T) {
 	_, ok := ToolWritePermission("tool_inexistente_xyz")
 	assert.False(t, ok)
+}
+
+func TestHumanizeOperationalAndLeadStatus_FullPtBRCoverage(t *testing.T) {
+	opCases := []struct{ in, want string }{
+		{"ACCEPTED", "Aceito"},
+		{"DECLINED", "Recusado"},
+		{"REFUSED", "Recusado"},
+		{"EXPIRED", "Expirado"},
+		{"PARTIAL", "Parcial"},
+		{"PROCESSING", "Processando"},
+		{"RENEWED", "Renovado"},
+		{"APPROVED", "Aprovado"},
+		{"REJECTED", "Rejeitado"},
+	}
+	for _, tc := range opCases {
+		assert.Equal(t, tc.want, humanizeOperationalStatus(tc.in), "humanizeOperationalStatus(%q)", tc.in)
+	}
+
+	leadCases := []struct{ in, want string }{
+		{"NEW", "Novo"},
+		{"CONTACTED", "Em contato"},
+		{"QUALIFIED", "Qualificado"},
+		{"VISIT_SCHEDULED", "Visita agendada"},
+		{"PROPOSAL", "Proposta"},
+		{"NEGOTIATION", "Negociação"},
+		{"CONVERTED", "Convertido"},
+		{"LOST", "Perdido"},
+		{"DISQUALIFIED", "Desqualificado"},
+		{"ACCEPTED", "Aceito"},
+	}
+	for _, tc := range leadCases {
+		assert.Equal(t, tc.want, humanizeLeadStatus(tc.in), "humanizeLeadStatus(%q)", tc.in)
+	}
 }

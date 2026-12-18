@@ -1,6 +1,7 @@
 import { useParams, useNavigate, useSearchParams, Link } from "react-router";
 import { openSafeExternalUrl } from "../utils/sanitizeHtmlUrl";
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "../ui/breadcrumb";
+import { MetricValue } from "../ui/metric-value";
 import { motion, AnimatePresence } from "motion/react";
 import {
   AlertCircle,
@@ -892,40 +893,40 @@ export function ContractDetails() {
               exit={{ opacity: 0, height: 0 }}
               transition={{ duration: 0.3, ease: "easeInOut" }}
             >
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                <div className="bg-card rounded-xl border border-border p-5 shadow-sm">
-                  <div className="flex items-center gap-3 mb-2">
-                    <div className="p-2 bg-primary-50 text-primary-600 rounded-lg">
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+                <div className="min-w-0 bg-card rounded-xl border border-border p-5 shadow-sm">
+                  <div className="flex items-center gap-3 mb-2 min-w-0">
+                    <div className="p-2 bg-primary-50 text-primary-600 rounded-lg shrink-0">
                       <DollarSign className="w-5 h-5" />
                     </div>
-                    <h3 className="text-sm font-medium text-muted-foreground">Valor do Negócio</h3>
+                    <h3 className="text-sm font-medium text-muted-foreground truncate">Valor do Negócio</h3>
                   </div>
-                  <p className="text-2xl font-bold text-foreground">{formatCurrency(contractValue)}</p>
+                  <MetricValue value={formatCurrency(contractValue)} size="lg" className="text-foreground" />
                 </div>
-                <div className="bg-card rounded-xl border border-border p-5 shadow-sm">
-                  <div className="flex items-center gap-3 mb-2">
-                    <div className="p-2 bg-status-ok-soft text-status-ok rounded-lg">
+                <div className="min-w-0 bg-card rounded-xl border border-border p-5 shadow-sm">
+                  <div className="flex items-center gap-3 mb-2 min-w-0">
+                    <div className="p-2 bg-status-ok-soft text-status-ok rounded-lg shrink-0">
                       <Percent className="w-5 h-5" />
                     </div>
-                    <h3 className="text-sm font-medium text-muted-foreground">Comissão ({commissionPct}%)</h3>
+                    <h3 className="text-sm font-medium text-muted-foreground truncate">Comissão ({commissionPct}%)</h3>
                   </div>
-                  <p className="text-2xl font-bold text-foreground">{formatCurrency(commissionValue)}</p>
+                  <MetricValue value={formatCurrency(commissionValue)} size="lg" className="text-foreground" />
                 </div>
-                <div className="bg-card rounded-xl border border-border p-5 shadow-sm">
-                  <div className="flex items-center gap-3 mb-2">
-                    <div className="p-2 bg-status-info-soft text-status-info rounded-lg">
+                <div className="min-w-0 bg-card rounded-xl border border-border p-5 shadow-sm">
+                  <div className="flex items-center gap-3 mb-2 min-w-0">
+                    <div className="p-2 bg-status-info-soft text-status-info rounded-lg shrink-0">
                       <User className="w-5 h-5" />
                     </div>
-                    <h3 className="text-sm font-medium text-muted-foreground">Cliente Principal</h3>
+                    <h3 className="text-sm font-medium text-muted-foreground truncate">Cliente Principal</h3>
                   </div>
                   <p className="text-lg font-bold text-foreground truncate">{clientName}</p>
                 </div>
-                <div className="bg-card rounded-xl border border-border p-5 shadow-sm">
-                  <div className="flex items-center gap-3 mb-2">
-                    <div className="p-2 bg-stage-contract/10 text-stage-contract rounded-lg">
+                <div className="min-w-0 bg-card rounded-xl border border-border p-5 shadow-sm">
+                  <div className="flex items-center gap-3 mb-2 min-w-0">
+                    <div className="p-2 bg-stage-contract/10 text-stage-contract rounded-lg shrink-0">
                       <Briefcase className="w-5 h-5" />
                     </div>
-                    <h3 className="text-sm font-medium text-muted-foreground">Negócio</h3>
+                    <h3 className="text-sm font-medium text-muted-foreground truncate">Negócio</h3>
                   </div>
                   <p
                     className="text-lg font-bold text-foreground truncate"
@@ -1427,7 +1428,7 @@ function RentalPlanSummary({ charges }: { charges: Charge[] }) {
         {items.map((item) => (
           <div key={item.label} className="min-w-0">
             <dt className="truncate text-micro font-bold uppercase tracking-wide text-muted-foreground">{item.label}</dt>
-            <dd className={clsx("truncate text-sm font-bold tabular-nums", item.tone)}>{item.value}</dd>
+            <MetricValue as="dd" size="xs" value={item.value} className={item.tone} />
           </div>
         ))}
       </dl>

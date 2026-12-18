@@ -145,6 +145,45 @@ const STATUS_WORDS_PT: Record<string, string> = {
   BOLETO: "Boleto",
   TRANSFER: "Transferência",
   CREDIT_CARD: "Cartão de crédito",
+  ACCEPTED: "aceito",
+  DECLINED: "recusado",
+  REFUSED: "recusado",
+  EXPIRED: "expirado",
+  OPEN: "aberto",
+  IN_PROGRESS: "em andamento",
+  RESOLVED: "resolvido",
+  CLOSED: "fechado",
+  PARTIAL: "parcial",
+  PARTIALLY_PAID: "parcialmente pago",
+  TERMINATED: "encerrado",
+  RENEWED: "renovado",
+  PUBLISHED: "publicado",
+  UNPUBLISHED: "não publicado",
+  IN_PORTFOLIO: "na carteira",
+  PROSPECTING: "em captação",
+  WAITING: "aguardando",
+  QUEUED: "na fila",
+  PROCESSING: "em processamento",
+  CONFIRMED: "confirmado",
+  SCHEDULED: "agendado",
+  RESERVED: "reservado",
+  DELINQUENT: "inadimplente",
+  UPCOMING: "a vencer",
+  DUE: "vencido",
+  SETTLED: "liquidado",
+  CLEARED: "compensado",
+  VOID: "anulado",
+  SKIPPED: "ignorado",
+  PENDING_SIGNATURE: "aguardando assinatura",
+  CANCELED: "cancelado",
+  ENTRY: "entrada",
+  EXIT: "saída",
+  PERIODIC: "periódica",
+  CHECKED: "conferido",
+  VERIFIED: "verificado",
+  PASSED: "aprovado",
+  ENABLED: "ativado",
+  DISABLED: "desativado",
 };
 
 export const FIELD_LABELS_PT: Record<string, string> = {
@@ -295,6 +334,77 @@ export const FIELD_LABELS_PT: Record<string, string> = {
   display_id: "Código",
   is_client: "Já é cliente",
   history: "Histórico",
+  id: "Identificador",
+  kind: "Tipo",
+  label: "Rótulo",
+  tone: "Indicador visual",
+  change: "Variação",
+  items: "Itens",
+  badges: "Destaques",
+  metadata: "Metadados",
+  components: "Componentes",
+  surface_id: "Identificador do painel",
+  surfaceid: "Identificador do painel",
+  trailing: "Valor complementar",
+  account_id: "Conta",
+  assignee_id: "Responsável",
+  company_name: "Empresa",
+  condition: "Condição",
+  dry_run: "Simulação (sem gravar)",
+  year: "Ano",
+  scope: "Escopo",
+  paused: "Pausado",
+  region: "Região",
+  due_from: "Vencimento inicial",
+  due_to: "Vencimento final",
+  issued_from: "Emissão inicial",
+  issued_to: "Emissão final",
+  paid_from: "Pagamento inicial",
+  paid_to: "Pagamento final",
+  created_from: "Criado a partir de",
+  created_to: "Criado até",
+  updated_from: "Atualizado a partir de",
+  updated_to: "Atualizado até",
+  assigned_from: "Atribuído a partir de",
+  assigned_to: "Atribuído até",
+  last_interaction_from: "Última interação desde",
+  last_interaction_to: "Última interação até",
+  expires_after: "Válido após",
+  expires_before: "Válido antes de",
+  date_from: "Data inicial",
+  date_to: "Data final",
+  from: "De",
+  to: "Até",
+  stale_days: "Dias sem atualização",
+  roulette_retries_min: "Mínimo de repasses na roleta",
+  escalation_level_min: "Nível mínimo de escalonamento",
+  is_captacao: "Captação",
+  is_priority: "Prioritário",
+  qualified: "Qualificado",
+  active: "Ativo",
+  unassigned: "Sem corretor",
+  status_in: "Status incluídos",
+  source_in: "Origens incluídas",
+  tag: "Etiqueta",
+  topic_id: "Tópico",
+  tier_id: "Plano",
+  specialty: "Especialidade",
+  reference_month: "Mês de referência",
+  report_url: "URL do laudo",
+  property_address: "Endereço do imóvel",
+  party_name: "Nome da parte",
+  party_email: "E-mail da parte",
+  owner_type: "Tipo de proprietário",
+  findings_json: "Apontamentos da vistoria",
+  q: "Busca",
+  search: "Busca",
+  query: "Consulta",
+  note_search: "Buscar nas anotações",
+  limit: "Limite",
+  offset: "Deslocamento",
+  time_zone: "Fuso horário",
+  publication_status: "Status de publicação",
+  open_path: "Ação de navegação",
 };
 
 export const isCurrencyFieldKey = (key: string): boolean => {
@@ -326,8 +436,12 @@ export const formatCurrencyBRLPtBR = (num: number): string =>
   new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(num);
 
 export const translateFieldLabelPtBR = (key: string, schemaTitle?: string): string => {
-  const norm = (key || "").trim().toLowerCase();
+  const rawKey = (key || "").trim();
+  const norm = rawKey.toLowerCase();
   if (norm && FIELD_LABELS_PT[norm]) return FIELD_LABELS_PT[norm];
+
+  const snakeNorm = rawKey.replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/[\s-]+/g, "_").toLowerCase();
+  if (snakeNorm && FIELD_LABELS_PT[snakeNorm]) return FIELD_LABELS_PT[snakeNorm];
 
   const cleanTitle = typeof schemaTitle === "string" ? schemaTitle.trim().replace(/\s*\(JSON\)\s*$/i, "").trim() : "";
   if (cleanTitle) {
@@ -336,16 +450,42 @@ export const translateFieldLabelPtBR = (key: string, schemaTitle?: string): stri
     return cleanTitle;
   }
 
-  return (key || "").replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+  return rawKey.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
 };
 
 const UI_BUTTON_LABELS_PT: Record<string, string> = {
   execute: "Executar",
+  run: "Executar",
+  submit: "Enviar",
+  send: "Enviar",
   edit: "Editar",
+  "edit json": "Editar JSON",
   confirm: "Confirmar",
   cancel: "Cancelar",
   save: "Salvar",
   close: "Fechar",
+  open: "Abrir",
+  view: "Visualizar",
+  "view details": "Ver detalhes",
+  details: "Detalhes",
+  apply: "Aplicar",
+  reset: "Redefinir",
+  copy: "Copiar",
+  copied: "Copiado",
+  filter: "Filtrar",
+  search: "Buscar",
+  refresh: "Atualizar",
+  update: "Atualizar",
+  approve: "Aprovar",
+  reject: "Reprovar",
+  create: "Criar",
+  delete: "Excluir",
+  remove: "Remover",
+  next: "Avançar",
+  previous: "Voltar",
+  back: "Voltar",
+  download: "Baixar",
+  export: "Exportar",
 };
 
 export const translateUiButtonLabelPtBR = (label: string): string => {
@@ -557,9 +697,33 @@ const TOOL_MESSAGE_PT: Array<[RegExp, string]> = [
   [/^Brokers retrieved successfully/i, "Corretores carregados com sucesso"],
   [/^Broker performance retrieved successfully/i, "Desempenho do corretor carregado"],
   [/^Documents retrieved successfully/i, "Documentos carregados com sucesso"],
+  [/^Inspections retrieved successfully/i, "Vistorias carregadas com sucesso"],
+  [/^Inspection retrieved successfully/i, "Vistoria carregada com sucesso"],
+  [/^Tickets retrieved successfully/i, "Chamados carregados com sucesso"],
+  [/^Ticket retrieved successfully/i, "Chamado carregado com sucesso"],
+  [/^Checklist retrieved successfully/i, "Checklist carregado com sucesso"],
+  [/^Settings retrieved successfully/i, "Configurações carregadas com sucesso"],
+  [/^Tenant settings retrieved successfully/i, "Configurações da imobiliária carregadas"],
+  [/^Portfolio overview retrieved successfully/i, "Resumo do portfólio carregado"],
+  [/^Pipeline summary retrieved successfully/i, "Resumo da esteira carregado"],
+  [/^Financial summary retrieved successfully/i, "Resumo financeiro carregado"],
+  [/^Delinquency report retrieved successfully/i, "Relatório de inadimplência carregado"],
+  [/^Dimob data retrieved successfully/i, "Dados da DIMOB carregados"],
+  [/^tool\s+.+\s+timed out/i, "Tempo limite excedido ao consultar o serviço"],
   [/^permission denied/i, "Permissão insuficiente para executar esta consulta"],
+  [/^unauthorized/i, "Sessão não autorizada para esta consulta"],
   [/^forbidden/i, "Acesso negado para esta operação"],
+  [/^not found/i, "Registro não encontrado"],
+  [/^no records found/i, "Nenhum registro encontrado"],
+  [/^invalid parameters?/i, "Parâmetros inválidos na consulta"],
+  [/^service unavailable/i, "Serviço temporariamente indisponível"],
 ];
+
+const STATUS_PROSE_KEYS = Object.keys(STATUS_WORDS_PT)
+  .filter((k) => !["PIX", "BOLETO", "TRANSFER", "CREDIT_CARD", "OTHER", "CALL", "LAND", "LOW", "HIGH", "MEDIUM", "NEW", "SALE", "RENT", "EXIT", "ENTRY", "DUE"].includes(k))
+  .sort((a, b) => b.length - a.length);
+
+const STATUS_PROSE_RE = new RegExp(`(?<![/._-])\\b(${STATUS_PROSE_KEYS.join("|")})\\b(?![/._-])`, "g");
 
 export const translateStatusTokenPtBR = (raw: string, domain?: "lead"): string => {
   const key = raw.trim().toUpperCase();
@@ -575,10 +739,9 @@ export const translateStatusTextPtBR = (text: string): string => {
   if (direct && trimmed === trimmed.toUpperCase()) {
     return direct.charAt(0).toUpperCase() + direct.slice(1);
   }
-  return text.replace(
-    /\b(PENDING|PAID|SIGNED|OVERDUE|TRANSFERRED|COMPLETED|APPROVED|REJECTED|UPLOADED|DRAFT|ACTIVE|INACTIVE|CANCELLED|FAILED|NEGOTIATION|PROPOSAL|ANALYSIS|CONTRACT|CONVERTED|PENDING_ACCEPTANCE|VISIT_SCHEDULED|DISQUALIFIED|SOLICITED|CONTACTED|QUALIFIED|STATUS_CHANGED|NOTE_ADDED|QUALIFICATION_UPDATED|APPOINTMENT_SCHEDULED|UNASSIGNED|ASSIGNED|CREATED|APARTMENT|HOUSE|COMMERCIAL|LAND|BUYER|SELLER|TENANT|OWNER|GUARANTOR|LANDLORD|WEBSITE|REFERRAL|SOCIAL|CAMPAIGN|MANUAL|AVAILABLE|SOLD|RENTED|RESIDENTIAL|URGENT)\b/g,
-    (match) => STATUS_WORDS_PT[match] ?? match,
-  );
+  return text
+    .replace(STATUS_PROSE_RE, (match) => STATUS_WORDS_PT[match] ?? match)
+    .replace(/\bem\s+em\s+(negociação|análise|atendimento|atraso|andamento|captação|processamento)\b/gi, "em $1");
 };
 
 export const translateToolMessagePtBR = (msg: string): string => {

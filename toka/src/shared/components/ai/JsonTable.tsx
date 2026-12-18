@@ -12,6 +12,7 @@ import {
   isCurrencyFieldKey,
   translateFieldLabelPtBR,
   translateStatusTextPtBR,
+  translateStatusTokenPtBR,
 } from "./components/chatConstants";
 
 interface JsonTableProps {
@@ -78,9 +79,40 @@ const STATUS_META: Record<string, { label: string; variant: "pending" | "success
   ANALYSIS: { label: "Em análise", variant: "pending" },
   CONTRACT: { label: "Contrato", variant: "pending" },
   REJECTED: { label: "Recusado", variant: "critical" },
+  DECLINED: { label: "Recusado", variant: "critical" },
+  REFUSED: { label: "Recusado", variant: "critical" },
+  ACCEPTED: { label: "Aceito", variant: "success" },
+  EXPIRED: { label: "Expirado", variant: "critical" },
+  OPEN: { label: "Aberto", variant: "pending" },
+  IN_PROGRESS: { label: "Em andamento", variant: "pending" },
+  RESOLVED: { label: "Resolvido", variant: "success" },
+  CLOSED: { label: "Fechado", variant: "neutral" },
+  PARTIAL: { label: "Parcial", variant: "warning" },
+  PARTIALLY_PAID: { label: "Parcialmente pago", variant: "warning" },
+  TERMINATED: { label: "Encerrado", variant: "neutral" },
+  RENEWED: { label: "Renovado", variant: "success" },
+  PUBLISHED: { label: "Publicado", variant: "success" },
+  UNPUBLISHED: { label: "Não publicado", variant: "neutral" },
+  WAITING: { label: "Aguardando", variant: "pending" },
+  QUEUED: { label: "Na fila", variant: "pending" },
+  PROCESSING: { label: "Em processamento", variant: "pending" },
+  CONFIRMED: { label: "Confirmado", variant: "success" },
+  SCHEDULED: { label: "Agendado", variant: "pending" },
+  RESERVED: { label: "Reservado", variant: "warning" },
+  AVAILABLE: { label: "Disponível", variant: "success" },
+  SOLD: { label: "Vendido", variant: "neutral" },
+  RENTED: { label: "Alugado", variant: "neutral" },
   FAILED: { label: "Com falha", variant: "critical" },
   CANCELLED: { label: "Cancelado", variant: "critical" },
   OVERDUE: { label: "Em atraso", variant: "warning" },
+};
+
+const TONE_LABELS_PT: Record<string, string> = {
+  ok: "Adequado",
+  success: "Adequado",
+  info: "Informativo",
+  warning: "Atenção",
+  critical: "Crítico",
 };
 
 function friendlyEntity(path: string): string {
@@ -343,8 +375,12 @@ function CellValue({
         </Badge>
       );
     }
+    if (colKey === "tone") {
+      return <span>{TONE_LABELS_PT[value.trim().toLowerCase()] ?? translateStatusTextPtBR(value)}</span>;
+    }
     if (colKey === "role" || colKey === "source" || colKey === "type" || colKey === "priority" || colKey === "category" || colKey === "listing_type" || colKey === "action") {
-      return <span>{translateStatusTextPtBR(value)}</span>;
+      const tok = translateStatusTokenPtBR(value);
+      return <span>{tok !== value ? tok : translateStatusTextPtBR(value)}</span>;
     }
     const normalized = normalizeAiPath(value);
     if (isAppPath(normalized)) {
@@ -409,8 +445,16 @@ function CellValue({
             return (
               <div key={idx} className="break-words text-foreground">
                 {Object.entries(entry)
-                  .slice(0, 3)
-                  .map(([ek, ev]) => `${translateFieldLabelPtBR(ek)}: ${translateStatusTextPtBR(String(ev ?? "—"))}`)
+                  .slice(0, 5)
+                  .map(([ek, ev]) => {
+                    const keyLow = ek.trim().toLowerCase();
+                    const rawStr = String(ev ?? "—");
+                    const valPt =
+                      keyLow === "tone"
+                        ? (TONE_LABELS_PT[rawStr.trim().toLowerCase()] ?? translateStatusTextPtBR(rawStr))
+                        : translateStatusTextPtBR(rawStr);
+                    return `${translateFieldLabelPtBR(ek)}: ${valPt}`;
+                  })
                   .join(" · ")}
               </div>
             );

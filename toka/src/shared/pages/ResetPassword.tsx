@@ -1,8 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import { motion } from 'motion/react';
 import { Lock, AlertCircle, CheckCircle2, ChevronRight, XCircle } from 'lucide-react';
 import { getRecoverySessionFromUrl, resetPasswordWithRecoverySession, type RecoverySession } from '../services/auth.service';
+import { passwordSchema } from '../lib/passwordPolicy';
+import { PasswordRequirementsList } from '../components/security/PasswordRequirementsList';
+import { PasswordInput } from '../components/security/PasswordInput';
 import suiteeLogo from "../../assets/logo.png";
 import { Button } from '../ui/button';
 import { Spinner } from '../ui/spinner';
@@ -15,6 +18,10 @@ import { Spinner } from '../ui/spinner';
 // recuperação seria uma credencial mais fraca que a do provedor.
 export const ResetPassword = () => {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const isPortalRecovery = searchParams.get('portal') === '1';
+  const loginTarget = isPortalRecovery ? '/portal/login' : '/login';
+  const loginButtonLabel = isPortalRecovery ? 'Ir para o Portal do Cliente' : 'Voltar para o Login';
   const [recoverySession, setRecoverySession] = useState<RecoverySession | null>(null);
 
   const [password, setPassword] = useState('');
@@ -43,6 +50,11 @@ export const ResetPassword = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const policy = passwordSchema.safeParse(password);
+    if (!policy.success) {
+      setError(policy.error.issues[0].message);
+      return;
+    }
     if (password !== confirmPassword) {
       setError('As senhas não coincidem');
       return;
@@ -97,8 +109,8 @@ export const ResetPassword = () => {
           <h2 className="mt-6 text-2xl font-bold text-foreground">Link Inválido ou Expirado</h2>
           <p className="mt-2 text-sm text-muted-foreground">Este link de recuperação de senha não é mais válido. Por favor, solicite um novo link.</p>
           <div className="mt-6">
-            <Button onClick={() => navigate('/login')} size="lg" className="w-full">
-              Voltar para o Login
+            <Button onClick={() => navigate(loginTarget)} size="lg" className="w-full">
+              {loginButtonLabel}
             </Button>
           </div>
         </motion.div>
@@ -118,8 +130,8 @@ export const ResetPassword = () => {
         className="max-w-md w-full space-y-8 bg-card p-8 rounded-2xl shadow-xl border border-border"
       >
         <div className="text-center">
-          <div className="mx-auto flex items-center justify-center h-16 w-16 rounded-full bg-primary-50 mb-6">
-            <Lock className="h-8 w-8 text-primary-600" />
+          <div className="mx-auto flex items-center justify-center h-16 w-16 rounded-full bg-primary/10 mb-6">
+            <Lock className="h-8 w-8 text-primary" />
           </div>
           <h2 className="text-2xl font-bold text-foreground mb-2">
             Criar nova senha
@@ -140,49 +152,48 @@ export const ResetPassword = () => {
             </div>
             <h3 className="text-xl font-bold text-foreground">Senha redefinida!</h3>
             <p className="text-sm text-muted-foreground">Sua senha foi alterada com sucesso. Você já pode acessar sua conta com a nova senha.</p>
-            <Button onClick={() => navigate('/login')} size="lg" className="w-full mt-6">
-              Fazer Login
+            <Button onClick={() => navigate(loginTarget)} size="lg" className="w-full mt-6">
+              {isPortalRecovery ? 'Ir para o Portal do Cliente' : 'Fazer Login'}
             </Button>
           </motion.div>
         ) : (
           <form className="mt-8 space-y-5" onSubmit={handleSubmit}>
             {error && (
-              <div className="p-3 bg-status-critical-soft border border-status-critical/30 text-status-critical text-sm rounded-lg flex items-center gap-2">
+              <div role="alert" className="p-3 bg-status-critical-soft border border-status-critical/30 text-status-critical text-sm rounded-lg flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0" />
                 <p className="font-medium">{error}</p>
               </div>
             )}
             
             <div>
-              <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Nova Senha</label>
-              <div className="relative">
-                <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
-                <input
-                  name="password"
-                  type="password"
-                  required
-                  placeholder="Mínimo de 8 caracteres"
-                  className="w-full pl-10 pr-4 py-3 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all placeholder:text-muted-foreground font-medium"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
-              </div>
+              <label htmlFor="reset-new-password" className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Nova Senha</label>
+              <PasswordInput
+                id="reset-new-password"
+                name="password"
+                autoComplete="new-password"
+                required
+                leftIcon={<Lock className="w-5 h-5" />}
+                placeholder="Mínimo de 8 caracteres"
+                className="py-3 font-medium"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+              <PasswordRequirementsList password={password} />
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Confirmar Nova Senha</label>
-              <div className="relative">
-                <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
-                <input
-                  name="confirmPassword"
-                  type="password"
-                  required
-                  placeholder="Repita a nova senha"
-                  className="w-full pl-10 pr-4 py-3 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all placeholder:text-muted-foreground font-medium"
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                />
-              </div>
+              <label htmlFor="reset-confirm-password" className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Confirmar Nova Senha</label>
+              <PasswordInput
+                id="reset-confirm-password"
+                name="confirmPassword"
+                autoComplete="new-password"
+                required
+                leftIcon={<Lock className="w-5 h-5" />}
+                placeholder="Repita a nova senha"
+                className="py-3 font-medium"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+              />
             </div>
 
             <Button

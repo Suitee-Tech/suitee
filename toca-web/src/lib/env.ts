@@ -36,13 +36,31 @@ export function getInternalApiKey(): string | null {
   return value ? value : null
 }
 
+export function getS3Credentials():
+  | { accessKeyId: string; secretAccessKey: string }
+  | undefined {
+  const accessKeyId = process.env.S3_ACCESS_KEY_ID?.trim()
+  const secretAccessKey = process.env.S3_SECRET_ACCESS_KEY?.trim()
+  if (accessKeyId && secretAccessKey) {
+    return { accessKeyId, secretAccessKey }
+  }
+  return undefined
+}
+
 export function isS3Configured(): boolean {
-  return Boolean(
-    process.env.S3_BUCKET?.trim() &&
-      process.env.S3_REGION?.trim() &&
-      process.env.S3_ACCESS_KEY_ID?.trim() &&
-      process.env.S3_SECRET_ACCESS_KEY?.trim(),
-  )
+  const bucket = process.env.S3_BUCKET?.trim()
+  const region = process.env.S3_REGION?.trim()
+  if (!bucket || !region) {
+    return false
+  }
+  if (getS3Credentials()) {
+    return true
+  }
+  const provider = process.env.STORAGE_PROVIDER?.trim().toLowerCase()
+  const endpoint = process.env.S3_ENDPOINT?.trim()
+  // No ECS da AWS, STORAGE_PROVIDER=s3 sem S3_ENDPOINT usa o IAM Task Role
+  // via cadeia padrão de credenciais do AWS SDK v3.
+  return provider === 's3' && !endpoint
 }
 
 export function getMediaDirectory(): string {

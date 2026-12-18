@@ -2,12 +2,16 @@ package handlers
 
 import (
 	"bytes"
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca-core/internal/domain/core/settings"
 	service "github.com/oginoino/toca-core/internal/services"
+	"github.com/oginoino/toca/pkg/auth"
+	pkgctx "github.com/oginoino/toca/pkg/context"
 )
 
 // newSettingsRouter monta um gin.Engine com SettingsHandler e tenant fixo.
@@ -389,5 +393,61 @@ func TestSettingsHandler_DeleteAccessProfile_NotFound(t *testing.T) {
 
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("esperava 404 para perfil inexistente, obteve %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+type rlsCheckCompanyRepo struct {
+	sawTenant string
+}
+
+func (r *rlsCheckCompanyRepo) GetByTenantID(ctx context.Context, tenantID string) (*settings.CompanySettings, error) {
+	r.sawTenant, _ = pkgctx.GetTenantID(ctx)
+	return &settings.CompanySettings{TenantID: tenantID, Timezone: "America/Manaus"}, nil
+}
+func (r *rlsCheckCompanyRepo) Upsert(context.Context, *settings.CompanySettings) error { return nil }
+
+type rlsCheckNotifRepo struct {
+	sawTenant string
+}
+
+func (r *rlsCheckNotifRepo) GetByTenantID(ctx context.Context, tenantID string) (*settings.NotificationSettings, error) {
+	r.sawTenant, _ = pkgctx.GetTenantID(ctx)
+	return &settings.NotificationSettings{TenantID: tenantID}, nil
+}
+func (r *rlsCheckNotifRepo) Upsert(context.Context, *settings.NotificationSettings) error {
+	return nil
+}
+
+func TestSettingsHandler_InternalRoutes_PropagateTenantContextForRLS(t *testing.T) {
+	t.Setenv("INTERNAL_API_KEY", "test-internal-key")
+	t.Setenv("INTERNAL_SERVICE_KEYS", "")
+	auth.ReloadServiceKeyRegistry()
+
+	compRepo := &rlsCheckCompanyRepo{}
+	notifRepo := &rlsCheckNotifRepo{}
+	svc := service.NewSettingsService(compRepo, fakeAppearanceRepo{}, &fakePermissionsRepo{}, notifRepo, newFakeWebhookRepo(), newFakeAPIKeyRepo(), nil)
+	h := NewSettingsHandler(svc)
+
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	coreInternal := r.Group("/core/internal")
+	coreInternal.Use(auth.RequireInternalKey())
+	coreInternal.GET("/tenant-settings", h.GetTenantTimezoneInternal)
+	coreInternal.GET("/notification-settings", h.GetNotificationSettingsInternal)
+
+	reqTZ := httptest.NewRequest(http.MethodGet, "/core/internal/tenant-settings?tenant_id=tenant-rls", nil)
+	reqTZ.Header.Set("X-Internal-Key", "test-internal-key")
+	recTZ := httptest.NewRecorder()
+	r.ServeHTTP(recTZ, reqTZ)
+	if recTZ.Code != http.StatusOK || compRepo.sawTenant != "tenant-rls" {
+		t.Fatalf("tenant-settings: code=%d sawTenant=%q body=%s", recTZ.Code, compRepo.sawTenant, recTZ.Body.String())
+	}
+
+	reqNotif := httptest.NewRequest(http.MethodGet, "/core/internal/notification-settings?tenant_id=tenant-rls", nil)
+	reqNotif.Header.Set("X-Internal-Key", "test-internal-key")
+	recNotif := httptest.NewRecorder()
+	r.ServeHTTP(recNotif, reqNotif)
+	if recNotif.Code != http.StatusOK || notifRepo.sawTenant != "tenant-rls" {
+		t.Fatalf("notification-settings: code=%d sawTenant=%q body=%s", recNotif.Code, notifRepo.sawTenant, recNotif.Body.String())
 	}
 }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, ArrowDownRight, ArrowUpRight, Check, CreditCard, Crown, ExternalLink, PartyPopper, RefreshCw, Sparkles } from "lucide-react";
+import { Link, useInRouterContext } from "react-router";
 import { useAuth } from "../context/AuthContext";
 import { usePermission } from "../permissions/usePermission";
 import { useConfirmAction } from "../hooks/useConfirmAction";
@@ -67,11 +68,29 @@ export function selectErroServidor(err: unknown): string {
   );
 }
 
+function SafeHelpLink({ className, children }: { className: string; children: React.ReactNode }) {
+  const inRouter = useInRouterContext();
+  if (inRouter) {
+    return (
+      <Link className={className} to="/ajuda">
+        {children}
+      </Link>
+    );
+  }
+  return (
+    <a className={className} href="/ajuda">
+      {children}
+    </a>
+  );
+}
+
 export function Subscription() {
   const { user } = useAuth();
   const { refresh: refreshPlanAccess } = useSubscriptionAccess();
   const tenant = user?.current_company_id;
-  const canManage = usePermission("settings:manage_general");
+  const canManageCompanySettings = usePermission("settings:manage_general");
+  const canAccessAdminModule = usePermission("module:admin");
+  const canManage = canManageCompanySettings && canAccessAdminModule;
   const [snapshot, setSnapshot] = useState<SubscriptionSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -208,6 +227,11 @@ export function Subscription() {
   const planosRef = useRef<HTMLElement | null>(null);
   const plans = useMemo(() => (snapshot?.plans ?? []).filter(p => p.cycle === cycle || p.contact_only), [snapshot?.plans, cycle]);
   const monthlyOf = useCallback((tier: string) => snapshot?.plans.find(p => p.tier === tier && p.cycle === "MONTHLY"), [snapshot?.plans]);
+  const annualOf = useCallback((tier: string) => snapshot?.plans.find(p => p.tier === tier && p.cycle === "ANNUALLY"), [snapshot?.plans]);
+  const annualSwitchPlan = useMemo(() => {
+    if (!plan || plan.cycle !== "MONTHLY" || plan.contact_only || state?.pending_change || !state?.subscription_id || state?.status === "CANCELLED") return undefined;
+    return annualOf(plan.tier);
+  }, [plan, state?.pending_change, state?.subscription_id, state?.status, annualOf]);
 
   // Growth path: the next tier up is the one worth showing.
   const upgradePlan = useMemo(() => {
@@ -238,12 +262,14 @@ export function Subscription() {
     const rows = [
       { key: "leads", label: "Leads cadastrados", used: snapshot.usage.leads, limit: effectivePlan.limits.leads },
       { key: "imoveis", label: "Imóveis cadastrados", used: snapshot.usage.properties, limit: effectivePlan.limits.properties },
-      { key: "usuarios", label: "Usuários da equipe", used: snapshot.usage.users, limit: effectivePlan.limits.users },
+      { key: "usuarios", label: "Membros da equipe", used: snapshot.usage.users, limit: effectivePlan.limits.users },
     ];
     const tightest = rows.reduce((worst, row) => (row.limit > 0 && row.used / row.limit > worst.ratio ? { ratio: row.used / row.limit, row } : worst), { ratio: 0, row: rows[0] });
     return { rows, tightest };
   }, [snapshot, effectivePlan]);
 
+  const starterMonthly = monthlyOf("starter");
+  const starterPriceNote = starterMonthly ? ` (a partir de ${money(starterMonthly.amount_cents)}/mês)` : "";
   const showCelebration = celebrate && entitled && !!plan;
   const trialDays = state?.trial_ends_at ? remainingDays(state.trial_ends_at) : 0;
   // The free period is granted once: after that the checkout charges right away.
@@ -258,13 +284,13 @@ export function Subscription() {
       <div className="mx-auto max-w-7xl space-y-6 p-6 lg:p-8">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="text-3xl font-bold">Assinatura e Consumo</h1>
+            <h1 className="text-3xl font-bold">Assinatura &amp; Consumo</h1>
             <p className="mt-1 text-muted-foreground">Seu plano, o que ele libera e quanto da capacidade você já usa.</p>
           </div>
           <Button variant="outline" onClick={() => void load()} disabled={busy || loading}><RefreshCw className="mr-2 h-4 w-4" />Atualizar</Button>
         </div>
 
-        {snapshot?.dev_mode && <div className="rounded-lg border border-border bg-card p-4 text-sm">Ambiente beta: pagamentos de teste no sandbox do AbacatePay.</div>}
+        {snapshot?.dev_mode && <div className="rounded-lg border border-border bg-card p-4 text-sm">Modo sandbox de testes (AbacatePay) ativo neste ambiente: pagamentos simulados sem cobrança real.</div>}
         {error && <div role="alert" className="flex items-center gap-2 rounded-lg border border-status-critical bg-status-critical-soft p-4 text-status-critical"><AlertCircle className="h-5 w-5" />{error}</div>}
         {notice && <div role="status" className="rounded-lg border border-border bg-card p-4">{notice}</div>}
         {loading && <p role="status">Carregando assinatura…</p>}
@@ -278,7 +304,7 @@ export function Subscription() {
               <p className="mt-2 text-sm">
                 {state.status === "TRIALING"
                   ? `Seu teste de ${plan!.trial_days} dias começou. A primeira cobrança de ${money(plan!.amount_cents)} só acontece em ${state.trial_ends_at ? date(state.trial_ends_at) : "no fim do teste"}.`
-                  : `Sua conta agora tem ${plan!.limits.leads} leads, ${plan!.limits.properties} imóveis e ${plan!.limits.users} usuários.`}
+                  : `Sua conta agora tem ${plan!.limits.leads} leads, ${plan!.limits.properties} imóveis e ${plan!.limits.users} membros.`}
               </p>
               <ul className="mt-4 grid gap-2 text-sm sm:grid-cols-2">
                 {(plan!.highlights ?? []).map(item => (
@@ -287,8 +313,32 @@ export function Subscription() {
               </ul>
               <div className="mt-4 flex flex-wrap gap-3">
                 <Button variant="outline" onClick={() => setCelebrate(false)}>Começar a usar</Button>
-                <a className="inline-flex items-center gap-2 self-center font-medium text-primary" href="/ajuda">Ver como começar na Central de Ajuda<ExternalLink className="h-4 w-4" /></a>
+                <SafeHelpLink className="inline-flex items-center gap-2 self-center font-medium text-primary">Ver como começar na Central de Ajuda<ExternalLink className="h-4 w-4" /></SafeHelpLink>
               </div>
+            </section>
+          )}
+
+          {!entitled && !showCelebration && subscriptionStatus !== "NONE" && subscriptionStatus !== "PENDING" && (
+            <section
+              aria-label="Reativar assinatura"
+              className="rounded-xl border border-status-critical/40 bg-status-critical-soft/50 p-6"
+            >
+              <h2 className="flex items-center gap-2 text-lg font-semibold text-status-critical">
+                <AlertCircle className="h-5 w-5" />
+                Seu período gratuito ou assinatura encerrou
+              </h2>
+              <p className="mt-2 text-sm text-foreground">
+                Todos os seus leads, imóveis, contratos e financeiro continuam salvos com segurança, mas criações e edições
+                estão pausadas até a contratação de um plano.
+              </p>
+              {canManage && snapshot.enabled && (
+                <div className="mt-4 flex flex-wrap gap-3">
+                  <Button onClick={() => planosRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+                    <Crown className="mr-2 h-4 w-4" />
+                    Escolher plano para reativar
+                  </Button>
+                </div>
+              )}
             </section>
           )}
 
@@ -300,6 +350,15 @@ export function Subscription() {
                   ? `Seu teste do ${state.trial_plan.name} começou no primeiro acesso, sem cartão. Escolha um plano para manter os recursos depois de ${state.trial_ends_at ? date(state.trial_ends_at) : "15 dias"}.`
                   : `Você está usando ${plan?.name} sem pagar nada. A primeira cobrança de ${plan ? money(plan.amount_cents) : ""} acontece em ${state.trial_ends_at ? date(state.trial_ends_at) : "no fim do teste"} — cancele antes e nada é cobrado.`}
               </p>
+              <div className="mt-3 rounded-lg border border-primary/20 bg-background/70 p-3 text-xs leading-relaxed text-muted-foreground">
+                <p>
+                  <strong className="text-foreground">Experiência completa do Pro liberada no teste:</strong> você já
+                  acessa WhatsApp integrado, portais externos, site sem marca Suitee com SEO personalizado, Portal do
+                  Cliente, Assinatura Eletrônica, Relatórios Gerenciais e DRE, Suitee IA com OCR de documentos e MCP —
+                  além de CRM, Imóveis, Site básico, Locação, Parcerias, Exportações CSV, Trilha de auditoria,
+                  Financeiro e DIMOB/Informes incluídos desde o Starter{starterPriceNote}.
+                </p>
+              </div>
               {/* Sem CTA o trial só "avisa"; assinar durante o teste é a ação
                   esperada e não perde os dias que restam. */}
               {canManage && snapshot.enabled && !state.checkout && (
@@ -310,7 +369,7 @@ export function Subscription() {
                   <Button onClick={() => planosRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}>
                     {trialDays > 0 ? "Assinar agora e manter o teste" : "Escolher um plano"}
                   </Button>
-                  <a className="inline-flex items-center gap-2 self-center text-sm font-medium text-primary" href="/ajuda">Tirar dúvidas<ExternalLink className="h-4 w-4" /></a>
+                  <SafeHelpLink className="inline-flex items-center gap-2 self-center text-sm font-medium text-primary">Tirar dúvidas<ExternalLink className="h-4 w-4" /></SafeHelpLink>
                 </div>
               )}
             </section>
@@ -332,7 +391,7 @@ export function Subscription() {
                 {pendingUpgrade
                   ? `Todos os membros da empresa já têm os benefícios e limites do ${state.pending_change.plan.name}. A nova cobrança de ${money(state.pending_change.plan.amount_cents)} / ${planPeriod(state.pending_change.plan)} começa na próxima renovação.`
                   : pendingDowngrade
-                    ? `Até o fim do período atual, todos os membros mantêm os benefícios do ${plan?.name ?? "plano vigente"}. Depois, na próxima renovação, passam a valer ${state.pending_change.plan.limits.leads.toLocaleString("pt-BR")} leads, ${state.pending_change.plan.limits.properties.toLocaleString("pt-BR")} imóveis e ${state.pending_change.plan.limits.users} usuários, por ${money(state.pending_change.plan.amount_cents)} / ${planPeriod(state.pending_change.plan)}.`
+                    ? `Até o fim do período atual, todos os membros mantêm os benefícios do ${plan?.name ?? "plano vigente"}. Depois, na próxima renovação, passam a valer ${state.pending_change.plan.limits.leads.toLocaleString("pt-BR")} leads, ${state.pending_change.plan.limits.properties.toLocaleString("pt-BR")} imóveis e ${state.pending_change.plan.limits.users} membros, por ${money(state.pending_change.plan.amount_cents)} / ${planPeriod(state.pending_change.plan)}.`
                     : `Os benefícios e limites continuam iguais. A cobrança de ${money(state.pending_change.plan.amount_cents)} / ${planPeriod(state.pending_change.plan)} começa na próxima renovação.`}
               </p>
               {(state.pending_change.plan.highlights ?? []).length > 0 && (
@@ -433,7 +492,7 @@ export function Subscription() {
                       <div key={row.key} className="rounded-lg border border-border p-4">
                         <div className="flex items-center justify-between gap-2">
                           <p className="text-sm text-muted-foreground">{row.label}</p>
-                          <p className="text-sm font-medium">{row.used} / {row.limit || "∞"}</p>
+                          <p className="text-sm font-medium">{row.limit > 0 ? `${row.used.toLocaleString("pt-BR")} / ${row.limit.toLocaleString("pt-BR")}` : `${row.used.toLocaleString("pt-BR")} (ilimitado)`}</p>
                         </div>
                         {row.limit > 0 && <Progress className="mt-3" value={Math.min(100, Math.round(ratio * 100))} />}
                         {full && <p className="mt-2 text-sm text-status-critical">Limite do plano atingido.</p>}
@@ -446,7 +505,7 @@ export function Subscription() {
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/30 bg-primary/5 p-4">
                     <p className="text-sm">
                       Você já usa {Math.round(pressure.tightest.ratio * 100)}% de {pressure.tightest.row.label.toLowerCase()} do {effectivePlan.name}.
-                      O {upgradePlan.name} amplia para {upgradePlan.limits.leads.toLocaleString("pt-BR")} leads, {upgradePlan.limits.properties.toLocaleString("pt-BR")} imóveis e {upgradePlan.limits.users} usuários.
+                      O {upgradePlan.name} amplia para {upgradePlan.limits.leads.toLocaleString("pt-BR")} leads, {upgradePlan.limits.properties.toLocaleString("pt-BR")} imóveis e {upgradePlan.limits.users} membros.
                     </p>
                     {canManage && (
                       <Button
@@ -461,6 +520,32 @@ export function Subscription() {
                       </Button>
                     )}
                   </div>
+                )}
+              </div>
+            )}
+            {entitled && plan && annualSwitchPlan && (
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-status-ok/30 bg-status-ok-soft/35 p-4">
+                <div className="space-y-0.5 text-sm">
+                  <p className="font-semibold text-foreground">
+                    Economize 20% passando para o {plan.name} Anual
+                  </p>
+                  <p className="text-muted-foreground">
+                    Equivale a {money(annualSwitchPlan.amount_cents / 12)}/mês — economia de{" "}
+                    {money(plan.amount_cents * 12 - annualSwitchPlan.amount_cents)} no ano sem mudar seus recursos.
+                  </p>
+                </div>
+                {canManage && snapshot.enabled && (
+                  <Button
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => confirmAction(
+                      `A mudança de cobrança para ${annualSwitchPlan.name} Anual, por ${money(annualSwitchPlan.amount_cents)} / ano, começa na próxima renovação.`,
+                      () => select(annualSwitchPlan),
+                      { title: `Mudar para ${annualSwitchPlan.name} Anual (-20%)`, confirmLabel: "Confirmar ciclo anual" },
+                    )}
+                  >
+                    Trocar para 12 meses (-20%)
+                  </Button>
                 )}
               </div>
             )}
@@ -512,7 +597,7 @@ export function Subscription() {
                   canManage={canManage}
                   enabled={snapshot.enabled}
                   busy={busy}
-                  recommended={recommended?.tier === item.tier && recommended?.cycle === item.cycle}
+                  recommended={recommended?.tier === item.tier}
                   onSelect={chosen => {
                     if (!entitled || !state.subscription_id || state.status === "CANCELLED") {
                       void select(chosen).catch(() => undefined);
@@ -533,6 +618,53 @@ export function Subscription() {
                 />
               ))}
             </div>
+
+            <section className="mt-6 rounded-xl border border-border bg-card p-6 shadow-sm" aria-label="Comparativo de planos Starter, Pro e Enterprise">
+              <div className="mb-4">
+                <h3 className="text-base font-semibold">Comparativo completo dos planos</h3>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Comece organizado no Starter (com vitrine pública, fiscal e DIMOB) e evolua para WhatsApp, portais, Portal do Cliente e IA/OCR no Pro ou operação sob medida no Enterprise.
+                </p>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[640px] border-collapse text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-border text-xs text-muted-foreground">
+                      <th className="py-2 pr-4 font-medium">Capacidade / Recurso</th>
+                      <th className="py-2 px-4 font-medium">Starter</th>
+                      <th className="py-2 px-4 font-medium text-primary">Pro</th>
+                      <th className="py-2 pl-4 font-medium">Enterprise</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/60">
+                    {[
+                      ["Leads no CRM", "Até 200", "Até 1.000", "Sob medida"],
+                      ["Imóveis na carteira", "Até 500", "Até 3.000", "Sob medida"],
+                      ["Membros na equipe", "Até 5", "Até 20", "Sob medida"],
+                      ["CRM, Roleta, Agenda, Locação e Esteira", "Incluso", "Incluso", "Incluso"],
+                      ["Parcerias, Exportações CSV e Trilha de auditoria", "Incluso", "Incluso", "Incluso"],
+                      ["Financeiro, Repasses e Fiscal (DIMOB e Informes)", "Incluso", "Incluso", "Incluso"],
+                      ["Gestão de documentos", "Incluso", "Incluso", "Incluso"],
+                      ["Site de imóveis (.imoveis.suitee.com.br)", "Vitrine básica", "Sem marca Suitee + SEO por página", "Sem marca + SEO"],
+                      ["Domínio próprio no site (DNS/CNAME)", "—", "—", "Sob consulta"],
+                      ["WhatsApp integrado (OpenWA)", "—", "Incluso", "Incluso"],
+                      ["Portais externos (ZAP, VivaReal, OLX)", "—", "Incluso", "Incluso"],
+                      ["Portal do Cliente e Chamados integrados", "—", "Incluso", "Incluso"],
+                      ["Assinatura Eletrônica", "—", "Incluso", "Incluso"],
+                      ["Relatórios Gerenciais, DRE e Métricas", "—", "Incluso", "Incluso"],
+                      ["Suitee IA, OCR de documentos e MCP", "—", "Incluso", "Incluso"],
+                    ].map(([cap, st, pr, ent]) => (
+                      <tr key={cap}>
+                        <td className="py-2.5 pr-4 font-medium text-foreground">{cap}</td>
+                        <td className="py-2.5 px-4 text-muted-foreground">{st}</td>
+                        <td className="py-2.5 px-4 font-medium text-foreground">{pr}</td>
+                        <td className="py-2.5 pl-4 text-muted-foreground">{ent}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
           </section>
 
           <section className="rounded-xl border border-border bg-card p-6 shadow-sm">
@@ -545,6 +677,14 @@ export function Subscription() {
               getRowKey={(payment) => payment.id}
               columns={[
                 { key: "id", header: "Pagamento", primary: true, cell: (payment) => payment.id },
+                {
+                  key: "plan",
+                  header: "Plano",
+                  cell: (payment) =>
+                    payment.plan_name
+                      ? `${payment.plan_name}${payment.plan_cycle === "ANNUALLY" ? " (Anual)" : payment.plan_cycle === "MONTHLY" ? " (Mensal)" : ""}`
+                      : "—",
+                },
                 { key: "date", header: "Data", cell: (payment) => date(payment.paid_at) },
                 { key: "amount", header: "Valor", cell: (payment) => money(payment.amount_cents) },
                 {

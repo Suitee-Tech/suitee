@@ -17,6 +17,7 @@ import { ReportKPICard } from "../../../components/reports/ReportKPICard";
 import { ChartCard } from "../../../components/reports/ChartCard";
 import { ComparisonIndicator } from "../../../components/reports/ComparisonIndicator";
 import { COLORS, PIE_COLORS, currency } from "../helpers";
+import { MetricValue } from "../../../ui/metric-value";
 import { RC } from "./RC";
 
 export function OverviewTab({
@@ -50,7 +51,7 @@ export function OverviewTab({
             exit={{ opacity: 0, height: 0 }}
             transition={{ duration: 0.3, ease: "easeInOut" }}
           >
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
               <ReportKPICard
                 label="Valor do Portfólio"
                 value={currency(analytics.portfolioValue)}
@@ -218,7 +219,7 @@ export function OverviewTab({
             exit={{ opacity: 0, height: 0 }}
             transition={{ duration: 0.3, ease: "easeInOut" }}
           >
-            <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
               {[
                 { label: "Imóveis", value: analytics.totalProperties, icon: Building2, color: "text-primary-600", bg: "bg-primary-50" },
                 { label: "Contratos Ativos", value: analytics.activeContracts, icon: FileText, color: "text-status-ok", bg: "bg-status-ok-soft" },
@@ -231,14 +232,14 @@ export function OverviewTab({
                   initial={{ opacity: 0, y: 12 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: 0.3 + i * 0.04 }}
-                  className="bg-card rounded-xl border border-border p-4 flex items-center gap-3"
+                  className="min-w-0 bg-card rounded-xl border border-border p-4 flex items-center gap-3"
                 >
-                  <div className={`w-9 h-9 rounded-lg flex items-center justify-center ${item.bg}`}>
+                  <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${item.bg}`}>
                     <item.icon className={`w-4.5 h-4.5 ${item.color}`} />
                   </div>
-                  <div>
-                    <p className="text-lg font-bold text-foreground">{item.value}</p>
-                    <p className="text-caption text-muted-foreground">{item.label}</p>
+                  <div className="min-w-0 flex-1">
+                    <MetricValue value={item.value} size="sm" className="text-foreground" />
+                    <p className="text-caption text-muted-foreground truncate">{item.label}</p>
                   </div>
                 </motion.div>
               ))}

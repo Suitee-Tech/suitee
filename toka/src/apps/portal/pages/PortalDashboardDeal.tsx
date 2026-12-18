@@ -21,6 +21,7 @@ import { DealQuickActionsGrid } from "../components/dashboard/DealQuickActionsGr
 import { getStageProgress } from "../lib/dealDashboardHelpers";
 import { DealOtherLeads } from "../components/dashboard/DealOtherLeads";
 import { DealRecommendedProperty } from "../components/dashboard/DealRecommendedProperty";
+import { PortalSecurityBanner } from "../components/dashboard/PortalSecurityBanner";
 
 export interface PortalDashboardDealProps {
   greeting: string;
@@ -149,6 +150,8 @@ export function PortalDashboardDeal({
       )}
 
       <div className="px-5 sm:px-8 space-y-4 pb-6">
+        <PortalSecurityBanner />
+
         {/* ── Card Progresso: stepper horizontal ── */}
         <DealStageStepper status={activeDeal.status} />
 

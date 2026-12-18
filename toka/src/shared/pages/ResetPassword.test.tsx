@@ -118,4 +118,34 @@ describe('ResetPassword (P1/A14)', () => {
     expect(await screen.findByText(/não é mais válido/i)).toBeTruthy();
     expect(resetPasswordWithRecoverySession).not.toHaveBeenCalled();
   });
+
+  it('valida requisitos de complexidade da senha antes de enviar ao backend', async () => {
+    getRecoverySessionFromUrl.mockResolvedValue({ accessToken: '', refreshToken: '', tokenHash: 'hash-abc', expiresAt: 1893456000, signature: 'sig-abc' });
+
+    renderPage();
+    await waitFor(() => expect(getRecoverySessionFromUrl).toHaveBeenCalled());
+
+    const password = await screen.findByPlaceholderText('Mínimo de 8 caracteres');
+    const confirm = screen.getByPlaceholderText('Repita a nova senha');
+    await userEvent.type(password, 'SenhaSemSimbolo1');
+    await userEvent.type(confirm, 'SenhaSemSimbolo1');
+    await userEvent.click(screen.getByRole('button', { name: /salvar nova senha/i }));
+
+    expect(await screen.findByText(/A senha deve conter pelo menos um caractere especial/i)).toBeTruthy();
+    expect(resetPasswordWithRecoverySession).not.toHaveBeenCalled();
+  });
+
+  it('exibe link de retorno para o Portal do Cliente quando a URL inclui ?portal=1', async () => {
+    getRecoverySessionFromUrl.mockResolvedValue({ accessToken: '', refreshToken: '', tokenHash: 'hash-portal', expiresAt: 1893456000, signature: 'sig-portal' });
+    resetPasswordWithRecoverySession.mockResolvedValue(undefined);
+
+    renderPage('/reset-password?portal=1');
+    await waitFor(() => expect(getRecoverySessionFromUrl).toHaveBeenCalled());
+
+    await userEvent.type(await screen.findByPlaceholderText('Mínimo de 8 caracteres'), 'PortalForte1!');
+    await userEvent.type(screen.getByPlaceholderText('Repita a nova senha'), 'PortalForte1!');
+    await userEvent.click(screen.getByRole('button', { name: /salvar nova senha/i }));
+
+    expect(await screen.findByRole('button', { name: /Ir para o Portal do Cliente/i })).toBeTruthy();
+  });
 });

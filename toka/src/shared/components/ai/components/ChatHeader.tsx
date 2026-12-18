@@ -1,9 +1,11 @@
 import { ArrowLeft, RefreshCw, Clock, Plus, Minimize2, Maximize2, X } from "lucide-react";
 import { Button } from "../../../ui/button";
 import { SuiteeIntelligenceMark } from "../SuiteeIntelligenceMark";
+import { PremiumFeatureBadge } from "../../subscription/PremiumFeatureBadge";
 
 interface ChatHeaderProps {
   isConnected: boolean | null;
+  mcpPlanLocked?: boolean;
   availableToolNames: string[];
   isExpanded: boolean;
   isPage: boolean;
@@ -16,6 +18,7 @@ interface ChatHeaderProps {
 
 export function ChatHeader({
   isConnected,
+  mcpPlanLocked = false,
   availableToolNames,
   isExpanded,
   isPage,
@@ -40,29 +43,34 @@ export function ChatHeader({
         : "bg-status-warning/50";
 
   return (
-    <header className={`flex ${isPage ? "h-16" : "h-14"} shrink-0 items-center justify-between gap-2 border-b border-border bg-card px-3 py-2 sm:px-4`}>
-      <div className="flex min-w-0 items-center gap-2.5">
-        <SuiteeIntelligenceMark size="md" live pulse="hover" overlay />
+    <header className={`flex ${isPage ? "min-h-16" : "min-h-14"} shrink-0 items-center justify-between gap-2 border-b border-border bg-card px-3.5 py-2.5 sm:px-4`}>
+      <div className="flex min-w-0 items-center gap-3">
+        <SuiteeIntelligenceMark size="md" live pulse="hover" overlay fluid />
         <div className="min-w-0">
-          <h3 className="truncate text-sm font-semibold tracking-tight text-foreground">Suitee Intelligence</h3>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <h3 className="truncate text-sm font-semibold tracking-tight text-foreground">Suitee IA</h3>
+            <PremiumFeatureBadge feature="intelligence" compact />
+          </div>
           <p className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-caption font-medium text-muted-foreground">
             <span className="relative flex h-1.5 w-1.5 shrink-0" aria-hidden="true">
               <span className={`motion-safe:animate-pulse absolute inline-flex h-full w-full rounded-full ${dotPulse}`} />
               <span className={`relative inline-flex h-1.5 w-1.5 rounded-full ${dotBg}`} />
             </span>
             <span aria-live="polite" className="truncate">
-              {isConnected === false
-                ? "Desconectada"
-                : isConnected === true
-                  ? "Conectada"
-                  : "Conectando…"}
+              {mcpPlanLocked
+                ? "Plano Pro · MCP bloqueado"
+                : isConnected === false
+                  ? "Desconectada"
+                  : isConnected === true
+                    ? "Conectada"
+                    : "Conectando…"}
             </span>
-            {isConnected === true && availableToolNames.length > 0 && (
+            {!mcpPlanLocked && isConnected === true && availableToolNames.length > 0 && (
               <span className="hidden whitespace-nowrap text-muted-foreground/70 sm:inline">
                 · {availableToolNames.length} ferramentas
               </span>
             )}
-            {isConnected === false && (
+            {!mcpPlanLocked && isConnected === false && (
               <button
                 type="button"
                 onClick={onReloadTools}

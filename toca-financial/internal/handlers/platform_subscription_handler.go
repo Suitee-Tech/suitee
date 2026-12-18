@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/auth"
 	appctx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
 	ps "github.com/oginoino/toca/toca-financial/internal/domain/platform_subscription"
@@ -113,7 +114,7 @@ func (h *PlatformSubscriptionHandler) Cancel(c *gin.Context) {
 	var req struct {
 		Reason string `json:"reason"`
 	}
-	if c.Request.ContentLength > 0 && c.ShouldBindJSON(&req) != nil {
+	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
 		response.ValidationError(c, "Motivo de cancelamento inválido")
 		return
 	}
@@ -184,8 +185,18 @@ func (h *PlatformSubscriptionHandler) GetPaymentReceipt(c *gin.Context) {
 	if receipt != "" && !providers.SafeAbacateURL(receipt) {
 		receipt = ""
 	}
+	receiptPlan := state.Plan
+	if payment.PlanTier != "" && payment.PlanCycle != "" {
+		if matched, ok := service.FindPlatformPlanCycle(payment.PlanTier, payment.PlanCycle); ok {
+			if payment.PlanName != "" {
+				matched.Name = payment.PlanName
+			}
+			matched.AmountCents = payment.AmountCents
+			receiptPlan = &matched
+		}
+	}
 	pdf, err := service.RenderPlatformSubscriptionReceiptPDF(service.PlatformSubscriptionReceiptContext{
-		Payment: *payment, Plan: state.Plan, SubscriptionID: payment.SubscriptionID,
+		Payment: *payment, Plan: receiptPlan, SubscriptionID: payment.SubscriptionID,
 		PaymentMethod: state.PaymentMethod, TenantName: name, TenantDocument: document,
 		ProviderReceiptURL: receipt, Sandbox: h.Service.DevMode,
 	})
@@ -195,6 +206,58 @@ func (h *PlatformSubscriptionHandler) GetPaymentReceipt(c *gin.Context) {
 	}
 	c.Header("Content-Disposition", fmt.Sprintf("inline; filename=\"comprovante-%s.pdf\"", payment.PaidAt.Format("2006-01-02")))
 	c.Data(http.StatusOK, "application/pdf", pdf)
+}
+
+func resolveInternalTenant(c *gin.Context) (string, bool) {
+	tenantID, err := auth.ResolveTenantForInternalRequest(c, c.Query("tenant_id"))
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrInternalCrossTenant):
+			response.Forbidden(c, err.Error())
+		case errors.Is(err, auth.ErrInternalTenantRequired):
+			response.ValidationError(c, err.Error())
+		default:
+			response.Unauthorized(c, err.Error())
+		}
+		return "", false
+	}
+	return tenantID, true
+}
+
+// InternalAccess exposes read-only platform subscription access to internal
+// services without triggering first-visit trial provisioning.
+func (h *PlatformSubscriptionHandler) InternalAccess(c *gin.Context) {
+	tenantID, ok := resolveInternalTenant(c)
+	if !ok {
+		return
+	}
+	ctx := appctx.WithTenantID(c.Request.Context(), tenantID)
+	access, err := h.Service.ReadAccess(ctx, tenantID)
+	if err != nil {
+		subscriptionError(c, err)
+		return
+	}
+	response.Success(c, "Acesso do plano", access)
+}
+
+// InternalQuotaCheck evaluates whether a tenant can create another metered resource.
+func (h *PlatformSubscriptionHandler) InternalQuotaCheck(c *gin.Context) {
+	tenantID, ok := resolveInternalTenant(c)
+	if !ok {
+		return
+	}
+	resource := strings.TrimSpace(c.Query("resource"))
+	if resource == "" {
+		response.ValidationError(c, "resource query parameter is required")
+		return
+	}
+	ctx := appctx.WithTenantID(c.Request.Context(), tenantID)
+	check, err := h.Service.CheckQuota(ctx, tenantID, resource)
+	if err != nil {
+		subscriptionError(c, err)
+		return
+	}
+	response.Success(c, "Cota verificada", check)
 }
 
 func subscriptionError(c *gin.Context, err error) {

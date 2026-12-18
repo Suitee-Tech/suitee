@@ -1,4 +1,12 @@
 import api from "./api";
+export {
+  PLAN_DENIED_EVENT,
+  dispatchPlanDeniedError,
+  isPlanDeniedError,
+  parsePlanDeniedDetail,
+  type PlanDeniedCode,
+  type PlanDeniedDetail,
+} from "./planDenied";
 
 export type SubscriptionCycle = "MONTHLY" | "ANNUALLY";
 export interface PlatformPlan {
@@ -30,14 +38,41 @@ export interface PlatformSubscription {
   pending_change?: { id: string; plan: PlatformPlan; requested_at: string };
   dev_mode: boolean;
 }
+export interface PlatformUsage {
+  leads: number;
+  properties: number;
+  users: number;
+}
+
+export interface PlatformPendingChange {
+  id: string;
+  plan: PlatformPlan;
+  product_id: string;
+  requested_at: string;
+}
+
+export interface PlatformPlanPayment {
+  id: string;
+  amount_cents: number;
+  paid_at: string;
+  receipt_url?: string;
+  plan_tier?: string;
+  plan_name?: string;
+  plan_cycle?: string;
+}
+
 export interface PlatformSubscriptionAccess {
   access_control_enabled: boolean;
   subscription_enabled: boolean;
   entitled: boolean;
   status: string;
   plan: PlatformPlan | null;
+  pending_change?: PlatformPendingChange | null;
   features: string[];
+  usage?: PlatformUsage;
+  over_limit?: string[];
   trial_ends_at?: string;
+  trial_granted_at?: string;
   paid_through?: string;
   reason?: string;
 }
@@ -45,8 +80,8 @@ export interface SubscriptionSnapshot {
   subscription: PlatformSubscription;
   access?: PlatformSubscriptionAccess;
   plans: PlatformPlan[];
-  payments: { id: string; amount_cents: number; paid_at: string; receipt_url?: string }[];
-  usage: { leads: number; properties: number; users: number };
+  payments: PlatformPlanPayment[];
+  usage: PlatformUsage;
   enabled: boolean;
   access_control_enabled?: boolean;
   dev_mode: boolean;

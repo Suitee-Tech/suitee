@@ -88,7 +88,7 @@ Estado **atual** da sessão por tenant (1 linha por tenant, upsert via `ON CONFL
 | `id` | UUID | PK gerado |
 | `tenant_id` | UUID | FK ao tenant (UNIQUE — 1 linha por tenant) |
 | `session_uuid` | TEXT | UUID interno do OpenWA. NULL antes do primeiro start |
-| `phone` | TEXT | Número E.164 sem `+` (ex.: `5511920897534`). NULL enquanto desconectado |
+| `phone` | TEXT | Número E.164 sem `+` (ex.: `5511999990000`). NULL enquanto desconectado |
 | `push_name` | TEXT | Nome do perfil WhatsApp. NULL enquanto desconectado |
 | `status` | TEXT | Um dos status listados acima |
 | `webhook_id` | TEXT | ID retornado pelo OpenWA ao registrar o webhook inbound |

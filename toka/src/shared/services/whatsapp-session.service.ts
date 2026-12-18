@@ -6,7 +6,8 @@ export type WhatsAppSessionStatus =
   | "QR_REQUIRED"
   | "LOADING"
   | "NOT_CONNECTED"
-  | "NOT_CONFIGURED";
+  | "NOT_CONFIGURED"
+  | "UNAVAILABLE";
 
 export interface WhatsAppSessionState {
   status: WhatsAppSessionStatus;

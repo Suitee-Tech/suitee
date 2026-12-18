@@ -10,16 +10,38 @@ DEFAULT_SOURCE_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 DEFAULT_TARGET_DIR="$(cd "${DEFAULT_SOURCE_DIR}/.." && pwd)/suitee"
 
 PRIVATE_ONLY_PATHS=(
+  ".env.beta.example"
+  ".env.prod.example"
+  ".github/workflows/deploy-aws.yml"
+  "AGENTS.md"
   "docker-compose.beta.yml"
   "docker-compose.hostinger-build.yml"
   "docker-compose.prod.yml"
+  "docker/clamav"
   "docs/ANALISE_DIAGNOSTICO.md"
   "docs/DISCURSO-COMERCIAL.md"
   "docs/GUIA-DO-PROJETO.pdf"
-  "graphify-out/memory"
-  "graphify-out/graph.json"
+  "docs/cariri"
+  "docs/deployment/aws.md"
+  "docs/deployment/hostinger-provisioning.md"
+  "docs/deployment/hostinger.md"
+  "docs/deployment/production-deploy.md"
+  "docs/deployment/secrets-management.md"
+  "docs/deployment/self-hosted-enterprise.md"
+  "docs/diagnostics"
+  "docs/features/admin/planos-e-assinaturas.md"
+  "docs/features/admin/subscription-abacate-beta.md"
+  "docs/operations"
+  "docs/reviews"
   "graphify-out/GRAPH_TREE.html"
+  "graphify-out/graph.json"
   "graphify-out/manifest.json"
+  "graphify-out/memory"
+  "infra"
+  "scripts/billing"
+  "scripts/build-push-ecr.sh"
+  "scripts/migrate-rds.sh"
+  "scripts/smoke-aws.sh"
 )
 
 SOURCE_DIR="${SOURCE_DIR:-$DEFAULT_SOURCE_DIR}"
@@ -152,6 +174,182 @@ done
 
 # Garante que nao sobrou diretorio vazio se subitens foram removidos
 rmdir "${STAGING_DIR}/graphify-out" 2>/dev/null || true
+
+sanitize_public_staging() {
+  python3 - "$STAGING_DIR" "${PRIVATE_ONLY_PATHS[@]}" <<'PY'
+import pathlib, re, sys
+
+staging = pathlib.Path(sys.argv[1])
+excludes = [e.rstrip("/") for e in sys.argv[2:]]
+
+def is_private_target(source_file: pathlib.Path, raw_target: str) -> bool:
+    t = raw_target.strip().lstrip("<").rstrip(">").split("#", 1)[0].split("?", 1)[0]
+    if not t or re.match(r"^(https?:|mailto:|tel:|data:)", t, re.I):
+        return False
+    t = re.sub(r":\d+(?::\d+)?$", "", t)
+    candidates = [
+        (source_file.parent / t).resolve(),
+        (staging / t.lstrip("/")).resolve(),
+    ]
+    for cand in candidates:
+        try:
+            rel = cand.relative_to(staging.resolve()).as_posix()
+        except ValueError:
+            continue
+        if any(rel == ex or rel.startswith(ex + "/") for ex in excludes):
+            return True
+    return False
+
+def filter_private_link_lines(path: pathlib.Path) -> None:
+    if not path.exists():
+        return
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    kept = []
+    for line in lines:
+        links = re.findall(r"!?\[[^\]]*\]\(([^)]+)\)", line)
+        if links and any(is_private_target(path, tgt) for tgt in links):
+            continue
+        kept.append(line)
+    path.write_text("".join(kept), encoding="utf-8")
+
+# 1. README.md publico: remove blocos privados de AWS/Hostinger/infra e links excluidos
+readme = staging / "README.md"
+if readme.exists():
+    text = readme.read_text(encoding="utf-8")
+    text = re.sub(
+        r"\n> \[!TIP\]\n> \*\*Quer testar ou hospedar o Suitee na nuvem\?\*\*[^\n]*\n(?:> [^\n]*\n)*",
+        "\n",
+        text,
+    )
+    text = text.replace(
+        "- **Infraestrutura**: Docker, Docker Compose e deploy direto na Hostinger por SSH/rsync",
+        "- **Infraestrutura**: Docker e Docker Compose para desenvolvimento local e containers modulares",
+    )
+    text = re.sub(
+        r"\nO caminho operacional de publicação é o pipeline direto da Hostinger\.[\s\S]*?\[guia de deploy\]\(\./docs/deployment/hostinger\.md\)\.\n",
+        "\n",
+        text,
+    )
+    text = re.sub(
+        r"\n## ☁️ Hospedar na AWS \(ECS \+ RDS \+ Cognito\)[\s\S]*?(?=\n## 🔌 APIs e Swagger)",
+        "\n",
+        text,
+    )
+    readme.write_text(text, encoding="utf-8")
+    filter_private_link_lines(readme)
+
+# 2. docs/README.md publico: remove linhas que apontam para docs privados e secoes vazias
+docs_readme = staging / "docs/README.md"
+if docs_readme.exists():
+    filter_private_link_lines(docs_readme)
+    dtext = docs_readme.read_text(encoding="utf-8")
+    dtext = re.sub(
+        r"\n### 🧰 Operações\n(?:(?!\n### )[\s\S])*?(?=\n### |\Z)",
+        "\n",
+        dtext,
+    )
+    dtext = dtext.replace(
+        "Guias focados na infraestrutura de produção e implantação.\n\n",
+        "Guias focados na construção e otimização de containers.\n\n",
+    )
+    docs_readme.write_text(dtext, encoding="utf-8")
+
+# 3. docs/architecture/infra/access.md: substitui redirect para arquivo privado
+access_md = staging / "docs/architecture/infra/access.md"
+if access_md.exists():
+    access_md.write_text(
+        "# Acesso à produção\n\n"
+        "Runbooks operacionais e credenciais de produção são mantidos apenas no repositório privado.\n",
+        encoding="utf-8",
+    )
+PY
+}
+
+verify_public_safety() {
+  python3 - "$STAGING_DIR" "${PRIVATE_ONLY_PATHS[@]}" <<'PY'
+import hashlib, pathlib, re, sys
+
+staging = pathlib.Path(sys.argv[1])
+excludes = [e.rstrip("/") for e in sys.argv[2:]]
+violations = []
+
+for ex in excludes:
+    if (staging / ex).exists():
+        violations.append(f"caminho privado ainda presente no staging: {ex}")
+
+forbidden_files_re = re.compile(
+    r"(^|/)(?:\.env(?!\.example$)(?!\.[a-z0-9_-]+\.example$).*|.*\.tfvars(?:\..*)?$|.*\.tfstate(?:\..*)?$|backend\.hcl$|.*\.pem$|.*\.key$|projec(?:ao|oes).*\.(?:pdf|docx))$",
+    re.I,
+)
+banned_sha256 = {
+    "95be4c54c04d80f7c4d1e0fb9ac2c9b2b51a8c4fc27601ef484c9dc45b06745e": "AWS account ID real",
+    "fdd76b6aa87291735d75e612c03c6275b572e096de37df501b61452154681e2b": "IP real de VPS",
+    "e68b6862a776424f16c7919f2aa4571ba1caf389ce1b38b9fb6fded7da2ead9b": "Hostname real Hostinger",
+    "4fdca467b6714d9354c472c903eda41d3b3fa404d6c03f8cb3f6fccc541bf8fd": "Supabase project-ref real",
+    "1990484362133d55b4776ecd1a8192fa8155e7cf237d8be4dcfa7ce8646738f0": "Telefone pessoal em fixture/doc",
+    "09680a46921bae1a1941d7238fb1d5f6e2155fcc7a2e95bbdbe1c8021ee525c6": "Email pessoal de teste",
+    "5df5d8a619d30ff82913976ee7418fac9f40409b8bb90cb3194c1e38f61c6b5c": "Nome real em fixture",
+    "b32307331d2b9779595e4f8104ceef0d6542b41aab61ff72c156558ed166f51d": "Nome real em fixture",
+    "fa59a4857f039c58b69e83da05c611fbaa7348a222ff1e54504f813fc859f890": "Endereco real em fixture",
+    "d0c6e68c4a39b7799de0095dd48b1216ec38c18bf7aa4fc6f52665f9d7e4b1d6": "ID real em fixture",
+}
+candidate_token_re = re.compile(
+    r"(?:\b\d{12,13}\b|\b(?:\d{1,3}\.){3}\d{1,3}\b|[a-z0-9.-]+\.hstgr\.cloud|\b[a-z]{20}\b|[a-z0-9.+_-]+\+[a-z0-9_-]+(?=@)|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\b[a-z]{4,12}\s+[a-z]{5,12}\b)",
+    re.I,
+)
+forbidden_content_patterns = [
+    ("Nome literal de bucket S3 prod", re.compile(r"suitee-(?:documents|avatars|logos|properties|messages|inspections|financial|exports)-prod")),
+    ("Chave privada embutida", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----")),
+    ("AWS Access Key ID", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
+    ("AbacatePay prod key literal", re.compile(r"\babc_prod_[A-Za-z0-9]{10,}\b")),
+]
+
+skip_exts = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".pdf", ".woff", ".woff2", ".ico", ".svg"}
+for p in sorted(staging.rglob("*")):
+    if not p.is_file():
+        continue
+    rel = p.relative_to(staging).as_posix()
+    if forbidden_files_re.search(rel):
+        violations.append(f"arquivo sensivel proibido no staging: {rel}")
+    if p.suffix.lower() in skip_exts or p.name == "pnpm-lock.yaml":
+        continue
+    try:
+        content = p.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        continue
+    for label, pat in forbidden_content_patterns:
+        if pat.search(content):
+            # Testes unitarios que explicitamente validam rejeicao de chave privada usam stubs sinteticos
+            if label == "Chave privada embutida" and (rel.endswith("_test.go") or ".test." in rel):
+                continue
+            violations.append(f"{rel}: {label}")
+    # Migracao historica ja aplicada tem comentario imutavel para checksum SHA-256
+    if rel == "supabase/migrations/20261124170000_comm_whatsapp_sessions.sql":
+        continue
+    seen = set()
+    for m in candidate_token_re.finditer(content):
+        tok = m.group(0).lower()
+        if tok in seen:
+            continue
+        seen.add(tok)
+        h = hashlib.sha256(tok.encode()).hexdigest()
+        if h in banned_sha256:
+            violations.append(f"{rel}: {banned_sha256[h]}")
+
+if violations:
+    sys.stderr.write("[sync-public] BLOQUEADO por auditoria de seguranca/exposicao:\n")
+    for v in violations:
+        sys.stderr.write(f"  - {v}\n")
+    sys.exit(1)
+print("[sync-public] auditoria de seguranca e exposicao: OK (0 violacoes).")
+PY
+}
+
+sanitize_public_staging
+verify_public_safety
+if command -v node >/dev/null 2>&1; then
+  node "${STAGING_DIR}/scripts/docs/check-docs.mjs"
+fi
 
 build_expected_manifest() {
   git -C "$SOURCE_DIR" -c core.quotepath=false ls-tree -r --name-only "$BRANCH" \

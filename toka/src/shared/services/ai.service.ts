@@ -187,7 +187,7 @@ async function streamAIRequest(
 
   if (!resp.ok || !resp.body) {
     const text = await resp.text().catch(() => '');
-    console.error(`[Suitee Intelligence] ${logTag} non-2xx`, { status: resp.status });
+    console.error(`[Suitee IA] ${logTag} non-2xx`, { status: resp.status });
     const erro = new Error(text || `HTTP ${resp.status}`) as Error & { status?: number };
     erro.status = resp.status;
     throw erro;

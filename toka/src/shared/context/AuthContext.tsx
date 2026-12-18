@@ -3,14 +3,19 @@ import {
   User,
   Company,
   RegisterRequest,
+  RegisterResponse,
+  VerifyEmailResponse,
+  LoginResponse,
   getCurrentUser,
   getUserCompanies,
   login as apiLogin,
   logout as apiLogout,
   refreshTokenRequest,
   register as apiRegister,
+  verifyEmailCode as apiVerifyEmailCode,
   switchContext,
 } from '../services/auth.service';
+import { toast } from 'sonner';
 import { clearAgentsCache } from '../lib/agentsCache';
 import { clearAllPendingAppearance } from '../lib/pendingAppearance';
 import {
@@ -33,11 +38,15 @@ interface AuthContextType {
   companies: Company[];
   isAuthenticated: boolean;
   isLoading: boolean;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string) => Promise<LoginResponse>;
+  completeMFA: (result: { access_token?: string }) => Promise<void>;
   logout: () => void;
-  register: (data: RegisterRequest) => Promise<void>;
+  register: (data: RegisterRequest) => Promise<RegisterResponse>;
+  verifyEmail: (email: string, code: string, password?: string) => Promise<VerifyEmailResponse>;
   refreshUserData: () => Promise<void>;
   selectCompany: (companyId: string) => Promise<void>;
+  pending2FACompanyId: string | null;
+  dismiss2FARequirement: () => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -49,7 +58,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [companies, setCompanies] = useState<Company[]>([]);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [pending2FACompanyId, setPending2FACompanyId] = useState<string | null>(null);
+  const [sessionTimeoutMinutes, setSessionTimeoutMinutes] = useState<number>(0);
   const logoutInProgress = useRef(false);
+  const lastActivityRef = useRef<number>(Date.now());
   const fetchInProgress = useRef<Promise<void> | null>(null);
 
   const performLogout = useCallback(() => {
@@ -111,6 +123,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (!currentCompanyId && companyList.length > 0) {
           try {
             const prefs = await settingsService.getPreferences();
+            if (typeof prefs?.session_timeout === 'number' && prefs.session_timeout > 0) {
+              setSessionTimeoutMinutes(prefs.session_timeout);
+            } else {
+              setSessionTimeoutMinutes(0);
+            }
             const remembered = prefs.last_company_id;
             if (remembered && companyList.find(c => c.id === remembered)) {
               currentCompanyId = remembered;
@@ -118,28 +135,51 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             }
           } catch {
           }
+        } else if (isAuthenticated) {
+          settingsService
+            .getPreferences()
+            .then((prefs) => {
+              setSessionTimeoutMinutes(
+                typeof prefs?.session_timeout === 'number' && prefs.session_timeout > 0 ? prefs.session_timeout : 0,
+              );
+            })
+            .catch(() => {});
         }
 
         if (!currentCompanyId && companyList.length > 0) {
           try {
             const firstCompany = companyList[0];
             const { access_token } = await switchContext(firstCompany.id);
-            setAccessToken(access_token);
+            if (access_token) {
+              setAccessToken(access_token);
+            }
             localStorage.setItem('current_company_id', firstCompany.id);
             currentCompanyId = firstCompany.id;
-          } catch (error) {
-            console.error('Auto-select company failed:', error);
-            throw error;
+          } catch (error: any) {
+            if (error?.response?.data?.data?.code === 'MFA_SETUP_REQUIRED') {
+              setPending2FACompanyId(error?.response?.data?.data?.company_id || companyList[0].id);
+            } else {
+              console.error('Auto-select company failed:', error);
+              throw error;
+            }
           }
         } else if (currentCompanyId) {
           try {
             const { access_token } = await switchContext(currentCompanyId);
-            setAccessToken(access_token);
-          } catch (error) {
-            console.error('Failed to switch context:', error);
-            localStorage.removeItem('current_company_id');
-            currentCompanyId = null;
-            throw error;
+            if (access_token) {
+              setAccessToken(access_token);
+            }
+          } catch (error: any) {
+            if (error?.response?.data?.data?.code === 'MFA_SETUP_REQUIRED') {
+              setPending2FACompanyId(error?.response?.data?.data?.company_id || currentCompanyId);
+              localStorage.removeItem('current_company_id');
+              currentCompanyId = null;
+            } else {
+              console.error('Failed to switch context:', error);
+              localStorage.removeItem('current_company_id');
+              currentCompanyId = null;
+              throw error;
+            }
           }
         }
 
@@ -272,11 +312,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const fetchUserDataRef = useRef(fetchUserData);
   fetchUserDataRef.current = fetchUserData;
 
-  const login = useCallback(async (email: string, password: string) => {
+  const login = useCallback(async (email: string, password: string): Promise<LoginResponse> => {
     setIsLoading(true);
     try {
-      const { access_token } = await apiLogin(email, password);
-      setAccessToken(access_token);
+      const data = await apiLogin(email, password);
+      if (data?.access_token) {
+        setAccessToken(data.access_token);
+        clearAuthRestoreFailure();
+        await fetchUserDataRef.current();
+      }
+      return data;
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  const completeMFA = useCallback(async (result: { access_token?: string }): Promise<void> => {
+    if (!result?.access_token) return;
+    setIsLoading(true);
+    try {
+      setAccessToken(result.access_token);
       clearAuthRestoreFailure();
       await fetchUserDataRef.current();
     } finally {
@@ -288,18 +343,59 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await apiLogout();
     authChannel?.postMessage('logout');
     clearAuthRestoreFailure();
+    setPending2FACompanyId(null);
     performLogout();
   }, [performLogout]);
 
-  const register = useCallback(async (data: RegisterRequest) => {
+  useEffect(() => {
+    if (!isAuthenticated || sessionTimeoutMinutes <= 0 || typeof window === 'undefined') return;
+    lastActivityRef.current = Date.now();
+    const markActive = () => {
+      lastActivityRef.current = Date.now();
+    };
+    window.addEventListener('pointerdown', markActive, { passive: true });
+    window.addEventListener('keydown', markActive, { passive: true });
+    const intervalId = window.setInterval(() => {
+      if (Date.now() - lastActivityRef.current >= sessionTimeoutMinutes * 60_000) {
+        toast.info('Sua sessão expirou por inatividade.');
+        void logout();
+      }
+    }, 30_000);
+    return () => {
+      window.removeEventListener('pointerdown', markActive);
+      window.removeEventListener('keydown', markActive);
+      window.clearInterval(intervalId);
+    };
+  }, [isAuthenticated, sessionTimeoutMinutes, logout]);
+
+  const register = useCallback(async (data: RegisterRequest): Promise<RegisterResponse> => {
     setIsLoading(true);
     try {
-      const { access_token } = await apiRegister(data);
-      setAccessToken(access_token);
-      await fetchUserDataRef.current();
+      const result = await apiRegister(data);
+      if (result?.access_token) {
+        setAccessToken(result.access_token);
+        clearAuthRestoreFailure();
+        await fetchUserDataRef.current();
+      }
+      return result;
     } catch (error) {
       console.error('Registration failed:', error);
       throw error;
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  const verifyEmail = useCallback(async (email: string, code: string, password?: string): Promise<VerifyEmailResponse> => {
+    setIsLoading(true);
+    try {
+      const result = await apiVerifyEmailCode(email, code, password);
+      if (result?.access_token) {
+        setAccessToken(result.access_token);
+        clearAuthRestoreFailure();
+        await fetchUserDataRef.current();
+      }
+      return result;
     } finally {
       setIsLoading(false);
     }
@@ -313,7 +409,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setIsLoading(true);
     try {
       const { access_token } = await switchContext(companyId);
-      setAccessToken(access_token);
+      if (access_token) {
+        setAccessToken(access_token);
+      }
       localStorage.setItem('current_company_id', companyId);
       clearAgentsCache();
       clearAllPendingAppearance();
@@ -322,10 +420,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       settingsService.updatePreferences({ last_company_id: companyId }).catch(() => {
       });
 
+      setPending2FACompanyId(null);
       setUser((prev) => (prev ? { ...prev, current_company_id: companyId } : prev));
 
       await fetchUserDataRef.current();
-    } catch (error) {
+    } catch (error: any) {
+      if (error?.response?.data?.data?.code === 'MFA_SETUP_REQUIRED') {
+        setPending2FACompanyId(error?.response?.data?.data?.company_id || companyId);
+      }
       console.error('Failed to switch context:', error);
       throw error;
     } finally {
@@ -333,9 +435,41 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, []);
 
+  const dismiss2FARequirement = useCallback(() => {
+    setPending2FACompanyId(null);
+  }, []);
+
   const value = useMemo(
-    () => ({ user, companies, isAuthenticated, isLoading, login, logout, register, refreshUserData, selectCompany }),
-    [user, companies, isAuthenticated, isLoading, login, logout, register, refreshUserData, selectCompany],
+    () => ({
+      user,
+      companies,
+      isAuthenticated,
+      isLoading,
+      login,
+      completeMFA,
+      logout,
+      register,
+      verifyEmail,
+      refreshUserData,
+      selectCompany,
+      pending2FACompanyId,
+      dismiss2FARequirement,
+    }),
+    [
+      user,
+      companies,
+      isAuthenticated,
+      isLoading,
+      login,
+      completeMFA,
+      logout,
+      register,
+      verifyEmail,
+      refreshUserData,
+      selectCompany,
+      pending2FACompanyId,
+      dismiss2FARequirement,
+    ],
   );
 
   return (

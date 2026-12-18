@@ -161,7 +161,11 @@ func TestPlatformSubscriptionAccess_ResolvesTierFeatures(t *testing.T) {
 	for _, feature := range starterFeatures {
 		require.True(t, hasFeature(access.Features, feature), "Starter deve manter %s", feature)
 	}
-	for _, feature := range []string{FeatureReports, FeatureIntelligence, FeatureMCP, FeatureClientPortal, FeatureElectronicSignature} {
+	for _, feature := range []string{
+		FeatureReports, FeatureIntelligence, FeatureMCP, FeatureClientPortal,
+		FeatureElectronicSignature, FeatureWhatsApp, FeaturePortals, FeatureSiteSEO,
+		FeatureSiteWhiteLabel, FeatureCustomDomain,
+	} {
 		require.False(t, hasFeature(access.Features, feature), "Starter não deve liberar %s", feature)
 	}
 
@@ -179,6 +183,11 @@ func TestPlatformSubscriptionAccess_ResolvesTierFeatures(t *testing.T) {
 	for _, feature := range proFeatures {
 		require.True(t, hasFeature(access.Features, feature), "Pro deve liberar %s", feature)
 	}
+	require.False(t, hasFeature(access.Features, FeatureCustomDomain), "Domínio próprio deve ser exclusivo do Enterprise")
+
+	ent, ok := FindPlatformPlan("enterprise")
+	require.True(t, ok)
+	require.True(t, hasFeature(ent.Features, FeatureCustomDomain), "Enterprise deve incluir custom_domain")
 }
 
 // Falha de cobrança: o acesso continua até o fim do período já pago e, depois

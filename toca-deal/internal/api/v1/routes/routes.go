@@ -132,7 +132,8 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 	dealHandler.WithContractService(contractService)
 
 	docRepo := repository.NewDocumentPostgresRepository(pgDB)
-	docService := service.NewDocumentService(docRepo, storageService)
+	docService := service.NewDocumentService(docRepo, storageService).
+		WithFinancialClient(clients.NewFinancialClient())
 	// P1-13: antivírus no funil de uploads. CLAMAV_URL é obrigatório em
 	// produção (compose); o scanner é fail-closed — sem wiring, TODO upload
 	// é recusado (check-virus-scan garante o wiring no compose).
@@ -213,7 +214,10 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 
 	// Client portal routes (authenticated via JWT)
 	clientPortal := v1.Group("/client-portal")
-	clientPortal.Use(auth.RequireFunctionalRole("cliente"))
+	clientPortal.Use(
+		auth.RequireFunctionalRole("cliente"),
+		pkgmw.RequirePlanFeature(clients.NewFinancialClient(), "client_portal", false, "Não foi possível confirmar o acesso do plano."),
+	)
 	{
 		clientPortal.GET("/channels", dealHandler.ListMyChannels)
 		clientPortal.GET("/deals/:id/channel", dealHandler.GetMyDealChannel)

@@ -1,6 +1,7 @@
 import { clsx } from "clsx";
 import { Download, FileBarChart, Loader2 } from "lucide-react";
 import { NativeSelect } from "../../../shared/ui/native-select";
+import { MetricValue } from "../../../shared/ui/metric-value";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { PortalError, PortalLoading } from "../components/PortalState";
 import { type PortalInforme } from "../services/portal.service";
@@ -133,9 +134,9 @@ function InformeCard({ informe, downloading, onDownload }: InformeCardProps) {
   }[statusCfg.tone];
 
   return (
-    <div className="bg-card border border-border rounded-3xl p-5 shadow-sm">
-      <div className="flex items-start justify-between mb-3">
-        <div>
+    <div className="min-w-0 bg-card border border-border rounded-3xl p-5 shadow-sm">
+      <div className="flex items-start justify-between gap-2 mb-3">
+        <div className="min-w-0">
           <h3 className="text-title font-bold text-foreground">Informe {informe.year}</h3>
           {informe.generated_at && (
             <p className="text-label text-muted-foreground mt-0.5">
@@ -143,10 +144,10 @@ function InformeCard({ informe, downloading, onDownload }: InformeCardProps) {
             </p>
           )}
         </div>
-        <span className={clsx("px-2.5 py-1 rounded-full text-caption font-semibold tracking-wide", statusClass)}>{statusCfg.label}</span>
+        <span className={clsx("shrink-0 px-2.5 py-1 rounded-full text-caption font-semibold tracking-wide", statusClass)}>{statusCfg.label}</span>
       </div>
 
-      <p className="text-[24px] font-bold text-foreground">{formatCurrencyBRL(informe.total_net)}</p>
+      <MetricValue value={formatCurrencyBRL(informe.total_net)} size="lg" className="text-foreground" />
       <p className="text-caption text-muted-foreground mb-3">Valor líquido repassado no ano</p>
 
       {/* T-06: locação (renda tributável) e venda (repasse de capital) são

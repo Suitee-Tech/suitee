@@ -38,6 +38,7 @@ import { useFinanceContext } from "../context/FinanceContext";
 import { useMaintenanceContext } from "../context/MaintenanceContext";
 import { useCalendarContext } from "../context/CalendarContext";
 import { useEsteiraDeals } from "../hooks/useEsteiraDeals";
+import { PremiumFeatureBadge } from "../components/subscription/PremiumFeatureBadge";
 import { ContractStatus } from "../contracts/types";
 import { formatPropertyAddress, resolvePropertyDisplay } from "../data";
 import { propertyStatusFromBackend } from "../lib/properties/mappers";
@@ -718,7 +719,7 @@ export function Reports() {
     <div className="flex flex-col h-full bg-muted/50 font-sans overflow-hidden">
       <div className="flex-none px-6 lg:px-8 py-5 border-b border-border bg-card sticky top-0 z-20">
         <PageHeader
-          title={<span className="flex items-center gap-3">Relatórios <span className="px-2.5 py-1 bg-primary-50 text-primary-700 text-xs font-bold rounded-full border border-primary-100">2026</span></span>}
+          title={<span className="flex flex-wrap items-center gap-3">Relatórios <span className="px-2.5 py-1 bg-primary-50 text-primary-700 text-xs font-bold rounded-full border border-primary-100">2026</span><PremiumFeatureBadge feature="reports" /></span>}
           description="Análises, métricas e relatórios consolidados do CRM imobiliário"
         >
           <div className="flex items-center gap-2">

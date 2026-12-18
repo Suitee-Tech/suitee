@@ -89,10 +89,11 @@ export function buildPageMetadata({
   fallbackTitle,
   fallbackDescription,
 }: PageMetadataArgs): Metadata {
-  const customTitle = page?.seo?.metaTitle?.trim()
+  const customSeoEnabled = context.entitlement?.customSeo !== false
+  const customTitle = customSeoEnabled ? page?.seo?.metaTitle?.trim() : undefined
   const title = customTitle || page?.title?.trim() || fallbackTitle
   const description = truncateMeta(
-    page?.seo?.metaDescription?.trim() ||
+    (customSeoEnabled ? page?.seo?.metaDescription?.trim() : undefined) ||
       page?.subtitle?.trim() ||
       fallbackDescription ||
       defaultDescription(context.tenant),

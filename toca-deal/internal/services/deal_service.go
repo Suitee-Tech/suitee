@@ -14,6 +14,7 @@ import (
 
 	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/clients"
+	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/pkg/storage"
@@ -229,14 +230,21 @@ func (s *DealService) mirrorChecklistDocument(ctx context.Context, d *deal.Deal,
 	if s.checklistDocs == nil || d == nil || item == nil {
 		return
 	}
+	// Uploads vindos do portal do cliente carregam no JWT o tenant/conta do
+	// próprio cliente (ou vazio), não d.TenantID da imobiliária; propaga o
+	// tenant do negócio antes de tocar deal.documents (RLS) e o outbox.
+	mirrorCtx := ctx
+	if tenantID := strings.TrimSpace(d.TenantID); tenantID != "" {
+		mirrorCtx = pkgcontext.WithTenantID(ctx, tenantID)
+	}
 	in := buildChecklistDocumentInput(d.TenantID, d.ID, uploadedBy, item)
-	doc, err := s.checklistDocs.EnsureForChecklistItem(ctx, in)
+	doc, err := s.checklistDocs.EnsureForChecklistItem(mirrorCtx, in)
 	if err != nil {
 		log.Printf("WARN: checklist document mirror failed for deal=%s item=%s: %v", d.ID, item.ID, err)
 		return
 	}
 	if doc != nil {
-		s.checklistDocs.PublishUploaded(ctx, doc)
+		s.checklistDocs.PublishUploaded(mirrorCtx, doc)
 	}
 }
 
@@ -277,6 +285,20 @@ func NewDealService(repo deal.Repository, propertyRepo PropertyRepository, leadR
 		leadHydrator:    clients.NewCrmClient(),
 		auditRecorder:   audit.Record,
 	}
+}
+
+// WithFinancialClient overrides the financial client used for plan entitlement and billing readiness checks.
+func (s *DealService) WithFinancialClient(c *clients.FinancialClient) *DealService {
+	s.financialClient = c
+	return s
+}
+
+// EnsureFeature checks whether tenantID currently holds a platform subscription feature.
+func (s *DealService) EnsureFeature(ctx context.Context, tenantID, feature string) error {
+	if s == nil || s.financialClient == nil {
+		return nil
+	}
+	return s.financialClient.EnsureFeature(ctx, tenantID, feature)
 }
 
 // WithLeadHydrator overrides the default CrmClient with a custom hydrator,
@@ -1425,8 +1447,12 @@ func (s *DealService) BackfillChecklistDocuments(ctx context.Context, tenantID s
 				}
 				stats.ItemsScanned++
 				in := buildChecklistDocumentInput(tenantID, d.ID, item.UploadedBy, item)
-				if _, err := s.checklistDocs.EnsureForChecklistItem(ctx, in); err != nil {
+				doc, err := s.checklistDocs.EnsureForChecklistItem(ctx, in)
+				if err != nil {
 					return stats, fmt.Errorf("backfill checklist document for deal %s item %s: %w", d.ID, item.ID, err)
+				}
+				if doc != nil && doc.ExtractionStatus == "" {
+					s.checklistDocs.PublishUploaded(ctx, doc)
 				}
 				stats.Documents++
 			}

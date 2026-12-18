@@ -1,5 +1,6 @@
 import { toast } from 'sonner';
 import { isAbortedError } from '../lib/retry';
+import { isPlanDeniedError } from './planDenied';
 
 interface NotifyOptions {
   context: string;
@@ -48,6 +49,9 @@ export function notifyApiError(err: unknown, opts: NotifyOptions): void {
 
   // 401 is handled by the axios refresh interceptor; avoid duplicate toasts.
   if (status === 401) return;
+
+  // Plan/quota denials trigger the global upgrade dialog instead of generic error toasts.
+  if (isPlanDeniedError(err)) return;
 
   // Aborted / canceled requests happen during navigation (first-load
   // auth transition, tab close, etc.). They are not real application

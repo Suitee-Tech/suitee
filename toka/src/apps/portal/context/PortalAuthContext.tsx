@@ -1,8 +1,9 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from "react";
-import { portalService, type PortalUser } from "../services/portal.service";
+import { portalService, type PortalAuthResponse, type PortalUser } from "../services/portal.service";
 import { getPortalAccessToken, hasPortalSessionHint, refreshPortalAccessToken, setPortalAccessToken } from "../services/portal-api";
 import { isTransientRefreshError } from "../../../shared/services/sessionRefresh";
 import { notifyApiError } from "../../../shared/services/errorToast";
+import { clearPortal2FADismissal, publishPortalMFAStatus } from "../hooks/usePortalMFAStatus";
 
 export type { PortalUser };
 
@@ -11,7 +12,10 @@ interface PortalAuthContextType {
   isAuthenticated: boolean;
   isLoading: boolean;
   requestOtp: (contact: string, method?: "email" | "whatsapp") => Promise<void>;
-  verifyOtp: (contact: string, code: string) => Promise<void>;
+  verifyOtp: (contact: string, code: string) => Promise<PortalAuthResponse>;
+  loginWithPassword: (email: string, password: string) => Promise<PortalAuthResponse>;
+  confirmActivation: (email: string, code: string, password: string) => Promise<PortalAuthResponse>;
+  completeMFA: (res: PortalAuthResponse) => Promise<void>;
   logout: () => void;
   refreshUserData: () => Promise<void>;
 }
@@ -30,6 +34,8 @@ export const PortalAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     setPortalAccessToken(null);
     setUser(null);
     setIsAuthenticated(false);
+    publishPortalMFAStatus(null, null);
+    clearPortal2FADismissal();
     logoutInProgress.current = false;
     window.location.href = "/portal/login";
   }, []);
@@ -94,12 +100,54 @@ export const PortalAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     }
   };
 
-  const verifyOtp = async (contact: string, code: string) => {
+  const completeMFA = async (res: PortalAuthResponse): Promise<void> => {
+    if (!res?.access_token) return;
+    setIsLoading(true);
+    try {
+      setPortalAccessToken(res.access_token);
+      await fetchUserData();
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const verifyOtp = async (contact: string, code: string): Promise<PortalAuthResponse> => {
     setIsLoading(true);
     try {
       const response = await portalService.verifyOtp(contact, code);
-      setPortalAccessToken(response.access_token);
-      await fetchUserData();
+      if (response?.access_token) {
+        setPortalAccessToken(response.access_token);
+        await fetchUserData();
+      }
+      return response;
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const loginWithPassword = async (email: string, password: string): Promise<PortalAuthResponse> => {
+    setIsLoading(true);
+    try {
+      const response = await portalService.loginWithPassword(email, password);
+      if (response?.access_token) {
+        setPortalAccessToken(response.access_token);
+        await fetchUserData();
+      }
+      return response;
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const confirmActivation = async (email: string, code: string, password: string): Promise<PortalAuthResponse> => {
+    setIsLoading(true);
+    try {
+      const response = await portalService.confirmActivation(email, code, password);
+      if (response?.access_token) {
+        setPortalAccessToken(response.access_token);
+        await fetchUserData();
+      }
+      return response;
     } finally {
       setIsLoading(false);
     }
@@ -118,7 +166,20 @@ export const PortalAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   };
 
   return (
-    <PortalAuthContext.Provider value={{ user, isAuthenticated, isLoading, requestOtp, verifyOtp, logout, refreshUserData }}>
+    <PortalAuthContext.Provider
+      value={{
+        user,
+        isAuthenticated,
+        isLoading,
+        requestOtp,
+        verifyOtp,
+        loginWithPassword,
+        confirmActivation,
+        completeMFA,
+        logout,
+        refreshUserData,
+      }}
+    >
       {children}
     </PortalAuthContext.Provider>
   );

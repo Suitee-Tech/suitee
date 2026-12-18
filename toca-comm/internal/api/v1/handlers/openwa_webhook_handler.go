@@ -56,7 +56,8 @@ type OpenWAWebhookHandler struct {
 	sessionRepo  repository.WhatsAppSessionRepository // para resolver sessionUUID→tenantID
 	// Fix S7: openWASvc permite persistir mudanças de status de sessão
 	// vindas do webhook no banco de dados (não apenas broadcast WebSocket).
-	openWASvc *service.OpenWAService
+	openWASvc       *service.OpenWAService
+	financialClient *clients.FinancialClient
 }
 
 // NewOpenWAWebhookHandler — construtor.
@@ -90,6 +91,13 @@ func NewOpenWAWebhookHandler(
 // vindos do webhook no banco de dados. Opcional (degradação silenciosa sem ele).
 func (h *OpenWAWebhookHandler) WithOpenWAService(svc *service.OpenWAService) *OpenWAWebhookHandler {
 	h.openWASvc = svc
+	return h
+}
+
+// WithFinancialClient injeta a checagem do recurso "whatsapp" (plano Pro) para
+// impedir criação de canais/leads quando o tenant fez downgrade ou venceu.
+func (h *OpenWAWebhookHandler) WithFinancialClient(c *clients.FinancialClient) *OpenWAWebhookHandler {
+	h.financialClient = c
 	return h
 }
 
@@ -350,6 +358,16 @@ func (h *OpenWAWebhookHandler) processInboundMessage(c *gin.Context, event openW
 	// Guard: sem repositório (testes unitários sem infra) → no-op.
 	if h.repo == nil {
 		return nil
+	}
+	if h.financialClient != nil {
+		if planErr := h.financialClient.EnsureFeature(ctx, tenantID, "whatsapp"); planErr != nil {
+			if _, denied := clients.AsPlanDeniedError(planErr); denied {
+				logger.InfoContext(ctx, "openwa webhook: ignored inbound message because plan lacks whatsapp feature",
+					"tenant_id", tenantID,
+				)
+				return nil
+			}
+		}
 	}
 
 	rawFrom := strings.TrimSpace(event.Data.From)

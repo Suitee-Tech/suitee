@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/oginoino/toca/pkg/audit"
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
@@ -121,12 +122,15 @@ func main() {
 		reliable = publisherAdapter{bus: bus}
 	}
 
+	finClient := clients.NewFinancialClient()
 	siteService := services.NewSiteService(repo, repo, repo, projection, hostSuffix, scheme).
-		WithPublicPort(publicPort)
+		WithPublicPort(publicPort).
+		WithFinancialClient(finClient)
 	syncService := services.NewSyncService(repo, repo, core.New(coreURL, cfg.InternalAPIKey), projection,
 		reliable, hostSuffix, scheme).WithPublicPort(publicPort)
 	engagementService := services.NewEngagementService(repo, repo, repo,
-		crm.New(crmURL, cfg.InternalAPIKey), reliable, hostSuffix)
+		crm.New(crmURL, cfg.InternalAPIKey), reliable, hostSuffix).
+		WithFinancialClient(finClient)
 
 	// Primeiro enable da vitrine faz backfill do estoque existente (o evento
 	// só cobre mudanças futuras).

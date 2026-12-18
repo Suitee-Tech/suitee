@@ -11,6 +11,7 @@
   --animate-ai-pulse: ai-pulse 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
   --animate-ai-core: ai-core 4.5s ease-in-out infinite alternate;
   --animate-ai-gradient: ai-gradient-glide 6.5s ease-in-out infinite alternate;
+  --animate-ai-blob: ai-blob-morph 9s ease-in-out infinite alternate;
   
   --animate-aurora-1: aurora-1 14s ease-in-out infinite alternate;
   --animate-aurora-2: aurora-2 16s ease-in-out infinite alternate;
@@ -32,6 +33,13 @@
     0% { background-position: 10% 15%; }
     50% { background-position: 90% 85%; }
     100% { background-position: 15% 85%; }
+  }
+
+  @keyframes ai-blob-morph {
+    0% { border-radius: 62% 38% 54% 46% / 48% 56% 44% 52%; }
+    33% { border-radius: 46% 54% 40% 60% / 58% 42% 54% 46%; }
+    66% { border-radius: 56% 44% 62% 38% / 42% 58% 44% 56%; }
+    100% { border-radius: 50% 50% 44% 56% / 55% 45% 58% 42%; }
   }
 
   @keyframes living-glow {
@@ -357,7 +365,11 @@
     border-color: #86efac !important;
   }
 
-  /* Suitee Intelligence — gradientes orgânicos em OKLCH derivados dos tokens do tenant. */
+  /* Suitee IA — gradientes orgânicos em OKLCH derivados dos tokens do tenant. */
+  .ai-blob-shape {
+    border-radius: 60% 40% 52% 48% / 48% 56% 44% 52%;
+  }
+
   .ai-orb-gradient {
     background-image: linear-gradient(
       135deg,
@@ -454,7 +466,59 @@
     background-size: 200% 100%;
   }
 
+  /* Tipografia fluida baseada em @container para big numbers e KPIs.
+   * Escala conforme a largura útil do card e extensão da cifra,
+   * eliminando cortes horizontais ou truncamento com reticências em valores numéricos. */
+  .metric-container {
+    container-type: inline-size;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .metric-value {
+    --mv-min: 0.75rem;
+    --mv-max: 1.5rem;
+    --mv-chars: 8;
+    display: block;
+    max-width: 100%;
+    font-size: clamp(var(--mv-min), calc(148cqi / var(--mv-chars)), var(--mv-max));
+    font-variant-numeric: tabular-nums;
+    line-height: 1.18;
+    overflow-wrap: break-word;
+  }
+
+  .metric-value--xs {
+    --mv-min: 0.75rem;
+    --mv-max: 0.875rem;
+  }
+
+  .metric-value--sm {
+    --mv-min: 0.75rem;
+    --mv-max: 1.125rem;
+  }
+
+  .metric-value--md {
+    --mv-min: 0.75rem;
+    --mv-max: 1.25rem;
+  }
+
+  .metric-value--lg {
+    --mv-min: 0.75rem;
+    --mv-max: 1.5rem;
+  }
+
+  .metric-value--xl {
+    --mv-min: 0.875rem;
+    --mv-max: 1.875rem;
+  }
+
+  .metric-value--hero {
+    --mv-min: 1rem;
+    --mv-max: 2.25rem;
+  }
+
   @media (prefers-reduced-motion: reduce) {
+    .ai-blob-shape,
     .ai-orb-gradient,
     .ai-orb-soft-surface,
     .ai-orb-aura,

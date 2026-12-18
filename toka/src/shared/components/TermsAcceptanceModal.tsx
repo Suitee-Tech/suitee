@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
-import { Loader2, Shield, ExternalLink } from "lucide-react";
+import { Shield, ExternalLink } from "lucide-react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "../ui/dialog";
 import { Button } from "../ui/button";
@@ -11,6 +11,7 @@ interface TermsAcceptanceModalProps {
   policyPath: string;
   termsPath: string;
   onLogout?: () => void | Promise<void>;
+  onResolved?: () => void;
   /** Cliente de settings injetado — o PORTAL passa o portalService (token do
    *  portal) para NÃO tocar na sessão/API do painel (auth separada). */
   settings?: {
@@ -19,7 +20,7 @@ interface TermsAcceptanceModalProps {
   };
 }
 
-export function TermsAcceptanceModal({ policyPath, termsPath, onLogout, settings }: TermsAcceptanceModalProps) {
+export function TermsAcceptanceModal({ policyPath, termsPath, onLogout, onResolved, settings }: TermsAcceptanceModalProps) {
   const settingsClient = settings ?? settingsService as unknown as { getPreferences: () => Promise<Record<string, unknown>>; patchPreferences: (data: Record<string, unknown>) => Promise<void> };
   const [needsAccept, setNeedsAccept] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -33,9 +34,12 @@ export function TermsAcceptanceModal({ policyPath, termsPath, onLogout, settings
         const accepted = (prefs as any)?.consent?.terms_version ?? "";
         if (accepted !== CURRENT_TERMS_VERSION) {
           setNeedsAccept(true);
+        } else {
+          onResolved?.();
         }
       })
       .catch(() => {
+        if (!cancelled) onResolved?.();
       });
     return () => {
       cancelled = true;
@@ -50,6 +54,7 @@ export function TermsAcceptanceModal({ policyPath, termsPath, onLogout, settings
       };
       await settingsClient.patchPreferences({ consent: consent as UserConsent });
       setNeedsAccept(false);
+      onResolved?.();
       toast.success("Aceite dos Termos de Uso registrado.");
     } catch {
       toast.error("Não foi possível registrar o aceite. Tente novamente.");
@@ -65,7 +70,8 @@ export function TermsAcceptanceModal({ policyPath, termsPath, onLogout, settings
   return (
     <Dialog open={needsAccept}>
       <DialogContent
-        className="max-w-md"
+        showCloseButton={false}
+        className="w-[calc(100%-2rem)] sm:max-w-md"
         onPointerDownOutside={(e) => e.preventDefault()}
         onEscapeKeyDown={(e) => e.preventDefault()}
       >
@@ -76,7 +82,7 @@ export function TermsAcceptanceModal({ policyPath, termsPath, onLogout, settings
           </DialogTitle>
           <DialogDescription>
             {/* BUG 5 (P3-E2E-5): corrigido typo "Inteligence" → "Intelligence" */}
-            Para continuar usando o Suitee Intelligence, leia o resumo e os dois documentos. Os Termos regulam o uso do
+            Para continuar usando a Suitee IA, leia o resumo e os dois documentos. Os Termos regulam o uso do
             produto; a Política explica o tratamento de dados pessoais.
           </DialogDescription>
         </DialogHeader>
@@ -122,14 +128,14 @@ export function TermsAcceptanceModal({ policyPath, termsPath, onLogout, settings
           </p>
         </div>
 
-        <DialogFooter className="flex flex-col sm:flex-row gap-2">
+        <DialogFooter className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
           {onLogout && (
             <Button variant="outline" onClick={handleLogout} disabled={submitting}>
               Sair sem aceitar
             </Button>
           )}
-          <Button onClick={handleAccept} disabled={submitting}>
-            {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : "Aceitar Termos e continuar"}
+          <Button onClick={handleAccept} loading={submitting} loadingText="Registrando...">
+            Aceitar Termos e continuar
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -57,6 +57,11 @@ type AuthService struct {
 	db                *database.PostgresDB
 	virusScanner      virusscan.Scanner
 	membershipRevoker pkgAuth.MembershipRevoker
+	securityPolicySvc *SecurityPolicyService
+	mfaSvc            *MFAService
+	loginLimiter      *securityRateLimiter
+	verifyEmailLimiter *securityRateLimiter
+	portalActLimiter  *securityRateLimiter
 }
 
 // WithDB attaches the Postgres handle used for transactional FOR UPDATE locks.
@@ -77,7 +82,23 @@ func (s *AuthService) WithMembershipRevoker(revoker pkgAuth.MembershipRevoker) *
 	return s
 }
 
+// WithSecurityPolicyService attaches tenant 2FA enforcement lookup.
+func (s *AuthService) WithSecurityPolicyService(svc *SecurityPolicyService) *AuthService {
+	s.securityPolicySvc = svc
+	return s
+}
+
+// WithMFAService attaches 2FA challenge/verification orchestration.
+func (s *AuthService) WithMFAService(svc *MFAService) *AuthService {
+	s.mfaSvc = svc
+	return s
+}
+
 func ensureCredentialRecord(ctx context.Context, credRepo auth.ServiceRepository, acc *account.Account) {
+	ensureCredentialRecordWithPassword(ctx, credRepo, acc, nil)
+}
+
+func ensureCredentialRecordWithPassword(ctx context.Context, credRepo auth.ServiceRepository, acc *account.Account, passwordConfigured *bool) {
 	if credRepo == nil || acc == nil || acc.Individual == nil || !acc.Individual.IsActive {
 		return
 	}
@@ -95,13 +116,18 @@ func ensureCredentialRecord(ctx context.Context, credRepo auth.ServiceRepository
 	if role == "" {
 		role = "user"
 	}
+	pwHash := "supabase_managed"
+	if passwordConfigured != nil && !*passwordConfigured {
+		pwHash = "passwordless"
+	}
 	_ = credRepo.CreateService(ctx, &auth.Credential{
-		AccountID:    acc.ID,
-		Email:        email,
-		PasswordHash: "supabase_managed",
-		Role:         role,
-		CreatedAt:    time.Now(),
-		UpdatedAt:    time.Now(),
+		AccountID:          acc.ID,
+		Email:              email,
+		PasswordHash:       pwHash,
+		PasswordConfigured: passwordConfigured,
+		Role:               role,
+		CreatedAt:          time.Now(),
+		UpdatedAt:          time.Now(),
 	})
 }
 
@@ -143,6 +169,9 @@ func NewAuthService(
 	// M14: cota por contato do OTP. Usa o mesmo store do OTP (Redis quando
 	// configurado) e cai para memória do processo quando não há.
 	svc.otpLimiter = NewOTPContactLimiter(redis)
+	svc.loginLimiter = newSecurityRateLimiter(redis, "auth:login_rl:", 10, 15*time.Minute)
+	svc.verifyEmailLimiter = newSecurityRateLimiter(redis, "auth:ev_resend_rl:", 5, 15*time.Minute)
+	svc.portalActLimiter = newSecurityRateLimiter(redis, "portal:act_rl:", 3, 15*time.Minute)
 	return svc
 }
 
@@ -164,6 +193,100 @@ var (
 
 func (s *AuthService) GetUserInfo(ctx context.Context, userID string) (*account.Account, error) {
 	return s.accountRepo.GetByID(ctx, userID)
+}
+
+// ResolveHasPassword determina com segurança se a conta possui senha configurada,
+// inclusive para registros legados do Postgres em que PasswordHash ("json:\"-\"")
+// veio vazio e PasswordConfigured ainda é nil.
+func (s *AuthService) ResolveHasPassword(ctx context.Context, acc *account.Account, cred *auth.Credential) bool {
+	if cred == nil {
+		return false
+	}
+	if cred.PasswordConfigured != nil {
+		return *cred.PasswordConfigured
+	}
+	if cred.PasswordHash == "passwordless" {
+		return false
+	}
+	if cred.PasswordHash != "" {
+		return true
+	}
+
+	if acc == nil && cred.AccountID != "" && s != nil && s.accountServiceRepo != nil {
+		acc, _ = s.accountServiceRepo.GetByIDService(ctx, cred.AccountID)
+	}
+	if s != nil && cred.AccountID != "" {
+		if s.hasNonClientCompanyMembership(ctx, cred.AccountID) {
+			return true
+		}
+	}
+
+	email := credEmail(acc, cred)
+	if email != "" && s != nil && s.supabaseAuth != nil {
+		if subjChecker, ok := s.supabaseAuth.(userSubjectChecker); ok {
+			exists, sub, err := subjChecker.GetUserSubjectSub(ctx, email)
+			if err == nil {
+				if !exists {
+					return false
+				}
+				// Contas pré-cadastradas via EnsureClientAccount geram ID local no Postgres
+				// antes de existir usuário no Cognito (sub Cognito diferente do account_id).
+				if sub != "" && cred.AccountID != "" && sub != cred.AccountID {
+					return false
+				}
+				return true
+			}
+		} else if existsChecker, ok := s.supabaseAuth.(userExistenceChecker); ok {
+			if exists, err := existsChecker.HasUser(ctx, email); err == nil && !exists {
+				return false
+			}
+		}
+	}
+
+	return cred.HasPassword()
+}
+
+func (s *AuthService) hasNonClientCompanyMembership(ctx context.Context, accountID string) bool {
+	if s == nil || accountID == "" {
+		return false
+	}
+	var companies []*account.Account
+	var err error
+	if s.accountServiceRepo != nil {
+		if finder, ok := s.accountServiceRepo.(companiesByMemberServiceFinder); ok {
+			companies, err = finder.GetCompaniesByMemberIDService(ctx, accountID)
+		}
+	}
+	if err != nil || (len(companies) == 0 && s.accountRepo != nil) {
+		companies, _ = s.accountRepo.GetCompaniesByMemberID(ctx, accountID)
+	}
+	for _, c := range companies {
+		if c == nil || c.Company == nil || !c.Company.IsActive {
+			continue
+		}
+		if !isClientMemberInCompany(c.Company, accountID) {
+			return true
+		}
+	}
+	return false
+}
+
+// GetAccountSecurityFlags devolve se a conta já possui senha definida e o estado de 2FA.
+func (s *AuthService) GetAccountSecurityFlags(ctx context.Context, accountID string) (hasPassword bool, twoFactorEnabled bool, twoFactorMethod string) {
+	if s == nil || strings.TrimSpace(accountID) == "" {
+		return false, false, ""
+	}
+	var cred *auth.Credential
+	if s.credentialServiceRepo != nil {
+		cred, _ = s.credentialServiceRepo.GetByAccountIDService(ctx, accountID)
+	}
+	if cred == nil && s.credentialRepo != nil {
+		cred, _ = s.credentialRepo.GetByAccountID(ctx, accountID)
+	}
+	if cred == nil {
+		return false, false, ""
+	}
+	return s.ResolveHasPassword(ctx, nil, cred), cred.TwoFactorEnabled, cred.TwoFactorMethod
 }
 
 func (s *AuthService) UpdateUserInfo(ctx context.Context, userID string, updates map[string]interface{}) error {
@@ -278,40 +401,90 @@ func lastN(s string, n int) string {
 	return s[len(s)-n:]
 }
 
+func (s *AuthService) loginLimiterOrDefault() *securityRateLimiter {
+	if s.loginLimiter == nil {
+		s.loginLimiter = newSecurityRateLimiter(s.redis, "auth:login_rl:", 10, 15*time.Minute)
+	}
+	return s.loginLimiter
+}
+
+func (s *AuthService) verifyEmailLimiterOrDefault() *securityRateLimiter {
+	if s.verifyEmailLimiter == nil {
+		s.verifyEmailLimiter = newSecurityRateLimiter(s.redis, "auth:ev_resend_rl:", 5, 15*time.Minute)
+	}
+	return s.verifyEmailLimiter
+}
+
+func (s *AuthService) portalActLimiterOrDefault() *securityRateLimiter {
+	if s.portalActLimiter == nil {
+		s.portalActLimiter = newSecurityRateLimiter(s.redis, "portal:act_rl:", 3, 15*time.Minute)
+	}
+	return s.portalActLimiter
+}
+
 func (s *AuthService) Login(ctx context.Context, req *auth.LoginRequest) (*auth.TokenPair, error) {
+	return s.loginWithScope(ctx, req, false)
+}
+
+func (s *AuthService) PortalLogin(ctx context.Context, req *auth.LoginRequest) (*auth.TokenPair, error) {
+	return s.loginWithScope(ctx, req, true)
+}
+
+func (s *AuthService) loginWithScope(ctx context.Context, req *auth.LoginRequest, isPortal bool) (*auth.TokenPair, error) {
 	if s.supabaseAuth == nil {
 		return nil, errors.New("supabase auth not configured")
 	}
 
-	session, err := s.supabaseAuth.SignInWithPassword(ctx, req.Email, req.Password)
+	emailLower := strings.ToLower(strings.TrimSpace(req.Email))
+	if !s.loginLimiterOrDefault().Allowed(ctx, emailLower) {
+		audit.Record(ctx, audit.Entry{
+			Action:     "auth.login_rate_limited",
+			EntityType: "auth",
+			EntityID:   emailLower,
+		})
+		return nil, auth.ErrTooManyAttempts
+	}
+
+	session, err := s.supabaseAuth.SignInWithPassword(ctx, emailLower, req.Password)
 	if err != nil {
 		if upstream := wrapAuthUpstreamErr(err); upstream != nil {
 			return nil, upstream
 		}
-		// Audit login_failed (#468) — pré-requisito da variação de
-		// brute-force lockout do J10 BDD. Não grava a senha (óbvio); o
-		// email é o identificador necessário para detectar pattern de
-		// ataque. EntityID = email para que filtros por entity_id
-		// agreguem todas as tentativas do mesmo alvo.
+		s.loginLimiterOrDefault().Record(ctx, emailLower)
+		logger.FromContext(ctx).Warn("auth provider sign-in failed", "cause", err.Error())
 		audit.Record(ctx, audit.Entry{
 			Action:     "auth.login_failed",
 			EntityType: "auth",
-			EntityID:   strings.ToLower(strings.TrimSpace(req.Email)),
+			EntityID:   emailLower,
 			Metadata: map[string]any{
 				"reason": "invalid_credentials",
+				"portal": isPortal,
 			},
 		})
 		return nil, errors.New("invalid credentials")
 	}
+	s.loginLimiterOrDefault().Reset(ctx, emailLower)
 
-	acc, err := s.accountServiceRepo.GetByIDService(ctx, session.UserID)
-	if err != nil {
-		if upstream := wrapAuthUpstreamErr(err); upstream != nil {
-			return nil, upstream
+	var acc *account.Account
+	if session.UserID != "" {
+		acc, err = s.accountServiceRepo.GetByIDService(ctx, session.UserID)
+		if err != nil {
+			if upstream := wrapAuthUpstreamErr(err); upstream != nil {
+				return nil, upstream
+			}
+			return nil, err
 		}
-		return nil, err
 	}
-	if acc == nil {
+	if acc == nil && emailLower != "" {
+		acc, err = s.accountServiceRepo.GetByIndividualEmailService(ctx, emailLower)
+		if err != nil {
+			if upstream := wrapAuthUpstreamErr(err); upstream != nil {
+				return nil, upstream
+			}
+			return nil, err
+		}
+	}
+	if acc == nil && session.UserID != "" {
 		acc = &account.Account{
 			ID:        session.UserID,
 			Type:      account.AccountTypeIndividual,
@@ -319,7 +492,7 @@ func (s *AuthService) Login(ctx context.Context, req *auth.LoginRequest) (*auth.
 			UpdatedAt: time.Now(),
 			Individual: &user.User{
 				ID:       session.UserID,
-				Email:    session.Email,
+				Email:    emailLower,
 				Role:     "user",
 				IsActive: true,
 			},
@@ -328,38 +501,123 @@ func (s *AuthService) Login(ctx context.Context, req *auth.LoginRequest) (*auth.
 			return nil, err
 		}
 	}
-
-	appMeta := map[string]interface{}{
-		// P2/M9: identidade em claim própria. `tenant_id` continua sendo o escopo
-		// (aqui, a conta pessoal até um switch-context escolher a empresa).
-		"account_id": acc.ID,
-		"tenant_id":  acc.ID,
-		"type":       string(acc.Type),
+	if acc == nil {
+		return nil, errors.New("invalid credentials")
 	}
-	// P2/M7: `IsActive` era escrito `true` no cadastro e NUNCA lido — não havia
-	// como bloquear um usuário sem apagar a conta (o fluxo LGPD marcava inativo e
-	// o login seguia funcionando). A checagem vem antes de tocar app_metadata: a
-	// conta desativada não recebe token novo nem sessão renovada.
 	if acc.Individual != nil && !acc.Individual.IsActive {
-		audit.Record(ctx, audit.Entry{
-			Action:     "auth.login_denied_inactive",
-			EntityType: "auth",
-			EntityID:   session.UserID,
-			Metadata:   map[string]any{"reason": "account_inactive"},
-		})
 		logger.Warn("auth.login_denied_inactive",
-			"event", "auth.login_denied_inactive", "account_id", session.UserID)
+			"event", "auth.login_denied_inactive", "account_id", acc.ID)
 		return nil, ErrAccountInactive
 	}
-	ensureCredentialRecord(ctx, s.credentialServiceRepo, acc)
 
-	if err := s.supabaseAuth.UpdateAppMetadata(ctx, session.UserID, appMeta); err != nil {
+	ensureCredentialRecord(ctx, s.credentialServiceRepo, acc)
+	var cred *auth.Credential
+	if s.credentialServiceRepo != nil {
+		cred, _ = s.credentialServiceRepo.GetByAccountIDService(ctx, acc.ID)
+	}
+
+	if s.config != nil && s.config.RequireEmailVerification {
+		if verifier, ok := s.supabaseAuth.(emailVerifier); ok {
+			verified, verErr := verifier.IsEmailVerified(ctx, emailLower)
+			if verErr != nil {
+				return nil, ErrAuthUpstreamUnavailable
+			}
+			if !verified {
+				if isNilOTPStore(s.redis) {
+					return nil, ErrAuthUpstreamUnavailable
+				}
+				hasPending, _ := s.redis.Exists(ctx, codeKey(emailVerifyRedisPrefix, emailLower))
+				if !hasPending && s.eventBus != nil && s.verifyEmailLimiterOrDefault().Allow(ctx, emailLower) {
+					if code, codeErr := issueStoredCode(ctx, s.redis, emailVerifyRedisPrefix, emailLower, emailVerifyCodeTTL); codeErr == nil {
+						_ = s.eventBus.Publish(ctx, domainEvents.EmailVerificationRequestedEvent{
+							Email: emailLower,
+							Code:  code,
+						})
+					}
+				}
+				audit.Record(ctx, audit.Entry{
+					Action:     "auth.login_denied_unverified",
+					EntityType: "auth",
+					EntityID:   acc.ID,
+					Metadata:   map[string]any{"reason": "email_not_verified"},
+				})
+				return nil, &EmailVerificationRequiredError{
+					Email:       emailLower,
+					MaskedEmail: maskEmailForDisplay(emailLower),
+				}
+			}
+		}
+	}
+
+	if s.mfaSvc != nil {
+		if mfaErr := s.mfaSvc.EvaluatePasswordLogin(ctx, acc, cred, session, isPortal, ""); mfaErr != nil {
+			return nil, mfaErr
+		}
+	} else if session.ChallengeName != "" {
+		return nil, auth.ErrMFARequired
+	}
+
+	tokens, err := s.issueFinalTokensFromSession(ctx, acc, session, isPortal)
+	if err != nil {
+		return nil, err
+	}
+	audit.Record(ctx, audit.Entry{
+		Action:     "auth.login_success",
+		EntityType: "auth",
+		EntityID:   acc.ID,
+		Metadata:   map[string]any{"method": "password", "portal": isPortal},
+	})
+	return tokens, nil
+}
+
+func (s *AuthService) resolveProviderUserID(ctx context.Context, preferredID string, acc *account.Account) string {
+	target := strings.TrimSpace(preferredID)
+	if s != nil && s.supabaseAuth != nil && acc != nil && acc.Individual != nil && strings.TrimSpace(acc.Individual.Email) != "" {
+		if resolver, ok := s.supabaseAuth.(cognitoUsernameResolver); ok {
+			if resolved, found, err := resolver.ResolveCognitoUsernameByEmail(ctx, acc.Individual.Email); err == nil && found && resolved != "" {
+				return resolved
+			}
+		}
+	}
+	return target
+}
+
+func (s *AuthService) issueFinalTokensFromSession(ctx context.Context, acc *account.Account, session *supabaseauth.Session, isPortal bool) (*auth.TokenPair, error) {
+	if acc == nil || session == nil {
+		return nil, errors.New("session required")
+	}
+	preferred := session.UserID
+	if preferred == "" {
+		preferred = acc.ID
+	}
+	targetUserID := s.resolveProviderUserID(ctx, preferred, acc)
+	name := ""
+	avatarURL := ""
+	if acc.Individual != nil {
+		name = acc.Individual.FullName
+		avatarURL = acc.Individual.AvatarURL
+	}
+	appMeta := map[string]interface{}{
+		"account_id":         acc.ID,
+		"tenant_id":          acc.ID,
+		"type":               string(acc.Type),
+		"name":               name,
+		"avatar_url":         avatarURL,
+		"functional_role":    "",
+		"permission":         "",
+		"base_role":          "",
+		"partner_tenant_ids": []string{},
+	}
+	if isPortal {
+		appMeta["functional_role"] = "cliente"
+		appMeta["permission"] = ""
+	}
+	if err := s.supabaseAuth.UpdateAppMetadata(ctx, targetUserID, appMeta); err != nil {
 		if upstream := wrapAuthUpstreamErr(err); upstream != nil {
 			return nil, upstream
 		}
 		return nil, err
 	}
-
 	refreshed, err := s.supabaseAuth.RefreshToken(ctx, session.RefreshToken)
 	if err != nil {
 		if upstream := wrapAuthUpstreamErr(err); upstream != nil {
@@ -367,20 +625,6 @@ func (s *AuthService) Login(ctx context.Context, req *auth.LoginRequest) (*auth.
 		}
 		return nil, err
 	}
-
-	// Audit login_success (#468). Marca tenant_id no contexto via Record's
-	// pickup from JWT claims (a primeira chamada após login pode estar sem
-	// claims completas, mas a tabela tem coluna tenant_id default null).
-	audit.Record(ctx, audit.Entry{
-		Action:     "auth.login_success",
-		EntityType: "auth",
-		EntityID:   session.UserID,
-		Metadata: map[string]any{
-			"email":  session.Email,
-			"method": "password",
-		},
-	})
-
 	return &auth.TokenPair{
 		AccessToken:  refreshed.AccessToken,
 		RefreshToken: refreshed.RefreshToken,
@@ -407,6 +651,15 @@ func (s *AuthService) OAuthLogin(ctx context.Context, req *auth.OAuthLoginReques
 		}
 		return nil, err
 	}
+	if acc == nil && strings.TrimSpace(session.Email) != "" {
+		acc, err = s.accountServiceRepo.GetByIndividualEmailService(ctx, strings.ToLower(strings.TrimSpace(session.Email)))
+		if err != nil {
+			if upstream := wrapAuthUpstreamErr(err); upstream != nil {
+				return nil, upstream
+			}
+			return nil, err
+		}
+	}
 	if acc == nil {
 		acc = &account.Account{
 			ID:        session.UserID,
@@ -428,35 +681,26 @@ func (s *AuthService) OAuthLogin(ctx context.Context, req *auth.OAuthLoginReques
 	// P2/M7: mesma checagem do login por senha.
 	if acc.Individual != nil && !acc.Individual.IsActive {
 		logger.Warn("auth.login_denied_inactive",
-			"event", "auth.login_denied_inactive", "account_id", session.UserID, "method", "oauth")
+			"event", "auth.login_denied_inactive", "account_id", acc.ID, "method", "oauth")
 		return nil, ErrAccountInactive
 	}
 	ensureCredentialRecord(ctx, s.credentialServiceRepo, acc)
-
-	appMeta := map[string]interface{}{
-		"account_id": acc.ID, // P2/M9: identidade em claim própria
-		"tenant_id":  acc.ID,
-		"type":       string(acc.Type),
+	var cred *auth.Credential
+	if s.credentialServiceRepo != nil {
+		cred, _ = s.credentialServiceRepo.GetByAccountIDService(ctx, acc.ID)
 	}
-	if err := s.supabaseAuth.UpdateAppMetadata(ctx, session.UserID, appMeta); err != nil {
-		if upstream := wrapAuthUpstreamErr(err); upstream != nil {
-			return nil, upstream
+	if s.mfaSvc != nil {
+		if mfaErr := s.mfaSvc.EvaluatePasswordLogin(ctx, acc, cred, session, false, ""); mfaErr != nil {
+			return nil, mfaErr
 		}
-		return nil, err
 	}
 
-	refreshed, err := s.supabaseAuth.RefreshToken(ctx, session.RefreshToken)
+	tokens, err := s.issueFinalTokensFromSession(ctx, acc, session, false)
 	if err != nil {
-		if upstream := wrapAuthUpstreamErr(err); upstream != nil {
-			return nil, upstream
-		}
 		return nil, err
 	}
 
-	return &auth.TokenPair{
-		AccessToken:  refreshed.AccessToken,
-		RefreshToken: refreshed.RefreshToken,
-	}, nil
+	return tokens, nil
 }
 
 // RefreshToken generates a new token pair from a valid refresh token.
@@ -464,7 +708,7 @@ func (s *AuthService) OAuthLogin(ctx context.Context, req *auth.OAuthLoginReques
 // P2/M7 — sentinelas de vínculo/conta inativos. O handler mapeia para 403 (e não
 // 500/400) para que a UI distinga "bloqueado" de "erro interno".
 var (
-	ErrAccountInactive         = errors.New("account deactivated")
+	ErrAccountInactive         = auth.ErrAccountInactive
 	ErrMembershipInactive      = errors.New("membership suspended")
 	ErrAuthUpstreamUnavailable = errors.New("auth upstream unavailable")
 )
@@ -666,6 +910,22 @@ func (s *AuthService) SwitchContext(ctx context.Context, userID, companyID, refr
 		baseRole = resolved
 	}
 
+	if s.securityPolicySvc != nil && strings.ToLower(strings.TrimSpace(functionalRole)) != "cliente" {
+		policy, perr := s.securityPolicySvc.Get(ctx, companyID)
+		if perr != nil {
+			return nil, perr
+		}
+		if policy.Require2FA {
+			var cred *auth.Credential
+			if s.credentialServiceRepo != nil {
+				cred, _ = s.credentialServiceRepo.GetByAccountIDService(ctx, userID)
+			}
+			if cred == nil || !cred.TwoFactorEnabled {
+				return nil, auth.ErrCompanyRequires2FA
+			}
+		}
+	}
+
 	name := ""
 	avatarURL := ""
 	if userAcc.Individual != nil {
@@ -687,7 +947,11 @@ func (s *AuthService) SwitchContext(ctx context.Context, userID, companyID, refr
 		"name":               name,
 		"avatar_url":         avatarURL,
 	}
-	if err := s.supabaseAuth.UpdateAppMetadata(ctx, userID, appMeta); err != nil {
+	providerTarget := s.resolveProviderUserID(ctx, userID, userAcc)
+	if err := s.supabaseAuth.UpdateAppMetadata(ctx, providerTarget, appMeta); err != nil {
+		if upstream := wrapAuthUpstreamErr(err); upstream != nil {
+			return nil, upstream
+		}
 		return nil, err
 	}
 
@@ -801,11 +1065,19 @@ func normalizePhone(phone string) string {
 
 func (s *AuthService) lookupClientByContact(ctx context.Context, contact string) (*account.Account, error) {
 	if strings.Contains(contact, "@") {
-		cred, err := s.credentialServiceRepo.GetByEmailService(ctx, contact)
-		if err != nil || cred == nil {
-			return nil, err
+		if s.credentialServiceRepo != nil {
+			cred, err := s.credentialServiceRepo.GetByEmailService(ctx, contact)
+			if err != nil {
+				return nil, err
+			}
+			if cred != nil && s.accountServiceRepo != nil {
+				return s.accountServiceRepo.GetByIDService(ctx, cred.AccountID)
+			}
 		}
-		return s.accountServiceRepo.GetByIDService(ctx, cred.AccountID)
+		if s.accountServiceRepo != nil {
+			return s.accountServiceRepo.GetByIndividualEmailService(ctx, contact)
+		}
+		return nil, nil
 	}
 	return s.accountServiceRepo.GetByIndividualPhoneService(ctx, contact)
 }
@@ -866,21 +1138,29 @@ func (s *AuthService) RequestOTP(ctx context.Context, contact, method string) er
 	}
 
 	if method == "email" {
-		acc, err := s.lookupClientByContact(ctx, contact)
+		emailLower := strings.ToLower(strings.TrimSpace(contact))
+		acc, err := s.lookupClientByContact(ctx, emailLower)
 		if err != nil {
 			return errors.New("failed to process request")
 		}
-		if acc == nil {
-			// Contato desconhecido: a resposta continua genérica de sucesso
-			// (não confirma existência de conta), mas o descarte fica
-			// registrado. Sem isso o 200 escondia o cliente sem conta de
-			// portal — o usuário pedia o código, nada chegava e o suporte não
-			// tinha por onde começar (issue "código de acesso nunca recebido").
+		if acc == nil || (acc.Individual != nil && !acc.Individual.IsActive) {
+			// Contato desconhecido ou inativo: resposta genérica sem disparo de código.
 			s.recordUnknownContactSkip(ctx, contact, method)
 			return nil
 		}
 		if s.eventBus == nil {
 			return errors.New("event bus unavailable, cannot deliver OTP")
+		}
+		if _, usesCognitoBridge := s.supabaseAuth.(otpSessionIssuer); usesCognitoBridge {
+			code, codeErr := issueStoredCode(ctx, s.redis, portalOTPRedisPrefix, emailLower, portalOTPCodeTTL)
+			if codeErr != nil {
+				return codeErr
+			}
+			return s.eventBus.Publish(ctx, domainEvents.OTPRequestedEvent{
+				Contact: emailLower,
+				Method:  method,
+				Code:    code,
+			})
 		}
 		code, err := s.supabaseAuth.GenerateEmailOTP(ctx, contact)
 		if err != nil {
@@ -893,6 +1173,9 @@ func (s *AuthService) RequestOTP(ctx context.Context, contact, method string) er
 		})
 	}
 	if method == "whatsapp" {
+		if _, usesCognitoBridge := s.supabaseAuth.(otpSessionIssuer); usesCognitoBridge {
+			return errors.New("envio de código por WhatsApp indisponível neste ambiente; utilize o envio por e-mail")
+		}
 		phone := normalizePhone(contact)
 
 		// M14 — gate de existência: só envia para contato que JÁ é cliente (conta
@@ -906,7 +1189,7 @@ func (s *AuthService) RequestOTP(ctx context.Context, contact, method string) er
 		if err != nil {
 			return errors.New("failed to process request")
 		}
-		if acc == nil {
+		if acc == nil || (acc.Individual != nil && !acc.Individual.IsActive) {
 			s.recordUnknownContactSkip(ctx, contact, method)
 			return nil
 		}
@@ -925,23 +1208,53 @@ func (s *AuthService) VerifyOTP(ctx context.Context, contact, code string) (*aut
 
 	var sess *supabaseauth.Session
 	var err error
+	var preloadedAcc *account.Account
+	usedEmailOTP := false
+	otpMethod := "email"
 
-	if strings.Contains(contact, "@") {
-		// `type=email` casa com o `email_otp` retornado por
-		// admin/generate_link (issue #559b1114 trocou para "magiclink",
-		// mas esse tipo no /verify procura o token longo da URL, não o
-		// código de 6 dígitos — quebrava a primeira tentativa de OTP).
+	if issuer, usesCognitoBridge := s.supabaseAuth.(otpSessionIssuer); usesCognitoBridge {
+		if !strings.Contains(contact, "@") {
+			return nil, errors.New("invalid or expired code")
+		}
+		emailLower := strings.ToLower(strings.TrimSpace(contact))
+		if err = verifyStoredCodeAtomic(ctx, s.redis, portalOTPRedisPrefix, emailLower, code, portalOTPCodeTTL); err == nil {
+			usedEmailOTP = true
+			if s.credentialServiceRepo != nil {
+				if cred, cerr := s.credentialServiceRepo.GetByEmailService(ctx, emailLower); cerr == nil && cred != nil {
+					preloadedAcc, _ = s.accountServiceRepo.GetByIDService(ctx, cred.AccountID)
+				}
+			}
+			if preloadedAcc == nil {
+				preloadedAcc, _ = s.accountServiceRepo.GetByIndividualEmailService(ctx, emailLower)
+			}
+			if preloadedAcc != nil && preloadedAcc.Individual != nil && !preloadedAcc.Individual.IsActive {
+				return nil, ErrAccountInactive
+			}
+			if verifier, ok := s.supabaseAuth.(emailVerifier); ok {
+				_ = verifier.MarkEmailVerified(ctx, emailLower)
+			}
+			markLocalCredentialVerified(ctx, s.credentialServiceRepo, emailLower)
+			if preloadedAcc != nil && s.credentialServiceRepo != nil && s.mfaSvc != nil {
+				cred, _ := s.credentialServiceRepo.GetByAccountIDService(ctx, preloadedAcc.ID)
+				if mfaErr := s.mfaSvc.EvaluatePortalOTPLogin(ctx, preloadedAcc, cred, otpMethod); mfaErr != nil {
+					return nil, mfaErr
+				}
+			}
+			sess, err = issuer.IssueSessionForVerifiedOTP(ctx, emailLower)
+		}
+	} else if strings.Contains(contact, "@") {
+		usedEmailOTP = true
 		sess, err = s.supabaseAuth.VerifyOTP(ctx, "email", contact, "", code)
 	} else {
+		otpMethod = "whatsapp"
 		phone := normalizePhone(contact)
 		sess, err = s.supabaseAuth.VerifyOTP(ctx, "whatsapp", "", phone, code)
 		if err != nil {
+			otpMethod = "sms"
 			sess, err = s.supabaseAuth.VerifyOTP(ctx, "sms", "", phone, code)
 		}
 	}
-	if err != nil {
-		// Audit auth.otp_failed (#468). Útil para detectar brute force
-		// no portal cliente. entity_id = contact (email/phone normalizado).
+	if err != nil || sess == nil {
 		audit.Record(ctx, audit.Entry{
 			Action:     "auth.otp_failed",
 			EntityType: "auth",
@@ -953,14 +1266,14 @@ func (s *AuthService) VerifyOTP(ctx context.Context, contact, code string) (*aut
 		return nil, errors.New("invalid or expired code")
 	}
 
-	acc, err := s.accountServiceRepo.GetByIDService(ctx, sess.UserID)
-	if err != nil {
-		return nil, err
+	acc := preloadedAcc
+	if acc == nil {
+		acc, err = s.accountServiceRepo.GetByIDService(ctx, sess.UserID)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if acc == nil {
-		// Reusa a conta criada pelo convite (ensure-client) para o mesmo email —
-		// evita DUAS contas por cliente (a do invite e a do OTP), o que quebrava
-		// a associação do canal de chat no portal.
 		if cred, cerr := s.credentialServiceRepo.GetByEmailService(ctx, sess.Email); cerr == nil && cred != nil {
 			if existing, eerr := s.accountServiceRepo.GetByIDService(ctx, cred.AccountID); eerr == nil && existing != nil {
 				acc = existing
@@ -988,34 +1301,36 @@ func (s *AuthService) VerifyOTP(ctx context.Context, contact, code string) (*aut
 	if acc.Individual != nil && !acc.Individual.IsActive {
 		return nil, ErrAccountInactive
 	}
-	ensureCredentialRecord(ctx, s.credentialServiceRepo, acc)
-
-	appMeta := map[string]interface{}{
-		// P2/M9: aqui `acc.ID` é a CONTA LOCAL do cliente (não uma empresa). Ela
-		// vai na claim de identidade; o tenant do cliente sem empresa é a própria
-		// conta (comportamento preservado), mas quem lê identidade não depende
-		// mais disso.
-		"account_id":      acc.ID,
-		"tenant_id":       acc.ID,
-		"permission":      "",
-		"functional_role": "cliente",
-		"type":            string(acc.Type),
+	passwordless := false
+	ensureCredentialRecordWithPassword(ctx, s.credentialServiceRepo, acc, &passwordless)
+	if usedEmailOTP && acc.Individual != nil && acc.Individual.Email != "" {
+		markLocalCredentialVerified(ctx, s.credentialServiceRepo, strings.ToLower(strings.TrimSpace(acc.Individual.Email)))
 	}
-	if err := s.supabaseAuth.UpdateAppMetadata(ctx, sess.UserID, appMeta); err != nil {
-		return nil, err
+	if s.credentialServiceRepo != nil {
+		if cred, _ := s.credentialServiceRepo.GetByAccountIDService(ctx, acc.ID); cred != nil {
+			if cred.PasswordConfigured == nil && !s.ResolveHasPassword(ctx, acc, cred) {
+				configured := false
+				cred.PasswordConfigured = &configured
+				cred.PasswordHash = "passwordless"
+				_ = persistCredential(ctx, s.credentialServiceRepo, cred)
+			}
+			if _, usesCognitoBridge := s.supabaseAuth.(otpSessionIssuer); !usesCognitoBridge && s.mfaSvc != nil {
+				if mfaErr := s.mfaSvc.EvaluatePortalOTPLogin(ctx, acc, cred, otpMethod); mfaErr != nil {
+					return nil, mfaErr
+				}
+			}
+		}
 	}
 
-	refreshed, err := s.supabaseAuth.RefreshToken(ctx, sess.RefreshToken)
+	tokens, err := s.issueFinalTokensFromSession(ctx, acc, sess, true)
 	if err != nil {
 		return nil, err
 	}
 
-	// Audit OTP login success (#468). Diferencia portal cliente (functional
-	// role cliente) das demais via metadata.
 	audit.Record(ctx, audit.Entry{
 		Action:     "auth.login_success",
 		EntityType: "auth",
-		EntityID:   sess.UserID,
+		EntityID:   acc.ID,
 		Metadata: map[string]any{
 			"email":  sess.Email,
 			"method": "otp",
@@ -1023,17 +1338,190 @@ func (s *AuthService) VerifyOTP(ctx context.Context, contact, code string) (*aut
 		},
 	})
 
-	return &auth.TokenPair{
-		AccessToken:  refreshed.AccessToken,
-		RefreshToken: refreshed.RefreshToken,
-	}, nil
+	return tokens, nil
+}
+
+const (
+	portalActRedisPrefix = "auth:portal_act:"
+	portalActCodeTTL     = 15 * time.Minute
+)
+
+// RequestPortalActivation envia código de 6 dígitos para clientes pré-cadastrados que ainda não configuraram senha.
+// Retorna sempre sucesso (salvo 429) para impedir enumeração de contas.
+func (s *AuthService) RequestPortalActivation(ctx context.Context, email string) error {
+	emailLower := strings.ToLower(strings.TrimSpace(email))
+	if emailLower == "" {
+		return errors.New("email is required")
+	}
+	if !s.portalActLimiterOrDefault().Allow(ctx, emailLower) {
+		return ErrOTPRateLimited
+	}
+	if s.accountServiceRepo == nil {
+		return nil
+	}
+	acc, err := s.accountServiceRepo.GetByIndividualEmailService(ctx, emailLower)
+	if err != nil {
+		return err
+	}
+	if acc == nil || (acc.Individual != nil && !acc.Individual.IsActive) {
+		return nil
+	}
+	var cred *auth.Credential
+	if s.credentialServiceRepo != nil {
+		cred, _ = s.credentialServiceRepo.GetByAccountIDService(ctx, acc.ID)
+	}
+	isClientRole := acc.Individual != nil && (strings.EqualFold(acc.Individual.Role, "client") || strings.EqualFold(acc.Individual.Role, "cliente") || strings.EqualFold(acc.Individual.Role, "user"))
+	pending := false
+	if cred != nil {
+		pending = !s.ResolveHasPassword(ctx, acc, cred)
+	} else {
+		var perr error
+		pending, perr = isPasswordActivationPending(ctx, s.supabaseAuth, isClientRole, cred, emailLower)
+		if perr != nil {
+			return nil
+		}
+	}
+	if !pending {
+		return nil
+	}
+	if isNilOTPStore(s.redis) {
+		return ErrAuthUpstreamUnavailable
+	}
+	code, err := issueStoredCode(ctx, s.redis, portalActRedisPrefix, emailLower, portalActCodeTTL)
+	if err != nil {
+		return err
+	}
+	if s.eventBus == nil {
+		return errors.New("event bus unavailable")
+	}
+	return s.eventBus.Publish(ctx, domainEvents.PortalActivationRequestedEvent{
+		Email: emailLower,
+		Code:  code,
+	})
+}
+
+// ConfirmPortalActivation valida o código de ativação por e-mail, define a senha definitiva do cliente e retorna sessão do Portal.
+func (s *AuthService) ConfirmPortalActivation(ctx context.Context, email, code, password string) (*auth.TokenPair, error) {
+	if s.supabaseAuth == nil {
+		return nil, errors.New("auth provider not configured")
+	}
+	emailLower := strings.ToLower(strings.TrimSpace(email))
+	if emailLower == "" {
+		return nil, errors.New("email is required")
+	}
+	if err := auth.ValidatePasswordComplexity(password); err != nil {
+		return nil, err
+	}
+	if isNilOTPStore(s.redis) {
+		return nil, ErrAuthUpstreamUnavailable
+	}
+	if err := verifyStoredCodeAtomic(ctx, s.redis, portalActRedisPrefix, emailLower, code, portalActCodeTTL); err != nil {
+		return nil, auth.ErrInvalidVerificationCode
+	}
+
+	acc, err := s.accountServiceRepo.GetByIndividualEmailService(ctx, emailLower)
+	if err != nil {
+		return nil, err
+	}
+	if acc == nil {
+		return nil, errors.New("account not eligible for activation")
+	}
+	if acc.Individual != nil && !acc.Individual.IsActive {
+		return nil, ErrAccountInactive
+	}
+	var cred *auth.Credential
+	if s.credentialServiceRepo != nil {
+		cred, _ = s.credentialServiceRepo.GetByAccountIDService(ctx, acc.ID)
+	}
+	isClientRole := acc.Individual != nil && (strings.EqualFold(acc.Individual.Role, "client") || strings.EqualFold(acc.Individual.Role, "cliente") || strings.EqualFold(acc.Individual.Role, "user"))
+	pending := false
+	if cred != nil {
+		pending = !s.ResolveHasPassword(ctx, acc, cred)
+	} else {
+		var perr error
+		pending, perr = isPasswordActivationPending(ctx, s.supabaseAuth, isClientRole, cred, emailLower)
+		if perr != nil {
+			return nil, ErrAuthUpstreamUnavailable
+		}
+	}
+	if !pending {
+		return nil, errors.New("account already activated")
+	}
+
+	if act, ok := s.supabaseAuth.(userActivator); ok {
+		if _, err := act.ActivateUserWithPassword(ctx, emailLower, password); err != nil {
+			return nil, err
+		}
+	} else {
+		_, signUpErr := s.supabaseAuth.SignUp(ctx, emailLower, password)
+		if errors.Is(signUpErr, auth.ErrEmailAlreadyExists) {
+			if err := s.supabaseAuth.UpdateUserPassword(ctx, acc.ID, password); err != nil {
+				return nil, err
+			}
+		} else if signUpErr != nil {
+			return nil, signUpErr
+		}
+	}
+
+	now := time.Now()
+	configured := true
+	if cred == nil {
+		cred = &auth.Credential{
+			ID:                 acc.ID,
+			AccountID:          acc.ID,
+			Email:              emailLower,
+			IsVerified:         true,
+			PasswordConfigured: &configured,
+			Role:               "user",
+			CreatedAt:          now,
+			UpdatedAt:          now,
+		}
+		if s.credentialServiceRepo != nil {
+			_ = s.credentialServiceRepo.CreateService(ctx, cred)
+		}
+	} else {
+		cred.IsVerified = true
+		cred.PasswordConfigured = &configured
+		cred.UpdatedAt = now
+		_ = persistCredential(ctx, s.credentialServiceRepo, cred)
+	}
+
+	sess, err := s.supabaseAuth.SignInWithPassword(ctx, emailLower, password)
+	if err != nil {
+		return nil, err
+	}
+	if s.mfaSvc != nil {
+		if mfaErr := s.mfaSvc.EvaluatePasswordLogin(ctx, acc, cred, sess, true, ""); mfaErr != nil {
+			return nil, mfaErr
+		}
+	}
+
+	tokens, err := s.issueFinalTokensFromSession(ctx, acc, sess, true)
+	if err != nil {
+		return nil, err
+	}
+
+	audit.Record(ctx, audit.Entry{
+		Action:     "auth.portal_account_activated",
+		EntityType: "auth",
+		EntityID:   acc.ID,
+		Metadata:   map[string]any{"email": maskEmailForDisplay(emailLower)},
+	})
+	return tokens, nil
 }
 
 // EnsureClientAccount checks if an account exists for the email/phone. If not, creates it.
 func (s *AuthService) EnsureClientAccount(ctx context.Context, email, name, phone string) (string, error) {
+	email = strings.ToLower(strings.TrimSpace(email))
 	// Check if exists by email
 	cred, err := s.credentialServiceRepo.GetByEmailService(ctx, email)
 	if err == nil && cred != nil {
+		if cred.PasswordConfigured == nil && !s.ResolveHasPassword(ctx, nil, cred) {
+			configured := false
+			cred.PasswordConfigured = &configured
+			cred.PasswordHash = "passwordless"
+			_ = persistCredential(ctx, s.credentialServiceRepo, cred)
+		}
 		return cred.AccountID, nil
 	}
 
@@ -1064,13 +1552,15 @@ func (s *AuthService) EnsureClientAccount(ctx context.Context, email, name, phon
 	}
 
 	// Create dummy credential just to reserve the email (passwordless)
+	passwordConfigured := false
 	newCred := &auth.Credential{
-		AccountID:    acc.ID,
-		Email:        email,
-		PasswordHash: "passwordless", // invalid hash, cannot be used for password login
-		Role:         "user",
-		CreatedAt:    time.Now(),
-		UpdatedAt:    time.Now(),
+		AccountID:          acc.ID,
+		Email:              email,
+		PasswordHash:       "passwordless", // invalid hash, cannot be used for password login
+		PasswordConfigured: &passwordConfigured,
+		Role:               "user",
+		CreatedAt:          time.Now(),
+		UpdatedAt:          time.Now(),
 	}
 
 	if err := s.credentialServiceRepo.CreateService(ctx, newCred); err != nil {
@@ -1084,14 +1574,35 @@ func (s *AuthService) Logout(ctx context.Context, accessToken string) error {
 	if s.supabaseAuth == nil {
 		return nil
 	}
-	return s.supabaseAuth.Logout(ctx, accessToken)
+	if err := s.supabaseAuth.Logout(ctx, accessToken); err != nil {
+		return err
+	}
+	revokeAccessTokenMark(ctx, s.membershipRevoker, accessToken, pkgAuth.MembershipRevocationTTL())
+	return nil
 }
 
 func (s *AuthService) LogoutAll(ctx context.Context, accessToken string) error {
+	return s.LogoutAllForAccount(ctx, accessToken, "")
+}
+
+// LogoutAllForAccount invalida todas as sessões no provedor e marca revogação em Redis
+// tanto para o `sub` do provedor quanto para o `accountID` local (quando distintos).
+func (s *AuthService) LogoutAllForAccount(ctx context.Context, accessToken, accountID string) error {
 	if s.supabaseAuth == nil {
 		return nil
 	}
-	return s.supabaseAuth.LogoutAll(ctx, accessToken)
+	userID, _ := s.supabaseAuth.GetUser(ctx, accessToken)
+	if err := s.supabaseAuth.LogoutAll(ctx, accessToken); err != nil {
+		return err
+	}
+	revokeAccessTokenMark(ctx, s.membershipRevoker, accessToken, pkgAuth.MembershipRevocationTTL())
+	if strings.TrimSpace(userID) != "" {
+		revokeUserSessionsMark(ctx, s.membershipRevoker, userID)
+	}
+	if trimmedAcc := strings.TrimSpace(accountID); trimmedAcc != "" && trimmedAcc != strings.TrimSpace(userID) {
+		revokeUserSessionsMark(ctx, s.membershipRevoker, trimmedAcc)
+	}
+	return nil
 }
 
 func (s *AuthService) UploadAvatar(ctx context.Context, accountID string, filename string, contentType string, reader io.Reader) (string, error) {
@@ -1134,10 +1645,22 @@ func (s *AuthService) UploadAvatar(ctx context.Context, accountID string, filena
 	return path, nil
 }
 
+// CaptureAccountEmail retorna o e-mail atual da conta antes de operações destrutivas (ex.: LGPD).
+func (s *AuthService) CaptureAccountEmail(ctx context.Context, accountID string) string {
+	if s == nil || s.accountServiceRepo == nil || strings.TrimSpace(accountID) == "" {
+		return ""
+	}
+	acc, err := s.accountServiceRepo.GetByIDService(ctx, accountID)
+	if err != nil || acc == nil || acc.Individual == nil {
+		return ""
+	}
+	return strings.ToLower(strings.TrimSpace(acc.Individual.Email))
+}
+
 // FinalizeAccountDeletion suspends active company memberships in Redis, revokes
-// active Supabase sessions, and broadcasts an LGPD anonymization event so
+// active Supabase/Cognito sessions, and broadcasts an LGPD anonymization event so
 // sibling microservices anonymize user-linked PII asynchronously.
-func (s *AuthService) FinalizeAccountDeletion(ctx context.Context, accountID, bearerToken string) {
+func (s *AuthService) FinalizeAccountDeletion(ctx context.Context, accountID, bearerToken string, originalEmail ...string) {
 	if s == nil {
 		return
 	}
@@ -1151,7 +1674,29 @@ func (s *AuthService) FinalizeAccountDeletion(ctx context.Context, accountID, be
 		}
 	}
 	if strings.TrimSpace(bearerToken) != "" {
-		_ = s.LogoutAll(ctx, bearerToken)
+		_ = s.LogoutAllForAccount(ctx, bearerToken, accountID)
+	} else {
+		revokeUserSessionsMark(ctx, s.membershipRevoker, accountID)
+	}
+	suspendUserAccountMark(ctx, s.membershipRevoker, accountID)
+	emailTarget := ""
+	if len(originalEmail) > 0 {
+		emailTarget = strings.ToLower(strings.TrimSpace(originalEmail[0]))
+	}
+	if emailTarget == "" {
+		emailTarget = s.CaptureAccountEmail(ctx, accountID)
+	}
+	if s.supabaseAuth != nil {
+		providerTarget := accountID
+		if emailTarget != "" {
+			providerTarget = emailTarget
+		}
+		if adminOut, ok := s.supabaseAuth.(adminGlobalSignOutProvider); ok && providerTarget != "" {
+			_ = adminOut.AdminGlobalSignOut(ctx, providerTarget)
+		}
+		if providerTarget != "" {
+			_ = s.supabaseAuth.DeleteUser(ctx, providerTarget)
+		}
 	}
 	if s.eventBus != nil {
 		evt := contracts.LGPDAccountAnonymizationRequestedEvent{

@@ -4,16 +4,16 @@ import { PlanCard } from "./PlanCard";
 import type { PlatformPlan, PlatformSubscription } from "../../services/platformSubscription.service";
 
 const starterPlan: PlatformPlan = {
-  tier: "starter", name: "Starter", amount_cents: 49700, cycle: "MONTHLY", description: "Para organizar a operação.",
+  tier: "starter", name: "Starter", amount_cents: 4900, cycle: "MONTHLY", description: "Para organizar a operação.",
   limits: { leads: 200, properties: 500, users: 5 }, contact_only: false, trial_days: 15,
   features: ["crm", "portfolio", "rentals", "finance", "calendar", "contracts", "documents"], highlights: [],
 };
 const proPlan: PlatformPlan = {
-  tier: "pro", name: "Pro", amount_cents: 98700, cycle: "MONTHLY", description: "Para crescer com escala.",
+  tier: "pro", name: "Pro", amount_cents: 9700, cycle: "MONTHLY", description: "Para crescer com escala.",
   limits: { leads: 1000, properties: 3000, users: 20 }, contact_only: false, trial_days: 15,
   features: [...(starterPlan.features ?? []), "client_portal", "electronic_signature", "reports", "intelligence", "mcp"], highlights: [],
 };
-const proAnnual: PlatformPlan = { ...proPlan, cycle: "ANNUALLY", amount_cents: 947520 };
+const proAnnual: PlatformPlan = { ...proPlan, cycle: "ANNUALLY", amount_cents: 93120 };
 
 const state = (over: Partial<PlatformSubscription> = {}): PlatformSubscription => ({
   status: "TRIALING", plan: starterPlan, subscription_id: "subs_1", trial_ends_at: "2026-11-03T23:59:59.999Z",
@@ -95,5 +95,33 @@ describe("checkout em aberto com outro plano", () => {
     renderCard({ state: comCheckout("pro") });
     expect(screen.getByRole("button", { name: /Continuar pagamento/i })).toBeEnabled();
     expect(screen.getByText(/Checkout em aberto/i)).toBeInTheDocument();
+  });
+
+  it("não promete próxima renovação em trial sem cartão e exibe Enterprise em membros", () => {
+    renderCard({
+      plan: starterPlan,
+      state: state({ status: "TRIALING", plan: null, trial_plan: proPlan, subscription_id: undefined }),
+    });
+    expect(screen.getByRole("button", { name: "Assinar Starter" })).toBeInTheDocument();
+    expect(screen.getByText(/sem perder os dias de teste restantes/i)).toBeInTheDocument();
+    expect(screen.queryByText(/A mudança de cobrança começa na próxima renovação/i)).not.toBeInTheDocument();
+
+    renderCard({
+      plan: {
+        ...proPlan,
+        tier: "enterprise",
+        name: "Enterprise",
+        contact_only: true,
+        amount_cents: 0,
+        highlights: ["Domínio próprio no Site de imóveis sob consulta"],
+      },
+      state: state({ status: "NONE", plan: null, subscription_id: undefined }),
+    });
+    expect(screen.getByRole("link", { name: "Falar com consultor" })).toHaveAttribute(
+      "href",
+      "mailto:comercial@suitee.com.br?subject=Plano%20Enterprise%20Suitee",
+    );
+    expect(screen.getByText(/acima de 20 membros/i)).toBeInTheDocument();
+    expect(screen.getByText("Domínio próprio no Site de imóveis sob consulta")).toBeInTheDocument();
   });
 });

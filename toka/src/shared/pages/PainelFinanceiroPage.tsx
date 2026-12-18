@@ -3,6 +3,7 @@ import { useNavigate } from "react-router";
 
 import FinanceDashboard from "./FinanceDashboard";
 import { FinanceAreaNav } from "../components/finance/FinanceAreaNav";
+import { CrossSellBanner } from "../components/subscription/CrossSellBanner";
 import { PageHeader } from "../ui/page-header";
 
 const SHORTCUTS = [
@@ -100,6 +101,14 @@ export default function PainelFinanceiroPage() {
         icon={<Wallet className="w-6 h-6" />}
         title="Painel financeiro"
         description="Visão executiva: posição atual, DRE, fluxo de caixa e extrato do proprietário."
+      />
+
+      <CrossSellBanner
+        feature="reports"
+        title="Relatórios Gerenciais, DRE e Indicadores de Carteira"
+        description="Seu financeiro, repasses e DIMOB/Informes funcionam normalmente no Starter. Evolua para o Pro para liberar relatórios gerenciais completos e DRE."
+        trialDescription="Você está testando a visão executiva financeira e os relatórios gerenciais do plano Pro gratuitamente durante o seu período de teste."
+        storageKey="suitee:cross-sell:finance-reports"
       />
 
       <FinanceDashboard embedded />

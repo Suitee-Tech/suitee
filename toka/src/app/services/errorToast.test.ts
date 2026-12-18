@@ -54,4 +54,16 @@ describe('notifyApiError', () => {
     const arg = toastError.mock.calls[0][0] as string;
     expect(arg).toContain('some custom validation error');
   });
+
+  it('swallows 402 and 403 plan/quota denial errors (handled by UpgradePromptDialog)', () => {
+    notifyApiError({ response: { status: 402, data: { code: 'plan_required', message: 'Escolha um plano' } } }, { context: 'Criar lead' });
+    notifyApiError({ response: { status: 403, data: { code: 'plan_upgrade_required', message: 'Pro' } } }, { context: 'Relatórios' });
+    notifyApiError({ response: { status: 403, data: { code: 'plan_limit_reached', message: 'Limite' } } }, { context: 'Criar imóvel' });
+    expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it('still shows toast for standard RBAC 403 errors', () => {
+    notifyApiError(apiError(403, 'forbidden'), { context: 'Excluir' });
+    expect(toastError).toHaveBeenCalledOnce();
+  });
 });

@@ -14,9 +14,10 @@ import { BrandMark } from './BrandMark'
 interface SiteFooterProps {
   tenant: Tenant
   portalUrl?: string
+  showWatermark?: boolean
 }
 
-export function SiteFooter({ tenant, portalUrl }: SiteFooterProps) {
+export function SiteFooter({ tenant, portalUrl, showWatermark = false }: SiteFooterProps) {
   const logoUrl = tenantLogoUrl(tenant, '', 'dark')
   const name = tenantDisplayName(tenant)
   const email = tenant.contact?.email?.trim()
@@ -94,10 +95,22 @@ export function SiteFooter({ tenant, portalUrl }: SiteFooterProps) {
         <p>
           © {new Date().getFullYear()} {name}. Todos os direitos reservados.
         </p>
-        <p>
-          As informações dos imóveis são de responsabilidade da imobiliária.
-          {creci ? ` · CRECI ${creci}` : ''}
-        </p>
+        <div className="site-footer__legal">
+          <p>
+            As informações dos imóveis são de responsabilidade da imobiliária.
+            {creci ? ` · CRECI ${creci}` : ''}
+          </p>
+          {showWatermark ? (
+            <a
+              className="site-footer__powered"
+              href="https://suitee.com.br"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Vitrine por Suitee
+            </a>
+          ) : null}
+        </div>
       </div>
     </footer>
   )

@@ -471,6 +471,79 @@ func TestOpenWAClient_RegisterWebhook_UpdatesMissingEventsAndHelpers(t *testing.
 	}
 }
 
+func TestOpenWAClient_CreateSession_ExistingQRRequiredIsIdempotent(t *testing.T) {
+	const uuid = "uuid-qr-ready"
+	startCalled := false
+
+	_, cl := openwaTestServer(t, map[string]http.HandlerFunc{
+		"/api/sessions": func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet {
+				t.Fatalf("unexpected method %s on /api/sessions", r.Method)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`[{"id":"` + uuid + `","name":"tenant-qr","status":"qr_ready"}]`))
+		},
+		"/api/sessions/" + uuid + "/qr": func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"qrCode":"data:image/png;base64,QR_ACTIVE=="}`))
+		},
+		"/api/sessions/" + uuid + "/start": func(w http.ResponseWriter, r *http.Request) {
+			startCalled = true
+			w.WriteHeader(http.StatusBadRequest)
+		},
+	})
+
+	sess, err := cl.CreateSession(context.Background(), "tenant-qr")
+	if err != nil {
+		t.Fatalf("CreateSession: %v", err)
+	}
+	if startCalled {
+		t.Fatal("CreateSession must not call /start when active qr_code already exists")
+	}
+	if sess.Status != OpenWASessionStatusQRRequired || sess.QRCode != "QR_ACTIVE==" {
+		t.Fatalf("got status=%q qr=%q", sess.Status, sess.QRCode)
+	}
+}
+
+func TestOpenWAClient_CreateSession_AlreadyStartedAndInitializingWaitsForQR(t *testing.T) {
+	const uuid = "uuid-init"
+	polls := 0
+
+	_, cl := openwaTestServer(t, map[string]http.HandlerFunc{
+		"/api/sessions": func(w http.ResponseWriter, r *http.Request) {
+			polls++
+			w.Header().Set("Content-Type", "application/json")
+			if polls <= 2 {
+				// First GET in CreateSession sees disconnected; second in startExistingSession resolves uuid
+				_, _ = w.Write([]byte(`[{"id":"` + uuid + `","name":"tenant-init","status":"disconnected"}]`))
+				return
+			}
+			if polls == 3 {
+				_, _ = w.Write([]byte(`[{"id":"` + uuid + `","name":"tenant-init","status":"initializing"}]`))
+				return
+			}
+			_, _ = w.Write([]byte(`[{"id":"` + uuid + `","name":"tenant-init","status":"qr_ready"}]`))
+		},
+		"/api/sessions/" + uuid + "/start": func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"message":"Session is already started"}`))
+		},
+		"/api/sessions/" + uuid + "/qr": func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"qrCode":"QR_READY_AFTER_POLL=="}`))
+		},
+	})
+
+	sess, err := cl.CreateSession(context.Background(), "tenant-init")
+	if err != nil {
+		t.Fatalf("CreateSession: %v", err)
+	}
+	if sess.Status != OpenWASessionStatusQRRequired || sess.QRCode != "QR_READY_AFTER_POLL==" {
+		t.Fatalf("got status=%q qr=%q", sess.Status, sess.QRCode)
+	}
+}
+
 // isOpenWASessionNotFound verifica se o erro envolve ErrOpenWASessionNotFound
 // (pode ser wrapped via fmt.Errorf("%w", ...)).
 func isOpenWASessionNotFound(err error) bool {

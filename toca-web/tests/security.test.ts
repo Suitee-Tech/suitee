@@ -5,8 +5,10 @@ import type { PayloadRequest, SanitizedCollectionConfig } from 'payload'
 import { exactListingAddressReadAccess } from '@/access'
 import { Listings } from '@/collections/Listings'
 import { Media } from '@/collections/Media'
+import { preventAnonymousBootstrapRace } from '@/collections/Users'
 import { redactListingAddressDoc, redactPrivateListingAddress } from '@/hooks/tenant'
 import { resolveSiteAssetUrl } from '@/lib/format'
+import { getS3Credentials, isS3Configured } from '@/lib/env'
 import { buildListingJsonLd } from '@/lib/seo'
 import { proxyPublicSiteRequest, readBoundedUtf8Body } from '@/lib/site-proxy'
 import type { Listing, Tenant } from '@/payload-types'
@@ -300,4 +302,97 @@ test('proxy rewrites public tenant hosts, custom domains, and hides internal sit
   } finally {
     process.env.PUBLIC_SITE_HOST_SUFFIX = prevSuffix
   }
+})
+
+test('isS3Configured accepts AWS ECS IAM Task Role without static keys when STORAGE_PROVIDER=s3', () => {
+  const prev = {
+    STORAGE_PROVIDER: process.env.STORAGE_PROVIDER,
+    S3_BUCKET: process.env.S3_BUCKET,
+    S3_REGION: process.env.S3_REGION,
+    S3_ENDPOINT: process.env.S3_ENDPOINT,
+    S3_ACCESS_KEY_ID: process.env.S3_ACCESS_KEY_ID,
+    S3_SECRET_ACCESS_KEY: process.env.S3_SECRET_ACCESS_KEY,
+  }
+
+  try {
+    process.env.STORAGE_PROVIDER = 's3'
+    process.env.S3_BUCKET = 'example-properties-bucket'
+    process.env.S3_REGION = 'us-east-1'
+    delete process.env.S3_ENDPOINT
+    delete process.env.S3_ACCESS_KEY_ID
+    delete process.env.S3_SECRET_ACCESS_KEY
+
+    assert.equal(isS3Configured(), true)
+    assert.equal(getS3Credentials(), undefined)
+
+    process.env.S3_ENDPOINT = 'http://minio:4566'
+    assert.equal(isS3Configured(), false)
+
+    process.env.S3_ACCESS_KEY_ID = 'minioadmin'
+    process.env.S3_SECRET_ACCESS_KEY = 'minioadmin'
+    assert.equal(isS3Configured(), true)
+    assert.deepEqual(getS3Credentials(), {
+      accessKeyId: 'minioadmin',
+      secretAccessKey: 'minioadmin',
+    })
+  } finally {
+    for (const [k, v] of Object.entries(prev)) {
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+    }
+  }
+})
+
+test('preventAnonymousBootstrapRace preserves drizzle/session receiver binding on execute', async () => {
+  class FakeRunner {
+    dialect = 'postgres'
+    queries: string[] = []
+    async execute(query: string) {
+      if (!this || !this.dialect) {
+        throw new TypeError("Cannot read properties of undefined (reading 'dialect')")
+      }
+      this.queries.push(query)
+      return []
+    }
+  }
+
+  const drizzle = new FakeRunner()
+  const txSessionDb = new FakeRunner()
+
+  await preventAnonymousBootstrapRace({
+    collection: {} as SanitizedCollectionConfig,
+    context: {},
+    data: { email: 'admin@suitee.com.br' },
+    operation: 'create',
+    originalDoc: {},
+    req: {
+      user: null,
+      transactionID: 'tx-1',
+      payload: {
+        count: async () => ({ totalDocs: 0 }),
+        db: {
+          drizzle,
+          sessions: { 'tx-1': { db: txSessionDb } },
+        },
+      },
+    } as unknown as PayloadRequest,
+  })
+  assert.deepEqual(txSessionDb.queries, ['SELECT pg_advisory_xact_lock(7842101)'])
+  assert.deepEqual(drizzle.queries, [])
+
+  await preventAnonymousBootstrapRace({
+    collection: {} as SanitizedCollectionConfig,
+    context: {},
+    data: { email: 'admin@suitee.com.br' },
+    operation: 'create',
+    originalDoc: {},
+    req: {
+      user: null,
+      payload: {
+        count: async () => ({ totalDocs: 0 }),
+        db: { drizzle },
+      },
+    } as unknown as PayloadRequest,
+  })
+  assert.deepEqual(drizzle.queries, ['SELECT pg_advisory_xact_lock(7842101)'])
 })

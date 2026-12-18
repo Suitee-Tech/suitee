@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"bytes"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -8,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/storage"
 )
 
 // B8 — o mount estático `/uploads` foi removido do router; o arquivo local
@@ -84,5 +87,47 @@ func TestServeLocalUploadIfPresentRejectsTraversal(t *testing.T) {
 	engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/download", nil))
 	if w.Code != http.StatusFound || w.Body.String() == "nao-pode-vazar" {
 		t.Fatalf("traversal serviu conteúdo proibido: status %d corpo %q", w.Code, w.Body.String())
+	}
+}
+
+func TestStreamDownloadedFile_StreamsWithResolvedMimeAndSecurityHeaders(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	payload := []byte{0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10}
+
+	engine := gin.New()
+	engine.GET("/download", func(c *gin.Context) {
+		streamDownloadedFile(c, &storage.DownloadedFile{
+			Body:        io.NopCloser(bytes.NewReader(payload)),
+			ContentType: "application/octet-stream",
+			Size:        int64(len(payload)),
+			Filename:    "rg_frente.bin",
+		})
+	})
+
+	w := httptest.NewRecorder()
+	engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/download", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", w.Code)
+	}
+	if !bytes.Equal(w.Body.Bytes(), payload) {
+		t.Fatalf("body mismatch: got %v, want %v", w.Body.Bytes(), payload)
+	}
+	if ct := w.Header().Get("Content-Type"); ct != "image/jpeg" {
+		t.Fatalf("Content-Type = %q, want image/jpeg", ct)
+	}
+	if cc := w.Header().Get("Cache-Control"); cc != "private, no-store" {
+		t.Fatalf("Cache-Control = %q, want private, no-store", cc)
+	}
+	if nosniff := w.Header().Get("X-Content-Type-Options"); nosniff != "nosniff" {
+		t.Fatalf("X-Content-Type-Options = %q, want nosniff", nosniff)
+	}
+	if cd := w.Header().Get("Content-Disposition"); cd != `inline; filename=rg_frente.bin` && cd != `inline; filename="rg_frente.bin"` {
+		t.Fatalf("Content-Disposition = %q", cd)
+	}
+
+	wAttach := httptest.NewRecorder()
+	engine.ServeHTTP(wAttach, httptest.NewRequest(http.MethodGet, "/download?disposition=attachment", nil))
+	if cd := wAttach.Header().Get("Content-Disposition"); cd != `attachment; filename=rg_frente.bin` && cd != `attachment; filename="rg_frente.bin"` {
+		t.Fatalf("attachment Content-Disposition = %q", cd)
 	}
 }

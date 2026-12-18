@@ -11,6 +11,8 @@ import {
   type MCPTool,
 } from "../../services/ai.service";
 import { useOptionalAuth } from "../../context/AuthContext";
+import { useSubscriptionAccess } from "../../context/SubscriptionAccessContext";
+import { isPlanDeniedError } from "../../services/planDenied";
 import { useIsAtLeastMd } from "../../hooks/useMediaQuery";
 import { Skeleton } from "../../ui/skeleton";
 import { cn } from "../../ui/utils";
@@ -293,18 +295,40 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
     return () => window.cancelAnimationFrame(raf);
   }, [isPage, open]);
 
+  const { access: planAccess, hasFeature: hasPlanFeature } = useSubscriptionAccess();
+  const [mcpPlanLocked, setMcpPlanLocked] = useState(false);
+  const aiLockedByPlan = Boolean(planAccess?.access_control_enabled) && !hasPlanFeature("intelligence");
+  const mcpLockedByPlan =
+    mcpPlanLocked || (Boolean(planAccess?.access_control_enabled) && !hasPlanFeature("mcp"));
+
   const reloadTools = useCallback(async () => {
+    if (Boolean(planAccess?.access_control_enabled) && !hasPlanFeature("mcp")) {
+      setIsConnected(false);
+      setAvailableTools([]);
+      setMcpPlanLocked(true);
+      setToolsError("Ferramentas de automação (MCP) disponíveis no plano Pro.");
+      return;
+    }
     try {
       const res = await listTools();
       setIsConnected(res.mcp_connected);
       setAvailableTools(res.tools ?? []);
       setToolsError(res.error ?? null);
-    } catch {
+      setMcpPlanLocked(false);
+    } catch (err) {
+      if (isPlanDeniedError(err)) {
+        setIsConnected(false);
+        setAvailableTools([]);
+        setMcpPlanLocked(true);
+        setToolsError("Ferramentas de automação (MCP) disponíveis no plano Pro.");
+        return;
+      }
+      setMcpPlanLocked(false);
       setIsConnected(false);
       setAvailableTools([]);
       setToolsError("Não foi possível consultar as ferramentas do sistema.");
     }
-  }, []);
+  }, [hasPlanFeature, planAccess?.access_control_enabled]);
 
   useEffect(() => {
     if (!open) return;
@@ -313,6 +337,11 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
 
   useEffect(() => {
     if (!open || !showSuggestions || messages.length > 0 || history.isHydratingInitial) return;
+    if (aiLockedByPlan) {
+      setSuggestions(DEFAULT_SUGGESTIONS(contextLabel));
+      setIsLoadingSuggestions(false);
+      return;
+    }
     let cancelled = false;
     setIsLoadingSuggestions(true);
     getSuggestions(
@@ -334,6 +363,7 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
       cancelled = true;
     };
   }, [
+    aiLockedByPlan,
     contextLabel,
     open,
     messages.length,
@@ -617,6 +647,7 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
       <div className="relative flex h-full min-h-0 w-full flex-col overflow-clip">
         <ChatHeader
           isConnected={isConnected}
+          mcpPlanLocked={mcpLockedByPlan}
           availableToolNames={availableToolNames}
           isExpanded={isExpanded}
           isPage={isPage}
@@ -645,7 +676,7 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
             className="flex-1 overflow-y-auto bg-gradient-to-b from-background to-muted/20"
           >
           <div className="mx-auto w-full max-w-3xl space-y-6 px-4 pt-5 pb-6">
-            <div role="log" aria-label="Conversa com a Suitee Intelligence" className="space-y-6">
+            <div role="log" aria-label="Conversa com a Suitee IA" className="space-y-6">
               {history.isHydratingInitial && messages.length === 0 && (
                 <div className="space-y-5" aria-busy="true" aria-label="Carregando conversa">
                   <div className="flex justify-end gap-3">
@@ -729,6 +760,8 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
                 contextLabel={contextLabel}
                 isPage={isPage}
                 isConnected={isConnected}
+                aiPlanLocked={aiLockedByPlan}
+                mcpPlanLocked={mcpLockedByPlan}
                 availableToolNames={availableToolNames}
                 screenShortcutTools={screenShortcutTools}
                 toolsError={toolsError}
@@ -812,7 +845,7 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
       <div
         ref={panelRef}
         role="main"
-        aria-label="Suitee Intelligence"
+        aria-label="Suitee IA"
         className="fixed inset-0 z-50 flex h-dvh w-full flex-col bg-card"
       >
         {panelInner}
@@ -858,7 +891,7 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
             ref={panelRef}
             role="dialog"
             aria-modal={!isDesktop}
-            aria-label="Suitee Intelligence"
+            aria-label="Suitee IA"
             initial={motionInitial}
             animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, scale: 1, y: 0 }}
             exit={motionExit}

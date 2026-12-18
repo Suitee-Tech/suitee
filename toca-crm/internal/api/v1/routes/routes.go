@@ -126,6 +126,7 @@ func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *databas
 	// (admin/gestor/operacoes leem qualquer lead; os demais, só o próprio ou o
 	// pool não atribuído), então precisa do catálogo.
 	leadHandler.WithPermissionProvider(permissionProvider)
+	leadHandler.WithFinancialClient(clients.NewFinancialClient())
 
 	// Issue #474 — Async export. Registry global do pkg/exports recebe
 	// o generator de Lead+CSV; handler + worker compartilham o mesmo
@@ -173,7 +174,8 @@ func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *databas
 		// Rotas de apoio ao canal OpenWA (toca-comm sem JWT de usuário):
 		//   GET  /leads?phone=&tenant_id= → busca lead por telefone
 		//   POST /leads                   → cria lead com payload mínimo (sem email obrigatório)
-		leadInternalHandler := handlers.NewLeadInternalHandler(leadService, rouletteService)
+		leadInternalHandler := handlers.NewLeadInternalHandler(leadService, rouletteService).
+			WithFinancialClient(clients.NewFinancialClient())
 		internal.GET("/leads", leadInternalHandler.FindByPhoneInternal)
 		internal.POST("/leads", leadInternalHandler.CreateInternal)
 		internal.PATCH("/leads/:id/status", leadInternalHandler.UpdateStatusInternal)

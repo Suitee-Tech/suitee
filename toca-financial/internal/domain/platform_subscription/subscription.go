@@ -80,10 +80,25 @@ type Access struct {
 	Entitled            bool       `json:"entitled"`
 	Status              string     `json:"status"`
 	Plan                *Plan      `json:"plan"`
+	PendingChange       *Change    `json:"pending_change,omitempty"`
 	Features            []string   `json:"features"`
+	Usage               Limits     `json:"usage"`
+	OverLimit           []string   `json:"over_limit,omitempty"`
 	TrialEndsAt         *time.Time `json:"trial_ends_at,omitempty"`
+	TrialGrantedAt      *time.Time `json:"trial_granted_at,omitempty"`
 	PaidThrough         *time.Time `json:"paid_through,omitempty"`
 	Reason              string     `json:"reason,omitempty"`
+}
+
+// QuotaCheck reports whether creating another resource fits within the tenant's plan limit.
+type QuotaCheck struct {
+	Allowed  bool   `json:"allowed"`
+	Resource string `json:"resource"`
+	Used     int    `json:"used"`
+	Limit    int    `json:"limit"`
+	Status   string `json:"status"`
+	PlanTier string `json:"plan_tier,omitempty"`
+	Reason   string `json:"reason,omitempty"`
 }
 
 // PaymentMethod is what the provider will charge on renewal. The card is
@@ -102,6 +117,9 @@ type Payment struct {
 	AmountCents    int64     `json:"amount_cents"`
 	PaidAt         time.Time `json:"paid_at"`
 	ReceiptURL     string    `json:"receipt_url,omitempty"`
+	PlanTier       string    `json:"plan_tier,omitempty"`
+	PlanName       string    `json:"plan_name,omitempty"`
+	PlanCycle      string    `json:"plan_cycle,omitempty"`
 }
 type Event struct {
 	ID         string `json:"id"`

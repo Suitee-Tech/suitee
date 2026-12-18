@@ -865,7 +865,13 @@ check_compose_structure() {
     | grep -vE 'ghcr\.io/\$\{GITHUB_REPOSITORY\}/|@sha256:' || true)
 
   require_command docker
-  for checked_environment in local test beta prod; do
+  local checked_envs=(local test)
+  if [[ -f docker-compose.prod.yml && -f docker-compose.beta.yml && -f docker-compose.hostinger-build.yml ]]; then
+    checked_envs+=(beta prod)
+  else
+    note "docker-compose.prod.yml/beta ausente no checkout — validando apenas local e test"
+  fi
+  for checked_environment in "${checked_envs[@]}"; do
     environment="$checked_environment"
     env_file=""
     image_tag="0000000000000000000000000000000000000000"
@@ -878,7 +884,7 @@ check_compose_structure() {
     active_temp_env=""
     active_temp_vars=""
   done
-  printf '[stack] Compose válido em local, test, beta e prod (imagens de infra com digest)\n'
+  printf '[stack] Compose válido em %s (imagens de infra com digest)\n' "${checked_envs[*]}"
 }
 
 check_shell_syntax() {

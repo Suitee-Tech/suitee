@@ -5,7 +5,7 @@ import { Layout } from "./Layout";
 
 vi.mock("../../shared/components/ai/AIChat", () => ({
   AIChat: ({ isOpen }: { isOpen: boolean }) =>
-    isOpen ? <div role="dialog" aria-label="Suitee Intelligence" data-testid="mock-ai-chat" /> : null,
+    isOpen ? <div role="dialog" aria-label="Suitee IA" data-testid="mock-ai-chat" /> : null,
 }));
 
 vi.mock("../../shared/components/NotificationBell", () => ({

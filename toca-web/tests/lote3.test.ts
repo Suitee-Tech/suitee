@@ -5,6 +5,8 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { parseListingFilters, parsePrice } from '@/lib/listing-filters'
 import { resolveSiteAssetUrl } from '@/lib/format'
+import { buildPageMetadata } from '@/lib/seo'
+import type { Page, Tenant } from '@/payload-types'
 
 const webRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -55,4 +57,71 @@ test('home search uses q across city/neighborhood and header uses MobileNavMenu'
     const src = fs.readFileSync(path.join(webRoot, relPath), 'utf8')
     assert.match(src, /resolveSiteAssetUrl/, `${relPath} must sanitize asset URLs`)
   }
+})
+
+test('buildPageMetadata respects customSeo entitlement and SiteFooter watermark visibility', () => {
+  const tenant: Tenant = {
+    id: 1,
+    suiteeTenantId: '11111111-1111-4111-8111-111111111111',
+    slug: 'cariri',
+    name: 'Cariri Imóveis',
+    enabled: true,
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    createdAt: '2026-01-01T00:00:00.000Z',
+  }
+  const page = {
+    id: 1,
+    title: 'Sobre a Cariri',
+    subtitle: 'Tradição e confiança',
+    seo: {
+      metaTitle: 'SEO Personalizado Pro',
+      metaDescription: 'Meta description personalizada no Pro.',
+    },
+  } as unknown as Page
+
+  const starterMeta = buildPageMetadata({
+    context: {
+      tenant,
+      slug: 'cariri',
+      host: 'cariri.imoveis.suitee.com.br',
+      origin: 'https://cariri.imoveis.suitee.com.br',
+      entitlement: {
+        controlEnabled: true,
+        siteActive: true,
+        whiteLabel: false,
+        customSeo: false,
+        customDomain: false,
+      },
+    },
+    page,
+    pathname: '/sobre',
+    fallbackTitle: 'Sobre nós',
+  })
+  assert.equal(starterMeta.title, 'Sobre a Cariri')
+  assert.equal(starterMeta.description, 'Tradição e confiança')
+
+  const proMeta = buildPageMetadata({
+    context: {
+      tenant,
+      slug: 'cariri',
+      host: 'cariri.imoveis.suitee.com.br',
+      origin: 'https://cariri.imoveis.suitee.com.br',
+      entitlement: {
+        controlEnabled: true,
+        siteActive: true,
+        whiteLabel: true,
+        customSeo: true,
+        customDomain: false,
+      },
+    },
+    page,
+    pathname: '/sobre',
+    fallbackTitle: 'Sobre nós',
+  })
+  assert.deepEqual(proMeta.title, { absolute: 'SEO Personalizado Pro' })
+  assert.equal(proMeta.description, 'Meta description personalizada no Pro.')
+
+  const footerSrc = fs.readFileSync(path.join(webRoot, 'src/components/site/SiteFooter.tsx'), 'utf8')
+  assert.match(footerSrc, /showWatermark\s*\?/)
+  assert.match(footerSrc, /Vitrine por Suitee/)
 })

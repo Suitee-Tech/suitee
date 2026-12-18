@@ -16,6 +16,7 @@ import { ReportKPICard } from "../../../components/reports/ReportKPICard";
 import { ChartCard } from "../../../components/reports/ChartCard";
 import { ComparisonIndicator } from "../../../components/reports/ComparisonIndicator";
 import { COLORS, PIE_COLORS, currency } from "../helpers";
+import { MetricValue } from "../../../ui/metric-value";
 import { RC } from "./RC";
 import { Donut } from "./Donut";
 
@@ -33,7 +34,7 @@ export function SalesTab({ analytics, prevAnalytics, showComparison, monthlySale
             exit={{ opacity: 0, height: 0 }}
             transition={{ duration: 0.3, ease: "easeInOut" }}
           >
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
               <ReportKPICard
                 label="Total Vendas"
                 value={currency(analytics.totalSalesValue)}
@@ -136,19 +137,19 @@ export function SalesTab({ analytics, prevAnalytics, showComparison, monthlySale
         </RC>
       </ChartCard>
 
-      <div className="bg-card rounded-2xl border border-border shadow-sm p-6">
+      <div className="min-w-0 bg-card rounded-2xl border border-border shadow-sm p-6">
         <div className="flex items-center gap-3 mb-4">
-          <div className="w-10 h-10 rounded-xl bg-primary-50 flex items-center justify-center">
+          <div className="w-10 h-10 shrink-0 rounded-xl bg-primary-50 flex items-center justify-center">
             <Percent className="w-5 h-5 text-primary-600" />
           </div>
-          <div>
+          <div className="min-w-0">
             <h3 className="text-sm font-bold text-foreground">Comissões Geradas</h3>
             <p className="text-caption text-muted-foreground">
               {"Soma das comissões registradas"}{analytics.commissionCount > 0 ? ` (${analytics.commissionCount})` : ""}
             </p>
           </div>
         </div>
-        <p className="text-3xl font-bold text-foreground">{currency(analytics.totalCommissions)}</p>
+        <MetricValue value={currency(analytics.totalCommissions)} size="xl" className="text-foreground" />
       </div>
 
       <ChartCard title="Distribuição por Tipo de Imóvel" subtitle="Segmentação do portfólio" delay={0.25}>

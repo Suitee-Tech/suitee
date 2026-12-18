@@ -78,9 +78,10 @@ func SetupRouter(
 	// O feed público e o webhook público NÃO passam por aqui (seguem sem auth).
 	permissionProvider := auth.NewCorePermissionProvider(clients.NewCoreClient())
 	requireManageIntegrations := auth.RequirePermission(permissionProvider, "settings:manage_integrations")
+	requirePortalsPlan := pkgmw.RequirePlanFeature(clients.NewFinancialClient(), "portals", false, "Não foi possível confirmar o acesso do plano.")
 
 	// Integration management
-	integrations := v1.Group("/integrations")
+	integrations := v1.Group("/integrations", requirePortalsPlan)
 	{
 		integrations.POST("", requireManageIntegrations, integHandler.Create)
 		integrations.GET("", requireManageIntegrations, integHandler.List)
@@ -105,7 +106,7 @@ func SetupRouter(
 	// docs/features/ROLES-MATRIX.md §Reconciliações: a matriz concede integrações
 	// a operacoes/marketing e o catálogo só a admin — conceder é decisão de
 	// produto, não de endurecimento).
-	stats := v1.Group("/portal-stats")
+	stats := v1.Group("/portal-stats", requirePortalsPlan)
 	{
 		stats.GET("/dashboard", requireManageIntegrations, statsHandler.Dashboard)
 		stats.GET("/leads", requireManageIntegrations, statsHandler.PortalLeads)

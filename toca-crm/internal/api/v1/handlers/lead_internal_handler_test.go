@@ -11,6 +11,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	pkgAuth "github.com/oginoino/toca/pkg/auth"
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/toca-crm/internal/domain/broker"
 	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
 	"github.com/oginoino/toca/toca-crm/internal/service"
@@ -439,5 +440,69 @@ func TestBrokerGetByIDInternal_NaoEncontrado_404(t *testing.T) {
 	r.ServeHTTP(w, req)
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("esperado 404, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestCreateInternal_BlocksWhenQuotaOrWhatsAppDenied(t *testing.T) {
+	t.Setenv("INTERNAL_API_KEY", "test-key")
+	gin.SetMode(gin.TestMode)
+	finSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/financial/internal/platform-subscription/access" {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success": true,
+				"data": map[string]any{
+					"access_control_enabled": true,
+					"entitled":               true,
+					"status":                 "ACTIVE",
+					"features":               []string{"crm"},
+				},
+			})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"success": true,
+			"data": map[string]any{
+				"access_control_enabled": true,
+				"entitled":               true,
+				"allowed":                false,
+				"resource":               "leads",
+				"used":                   200,
+				"limit":                  200,
+				"status":                 "ACTIVE",
+				"plan_tier":              "starter",
+				"reason":                 "limit_reached",
+			},
+		})
+	}))
+	defer finSrv.Close()
+
+	svc := service.NewLeadService(&internalLeadRepo{}, nil, nil, nil, nil, nil)
+	h := NewLeadInternalHandler(svc, nil).
+		WithFinancialClient(&clients.FinancialClient{BaseClient: clients.NewBaseClient(finSrv.URL)})
+	r := gin.New()
+	r.POST("/internal/leads", func(c *gin.Context) {
+		c.Set(pkgAuth.CtxInternalAuthKind, pkgAuth.InternalAuthService)
+		c.Set(pkgAuth.CtxInternalAllowedScope, []string{"tenant-1"})
+		h.CreateInternal(c)
+	})
+
+	// 1. WhatsApp on Starter must be denied
+	w := doInternalPost(r, "/internal/leads?tenant_id=tenant-1", map[string]any{
+		"name":   "Cliente WhatsApp",
+		"phone":  "11999990000",
+		"source": "whatsapp",
+	}, "tenant-1")
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("esperado 403 para whatsapp no Starter, veio %d (%s)", w.Code, w.Body.String())
+	}
+
+	// 2. Website lead hitting leads quota must be denied
+	w2 := doInternalPost(r, "/internal/leads?tenant_id=tenant-1", map[string]any{
+		"name":   "Cliente Site",
+		"phone":  "11999990000",
+		"source": "WEBSITE",
+	}, "tenant-1")
+	if w2.Code != http.StatusForbidden {
+		t.Fatalf("esperado 403 para cota de leads atingida, veio %d (%s)", w2.Code, w2.Body.String())
 	}
 }

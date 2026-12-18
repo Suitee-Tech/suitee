@@ -386,6 +386,36 @@ func main() {
 	reminderRuleService.Start()
 	defer reminderRuleService.Stop()
 
+	subSweepCtx, subSweepCancel := context.WithCancel(context.Background())
+	defer subSweepCancel()
+	if os.Getenv("PLATFORM_SUBSCRIPTIONS_ENABLED") == "true" && os.Getenv("PLATFORM_ACCESS_CONTROL_ENABLED") == "true" {
+		subSweeper := &service.PlatformSubscriptionService{
+			Repo:                 repository.NewPlatformSubscriptionRepository(pgDB),
+			Enabled:              true,
+			AccessControlEnabled: true,
+		}
+		go func() {
+			runSweep := func() {
+				if swept, err := subSweeper.SweepExpired(subSweepCtx); err != nil {
+					logger.Warn("platform subscription expiration sweep failed", "error", err)
+				} else if swept > 0 {
+					logger.Info("platform subscription expiration sweep completed", "expired_count", swept)
+				}
+			}
+			runSweep()
+			ticker := time.NewTicker(15 * time.Minute)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-subSweepCtx.Done():
+					return
+				case <-ticker.C:
+					runSweep()
+				}
+			}
+		}()
+	}
+
 	// Setup Router
 	r := handlers.SetupRouter(cfg, pgDB, eventBus, delinquencyService, planMaterializer)
 	if rb != nil {

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { motion, AnimatePresence } from "motion/react";
 import { z } from "zod";
 import {
@@ -12,10 +12,9 @@ import {
   Briefcase,
   CheckCircle,
   CheckCircle2,
-  Building2,
-  Eye,
-  EyeOff,
-  AlertCircle
+  AlertCircle,
+  ShieldCheck,
+  RefreshCw
 } from "lucide-react";
 import { clsx } from "clsx";
 import { useTheme, DEFAULT_THEME } from "../context/ThemeContext";
@@ -45,12 +44,19 @@ const step2Schema = z.object({
  role: z.string().min(1, "Cargo é obrigatório"),
 });
 
-const passwordSchema = z.string()
- .min(8, "A senha deve ter pelo menos 8 caracteres")
- .regex(/[A-Z]/, "A senha deve conter pelo menos uma letra maiúscula")
- .regex(/[a-z]/, "A senha deve conter pelo menos uma letra minúscula")
- .regex(/[0-9]/, "A senha deve conter pelo menos um número")
- .regex(/[^A-Za-z0-9]/, "A senha deve conter pelo menos um caractere especial");
+import {
+  forgotPassword,
+  resendEmailVerification,
+  send2FAChallengeEmailCode,
+  verifyLogin2FA,
+  type LoginResponse,
+} from "../services/auth.service";
+import { passwordSchema } from "../lib/passwordPolicy";
+import { NativeSelect } from "../ui/native-select";
+import { PasswordRequirementsList } from "../components/security/PasswordRequirementsList";
+import { PasswordInput } from "../components/security/PasswordInput";
+import { TwoFactorChallengeStep } from "../components/security/TwoFactorChallengeStep";
+import { TwoFactorSetupWizard } from "../components/security/TwoFactorSetupWizard";
 
 const step3Schema = z.object({
  password: passwordSchema,
@@ -60,8 +66,175 @@ const step3Schema = z.object({
  path: ["confirmPassword"],
 });
 
-import { forgotPassword } from "../services/auth.service";
-import { NativeSelect } from "../ui/native-select";
+const EmailVerificationForm = ({
+  email,
+  password,
+  onVerified,
+  onBack,
+}: {
+  email: string;
+  password?: string;
+  onVerified: (result: { loggedIn: boolean; email: string; mfaChallenge?: LoginResponse | null }) => void;
+  onBack: () => void;
+}) => {
+  const { verifyEmail } = useAuth();
+  const [code, setCode] = useState("");
+  const [status, setStatus] = useState<"idle" | "verifying" | "resending">("idle");
+  const [cooldown, setCooldown] = useState(60);
+  const [errorMsg, setErrorMsg] = useState("");
+  const [infoMsg, setInfoMsg] = useState("");
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const id = window.setTimeout(() => setCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => window.clearTimeout(id);
+  }, [cooldown]);
+
+  const cleanCode = code.replace(/\D/g, "").slice(0, 6);
+
+  const handleConfirm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (cleanCode.length !== 6) {
+      setErrorMsg("Informe os 6 dígitos do código enviado por e-mail.");
+      return;
+    }
+    setStatus("verifying");
+    setErrorMsg("");
+    setInfoMsg("");
+    try {
+      const res = await verifyEmail(email, cleanCode, password);
+      const needsMfa = Boolean(
+        res &&
+          (res.status === "mfa_required" ||
+            res.mfa_required ||
+            res.status === "mfa_setup_required" ||
+            res.mfa_setup_required)
+      );
+      onVerified({
+        loggedIn: Boolean(res?.access_token),
+        email,
+        mfaChallenge: needsMfa ? (res as LoginResponse) : null,
+      });
+    } catch (err: any) {
+      const msg = err?.response?.data?.message || "Código inválido ou expirado. Confira ou solicite um novo.";
+      setErrorMsg(msg);
+    } finally {
+      setStatus("idle");
+    }
+  };
+
+  const handleResend = async () => {
+    if (cooldown > 0 || status !== "idle") return;
+    setStatus("resending");
+    setErrorMsg("");
+    setInfoMsg("");
+    try {
+      await resendEmailVerification(email);
+      setCooldown(60);
+      setInfoMsg("Enviamos um novo código para sua caixa de entrada.");
+    } catch (err: any) {
+      if (err?.response?.status === 429) {
+        setErrorMsg("Muitas solicitações seguidas. Aguarde alguns minutos e tente novamente.");
+      } else {
+        setErrorMsg("Não foi possível reenviar o código agora. Tente novamente em instantes.");
+      }
+    } finally {
+      setStatus("idle");
+    }
+  };
+
+  return (
+    <motion.div
+      key="verify-email"
+      initial={{ opacity: 0, x: 20 }}
+      animate={{ opacity: 1, x: 0 }}
+      exit={{ opacity: 0, x: 20 }}
+      transition={{ duration: 0.2 }}
+    >
+      <div className="text-center mb-8">
+        <div className="w-14 h-14 bg-primary-50 text-primary-600 rounded-full flex items-center justify-center mx-auto mb-4">
+          <ShieldCheck className="w-7 h-7" />
+        </div>
+        <h1 className="text-2xl font-bold text-foreground mb-2">Confirme seu e-mail</h1>
+        <p className="text-sm text-muted-foreground">
+          Enviamos um código de 6 dígitos para <span className="font-semibold text-foreground">{email}</span>.
+        </p>
+      </div>
+
+      <form onSubmit={handleConfirm} className="space-y-5" noValidate>
+        {errorMsg && (
+          <div role="alert" className="p-3 bg-status-critical-soft border border-status-critical/30 text-status-critical text-sm rounded-lg flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{errorMsg}</span>
+          </div>
+        )}
+        {infoMsg && (
+          <div role="status" aria-live="polite" className="p-3 bg-status-ok-soft border border-status-ok/30 text-status-ok text-sm rounded-lg flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{infoMsg}</span>
+          </div>
+        )}
+
+        <div>
+          <label htmlFor="verify-email-code" className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">
+            Código de verificação
+          </label>
+          <input
+            id="verify-email-code"
+            type="text"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            maxLength={6}
+            placeholder="000000"
+            value={cleanCode}
+            onChange={(e) => {
+              setCode(e.target.value.replace(/\D/g, "").slice(0, 6));
+              if (errorMsg) setErrorMsg("");
+            }}
+            className="w-full px-4 py-3 bg-card border border-border rounded-xl text-center text-2xl font-bold tracking-[0.4em] focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all placeholder:text-muted-foreground/50"
+          />
+        </div>
+
+        <Button
+          type="submit"
+          size="lg"
+          loading={status === "verifying"}
+          loadingText="Verificando..."
+          disabled={status !== "idle" || cleanCode.length !== 6}
+          className="w-full"
+        >
+          Confirmar e entrar
+          <ArrowRight className="w-4 h-4" />
+        </Button>
+
+        <div className="flex items-center justify-between gap-3 pt-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={onBack}
+            className="text-muted-foreground hover:text-foreground"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Voltar
+          </Button>
+          <Button
+            type="button"
+            variant="link"
+            size="sm"
+            disabled={cooldown > 0 || status !== "idle"}
+            loading={status === "resending"}
+            onClick={handleResend}
+            className="h-auto p-0"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            {cooldown > 0 ? `Reenviar em ${cooldown}s` : "Reenviar código"}
+          </Button>
+        </div>
+      </form>
+    </motion.div>
+  );
+};
 
 const forgotPasswordEmailSchema = z.string().email("E-mail inválido");
 
@@ -136,7 +309,7 @@ const ForgotPasswordForm = ({ onBack }: { onBack: () => void }) => {
       ) : (
         <form onSubmit={handleSubmit} className="space-y-5" noValidate>
           {status === "error" && errorMsg && (
-            <div className="p-3 bg-status-critical-soft border border-status-critical/30 text-status-critical text-sm rounded-lg flex items-center gap-2">
+            <div role="alert" className="p-3 bg-status-critical-soft border border-status-critical/30 text-status-critical text-sm rounded-lg flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" />
               {errorMsg}
             </div>
@@ -196,13 +369,11 @@ const ForgotPasswordForm = ({ onBack }: { onBack: () => void }) => {
   );
 };
 
-export function Login() {
+export function Login({ initialMode = "login" }: { initialMode?: "login" | "signup" } = {}) {
   const navigate = useNavigate();
-  const { login, register, isAuthenticated, isLoading: authLoading, user, companies } = useAuth();
+  const location = useLocation();
+  const { login, completeMFA, register, isAuthenticated, isLoading: authLoading, user, companies } = useAuth();
   const { theme: themeSettings } = useTheme();
-  // White label da tela de login. Esta tela é pré-autenticação, então não há
-  // chamada ao servidor aqui: os valores vêm do tema persistido em localStorage
-  // pela última sessão (ThemeContext), que é o mesmo caminho das cores.
   const loginTitle = themeSettings.loginTagline || DEFAULT_THEME.loginTagline;
   const loginSubtitle = themeSettings.loginSubtitle || DEFAULT_THEME.loginSubtitle;
   const loginBanner = resolveLoginBanner(
@@ -210,11 +381,21 @@ export function Login() {
     themeSettings.loginBannerUrl,
     themeSettings.loginBannerSource,
   );
-  // `showLogoLogin` é o toggle "Exibir logotipo na tela de Login" e
-  // `CompanyLogo` já cai no logo suitee quando não há logo (ou se o logo falhar).
   const loginLogoUrl = themeSettings.showLogoLogin ? themeSettings.logoUrl : undefined;
-  const [isLogin, setIsLogin] = useState(true);
+  const startAsSignup =
+    initialMode === "signup" ||
+    location.pathname === "/signup" ||
+    location.pathname === "/cadastro" ||
+    location.pathname === "/register";
+  const [isLogin, setIsLogin] = useState(!startAsSignup);
   const [isForgotPassword, setIsForgotPassword] = useState(false);
+  const [mfaChallenge, setMfaChallenge] = useState<LoginResponse | null>(null);
+  const [pendingVerification, setPendingVerification] = useState<{
+    email: string;
+    password?: string;
+    nextPath: string;
+  } | null>(null);
+  const [infoMessage, setInfoMessage] = useState("");
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
  const [isLoading, setIsLoading] = useState(false);
@@ -247,7 +428,6 @@ export function Login() {
  // Login State
  const [loginEmail, setLoginEmail] = useState("");
  const [loginPassword, setLoginPassword] = useState("");
- const [showPassword, setShowPassword] = useState(false);
 
  // Register State
  const [step, setStep] = useState(1);
@@ -341,16 +521,42 @@ export function Login() {
  if (!validateLogin()) return;
 
  setError("");
+ setInfoMessage("");
  setIsLoading(true);
  try {
- await login(loginEmail, loginPassword);
+ const loginResult = await login(loginEmail, loginPassword);
+ if (
+   loginResult?.status === "mfa_required" ||
+   loginResult?.mfa_required ||
+   loginResult?.status === "mfa_setup_required" ||
+   loginResult?.mfa_setup_required
+ ) {
+   setMfaChallenge(loginResult);
+   return;
+ }
  navigate("/");
  } catch (err: any) {
    console.error(err);
    const status: number | undefined = err?.response?.status;
+   const responseCode: string | undefined = err?.response?.data?.data?.code;
    const isNetworkError = !err?.response || isAbortedError(err);
+   if (status === 429) {
+     setError('Muitas tentativas de acesso. Aguarde alguns minutos antes de tentar novamente.');
+     return;
+   }
+   if (status === 403 && responseCode === 'EMAIL_NOT_VERIFIED') {
+     const targetEmail = err?.response?.data?.data?.email || loginEmail;
+     setPendingVerification({
+       email: targetEmail,
+       password: loginPassword,
+       nextPath: "/",
+     });
+     return;
+   }
    if (isNetworkError) {
      setError('Sem conexão com o servidor. Verifique sua internet e tente novamente.');
+   } else if (status === 403 && err?.response?.data?.message) {
+     setError(err.response.data.message);
    } else if (status === 401 || status === 403) {
      setError('E-mail ou senha incorretos.');
    } else if (status && status >= 500) {
@@ -375,9 +581,10 @@ export function Login() {
  }
 
  setError("");
+ setInfoMessage("");
  setIsLoading(true);
  try {
- await register({
+ const regResult = await register({
  email: regData.email,
  password: regData.password,
  confirm_password: regData.confirmPassword,
@@ -387,6 +594,14 @@ export function Login() {
  phone: regData.phone,
  role: regData.role,
  });
+ if (regResult?.requires_verification) {
+   setPendingVerification({
+     email: regResult.email || regData.email,
+     password: regData.password,
+     nextPath: "/onboarding",
+   });
+   return;
+ }
  // After successful registration, redirect to onboarding or dashboard
  navigate("/onboarding");
  } catch (err: any) {
@@ -491,7 +706,7 @@ export function Login() {
  </div>
 
  <div className="w-full max-w-md">
- {!isForgotPassword && (
+ {!isForgotPassword && !pendingVerification && !mfaChallenge && (
  <div className="bg-muted p-1.5 rounded-xl flex mb-10 relative shadow-inner">
  <div
  className={clsx(
@@ -500,7 +715,9 @@ export function Login() {
  )}
  ></div>
  <button
- onClick={() => { setIsLogin(true); setStep(1); setFieldErrors({}); setError(""); }}
+ type="button"
+ aria-pressed={isLogin}
+ onClick={() => { setIsLogin(true); setStep(1); setFieldErrors({}); setError(""); setInfoMessage(""); }}
  className={clsx(
  "flex-1 py-2.5 text-sm font-bold z-10 transition-colors",
  isLogin ? "text-primary-600" : "text-muted-foreground hover:text-foreground"
@@ -509,7 +726,9 @@ export function Login() {
  Entrar
  </button>
  <button
- onClick={() => { setIsLogin(false); setFieldErrors({}); setError(""); }}
+ type="button"
+ aria-pressed={!isLogin}
+ onClick={() => { setIsLogin(false); setStep(1); setFieldErrors({}); setError(""); setInfoMessage(""); }}
  className={clsx(
  "flex-1 py-2.5 text-sm font-bold z-10 transition-colors",
  !isLogin ? "text-primary-600" : "text-muted-foreground hover:text-foreground"
@@ -521,7 +740,64 @@ export function Login() {
  )}
 
  <AnimatePresence mode="wait">
- {isForgotPassword ? (
+ {mfaChallenge ? (
+  mfaChallenge.status === "mfa_setup_required" || mfaChallenge.mfa_setup_required ? (
+    <TwoFactorSetupWizard
+      setupToken={mfaChallenge.setup_token}
+      reason={mfaChallenge.reason}
+      onCompleted={async (res) => {
+        setMfaChallenge(null);
+        await completeMFA(res);
+        navigate("/");
+      }}
+      onCancel={() => {
+        setMfaChallenge(null);
+        setError("");
+      }}
+    />
+  ) : (
+    <TwoFactorChallengeStep
+      preferredMethod={mfaChallenge.preferred_method || "totp"}
+      availableMethods={mfaChallenge.available_methods || ["totp", "email", "recovery"]}
+      maskedEmail={mfaChallenge.masked_email}
+      onVerify={async (method, code) => {
+        const res = await verifyLogin2FA(mfaChallenge.challenge_token || "", method, code);
+        await completeMFA(res);
+        setMfaChallenge(null);
+        navigate("/");
+      }}
+      onSendEmailCode={async () => {
+        await send2FAChallengeEmailCode(mfaChallenge.challenge_token || "", false);
+      }}
+      onBack={() => {
+        setMfaChallenge(null);
+        setError("");
+      }}
+    />
+  )
+ ) : pendingVerification ? (
+ <EmailVerificationForm
+   email={pendingVerification.email}
+   password={pendingVerification.password}
+   onVerified={({ loggedIn, email, mfaChallenge: nextChallenge }) => {
+     const dest = pendingVerification.nextPath;
+     setPendingVerification(null);
+     if (nextChallenge) {
+       setMfaChallenge(nextChallenge);
+     } else if (loggedIn) {
+       navigate(dest);
+     } else {
+       setIsLogin(true);
+       setLoginEmail(email);
+       setInfoMessage("E-mail confirmado com sucesso! Faça login para continuar.");
+     }
+   }}
+   onBack={() => {
+     setPendingVerification(null);
+     setError("");
+   }}
+ />
+ ) : isForgotPassword ? (
  <ForgotPasswordForm onBack={() => setIsForgotPassword(false)} />
  ) : isLogin ? (
  <motion.div
@@ -536,8 +812,14 @@ export function Login() {
  <p className="text-sm text-muted-foreground">Insira suas credenciais para acessar sua conta.</p>
  </div>
 
+ {infoMessage && (
+ <div role="status" aria-live="polite" className="mb-6 p-3 bg-status-ok-soft border border-status-ok/30 text-status-ok text-sm rounded-lg flex items-center gap-2">
+ <CheckCircle2 className="w-4 h-4 shrink-0" />
+ {infoMessage}
+ </div>
+ )}
  {error && (
- <div className="mb-6 p-3 bg-status-critical-soft border border-status-critical/30 text-status-critical text-sm rounded-lg flex items-center gap-2">
+ <div role="alert" className="mb-6 p-3 bg-status-critical-soft border border-status-critical/30 text-status-critical text-sm rounded-lg flex items-center gap-2">
  <AlertCircle className="w-4 h-4 shrink-0" />
  {error}
  </div>
@@ -551,6 +833,7 @@ export function Login() {
  <input
  id="login-email"
  type="email"
+ autoComplete="email"
  value={loginEmail}
  onChange={(e) => updateLoginData('email', e.target.value)}
  onBlur={() => {
@@ -575,34 +858,24 @@ export function Login() {
                       <Button
                         type="button"
                         variant="link"
-                        onClick={() => setIsForgotPassword(true)}
+                        onClick={() => { setError(""); setInfoMessage(""); setFieldErrors({}); setIsForgotPassword(true); }}
                         className="h-auto p-0 text-xs font-bold"
                       >
                         Esqueci minha senha
                       </Button>
                     </div>
- <div className="relative">
- <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
- <input
+ <PasswordInput
  id="login-password"
- type={showPassword ? "text" : "password"}
+ autoComplete="current-password"
+ leftIcon={<Lock className="w-5 h-5" />}
  value={loginPassword}
  onChange={(e) => updateLoginData('password', e.target.value)}
  placeholder="••••••••"
  className={clsx(
- "w-full pl-10 pr-10 py-3 bg-card border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all placeholder:text-muted-foreground font-medium",
+ "py-3 font-medium",
  fieldErrors.password ? "border-status-critical/40 focus:ring-status-critical/30" : "border-border"
  )}
  />
- <button
- type="button"
- aria-label="Alternar visibilidade da senha"
- onClick={() => setShowPassword(!showPassword)}
- className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-muted-foreground"
- >
- {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
- </button>
- </div>
  {fieldErrors.password && <p className="mt-1 text-xs text-status-critical font-medium">{fieldErrors.password}</p>}
  </div>
 
@@ -618,13 +891,13 @@ export function Login() {
  </Button>
  </form>
 
- <div className="mt-8 bg-primary-50 border border-primary-100 rounded-xl p-4 flex gap-3">
+ <div className="mt-8 bg-primary/5 border border-primary/20 rounded-xl p-4 flex gap-3">
  <div className="mt-1 shrink-0">
  <CompanyLogo logoUrl={themeSettings?.logoUrl} className="w-5 h-5 object-contain" />
  </div>
  <div>
- <h4 className="text-sm font-bold text-primary-900">Recebeu um convite?</h4>
- <p className="text-xs text-primary-700 mt-0.5">Se a sua imobiliária já usa o suitee, peça o link de convite para ingressar no time.</p>
+ <h4 className="text-sm font-bold text-foreground">Recebeu um convite?</h4>
+ <p className="text-xs text-muted-foreground mt-0.5">Se a sua imobiliária já usa o suitee, peça o link de convite para ingressar no time.</p>
  </div>
  </div>
  </motion.div>
@@ -660,22 +933,43 @@ export function Login() {
  </p>
  </div>
 
+ {infoMessage && (
+ <div role="status" aria-live="polite" className="mb-6 p-3 bg-status-ok-soft border border-status-ok/30 text-status-ok text-sm rounded-lg flex items-center gap-2">
+ <CheckCircle2 className="w-4 h-4 shrink-0" />
+ {infoMessage}
+ </div>
+ )}
  {error && (
- <div className="mb-6 p-3 bg-status-critical-soft border border-status-critical/30 text-status-critical text-sm rounded-lg flex items-center gap-2">
+ <div role="alert" className="mb-6 p-3 bg-status-critical-soft border border-status-critical/30 text-status-critical text-sm rounded-lg flex items-center gap-2">
  <AlertCircle className="w-4 h-4 shrink-0" />
  {error}
  </div>
  )}
 
+ <form
+ onSubmit={(e) => {
+   e.preventDefault();
+   if (step < 4) {
+     if (validateStep(step)) {
+       setError("");
+       setStep(step + 1);
+     }
+   } else {
+     void handleRegister();
+   }
+ }}
+ >
  <div className="space-y-5 min-h-[220px]">
  {step === 1 && (
  <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-5">
  <div>
- <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">E-mail Corporativo</label>
+ <label htmlFor="signup-email" className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">E-mail Corporativo</label>
  <div className="relative">
  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
  <input
+ id="signup-email"
  type="email"
+ autoComplete="email"
  value={regData.email}
  onChange={(e) => updateRegData('email', e.target.value)}
  onBlur={() => {
@@ -694,11 +988,13 @@ export function Login() {
  {fieldErrors.email && <p className="mt-1 text-xs text-status-critical font-medium">{fieldErrors.email}</p>}
  </div>
  <div>
- <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Telefone / Celular</label>
+ <label htmlFor="signup-phone" className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Telefone / Celular</label>
  <div className="relative">
  <Phone className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
  <input
+ id="signup-phone"
  type="tel"
+ autoComplete="tel"
  value={formatPhoneBR(regData.phone)}
  onChange={(e) => updateRegData('phone', parsePhoneBR(e.target.value))}
  onBlur={() => {
@@ -721,7 +1017,7 @@ export function Login() {
 
  {step === 2 && (
  <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-5">
- <div className="grid grid-cols-2 gap-4">
+ <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
  <div>
  <label htmlFor="signup-firstname" className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Nome</label>
  <div className="relative">
@@ -729,6 +1025,7 @@ export function Login() {
  <input
  id="signup-firstname"
  type="text"
+ autoComplete="given-name"
  value={regData.firstName}
  onChange={(e) => updateRegData('firstName', e.target.value)}
  onBlur={() => {
@@ -750,6 +1047,7 @@ export function Login() {
  <input
  id="signup-lastname"
  type="text"
+ autoComplete="family-name"
  value={regData.lastName}
  onChange={(e) => updateRegData('lastName', e.target.value)}
  onBlur={() => {
@@ -794,11 +1092,10 @@ export function Login() {
  <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-5">
  <div>
  <label htmlFor="signup-password" className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Senha</label>
- <div className="relative">
- <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
- <input
+ <PasswordInput
  id="signup-password"
- type={showPassword ? "text" : "password"}
+ autoComplete="new-password"
+ leftIcon={<Lock className="w-5 h-5" />}
  value={regData.password}
  onChange={(e) => updateRegData('password', e.target.value)}
  onBlur={() => {
@@ -808,28 +1105,19 @@ export function Login() {
    }
  }}
  className={clsx(
- "w-full pl-10 pr-10 py-3 bg-card border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 outline-none transition-all",
+ "py-3",
  fieldErrors.password ? "border-status-critical/40 focus:ring-status-critical/30" : "border-border"
  )}
  />
- <button
- type="button"
- aria-label="Alternar visibilidade da senha"
- onClick={() => setShowPassword(!showPassword)}
- className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-muted-foreground"
- >
- {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
- </button>
- </div>
  {fieldErrors.password && <p className="mt-1 text-xs text-status-critical font-medium">{fieldErrors.password}</p>}
+ <PasswordRequirementsList password={regData.password} />
  </div>
  <div>
  <label htmlFor="signup-confirm-password" className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Confirme a Senha</label>
- <div className="relative">
- <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
- <input
+ <PasswordInput
  id="signup-confirm-password"
- type="password"
+ autoComplete="new-password"
+ leftIcon={<Lock className="w-5 h-5" />}
  value={regData.confirmPassword}
  onChange={(e) => updateRegData('confirmPassword', e.target.value)}
  onBlur={() => {
@@ -838,11 +1126,10 @@ export function Login() {
    }
  }}
  className={clsx(
- "w-full pl-10 pr-4 py-3 bg-card border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 outline-none transition-all",
+ "py-3",
  fieldErrors.confirmPassword ? "border-status-critical/40 focus:ring-status-critical/30" : "border-border"
  )}
  />
- </div>
  {fieldErrors.confirmPassword && <p className="mt-1 text-xs text-status-critical font-medium">{fieldErrors.confirmPassword}</p>}
  </div>
  </motion.div>
@@ -851,7 +1138,7 @@ export function Login() {
  {step === 4 && (
  <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="bg-card rounded-xl border border-border p-5 space-y-4 shadow-sm">
  <div className="flex items-center gap-4 border-b border-border pb-4">
- <div className="w-12 h-12 rounded-full bg-primary-100 text-primary-600 flex items-center justify-center font-bold text-lg shrink-0">
+ <div className="w-12 h-12 rounded-full bg-primary/10 text-primary flex items-center justify-center font-bold text-lg shrink-0">
  {regData.firstName.charAt(0) || 'U'}
  </div>
  <div className="min-w-0">
@@ -873,9 +1160,9 @@ export function Login() {
  <CheckCircle className="w-4 h-4 shrink-0 mt-0.5" />
  <span>
  Ao clicar em "Criar conta", você aceita os{" "}
- <a href="/terms" target="_blank" rel="noopener noreferrer" className="underline hover:text-primary-700">Termos de Uso</a>{" "}
+ <a href="/terms" target="_blank" rel="noopener noreferrer" className="underline hover:text-primary">Termos de Uso</a>{" "}
  e confirma que teve acesso à{" "}
- <a href="/privacy" target="_blank" rel="noopener noreferrer" className="underline hover:text-primary-700">Política de Privacidade</a>.
+ <a href="/privacy" target="_blank" rel="noopener noreferrer" className="underline hover:text-primary">Política de Privacidade</a>.
  </span>
  </div>
  </motion.div>
@@ -899,18 +1186,9 @@ export function Login() {
  </Button>
  )}
  <Button
- type="button"
+ type="submit"
  size="lg"
  aria-label={step === 4 ? 'Criar minha conta' : 'Continuar'}
- onClick={() => {
- if (step < 4) {
- if (validateStep(step)) {
-   setError("");
-   setStep(step + 1);
- }
- }
- else handleRegister();
- }}
  loading={isLoading}
  disabled={continueDisabled}
  className="flex-1 group"
@@ -919,6 +1197,7 @@ export function Login() {
  {step < 4 && <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />}
  </Button>
  </div>
+ </form>
  </motion.div>
  )}
  </AnimatePresence>

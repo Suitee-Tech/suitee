@@ -25,6 +25,7 @@ import { formatCurrency } from "./presentation";
 import { normalizeStatus } from "../../lib/lancamentos/status";
 import { hasNoPayableBalance } from "../../lib/finance/ownerTransferFlow";
 import { ResponsiveTable } from "../../ui/responsive-table";
+import { MetricValue } from "../../ui/metric-value";
 import { FinanceKpiCard, type FinanceKpiTone } from "../../components/finance/FinanceKpiCard";
 
 /**
@@ -491,13 +492,13 @@ export function ConciliacaoSection({
 
  <div className="p-6 border-t border-border bg-muted/80 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
  <p className="text-xs text-muted-foreground sm:max-w-xs">Valores exibidos são lançamentos internos e não constituem saldo bancário conciliado.</p>
- <div>
+ <div className="min-w-0">
  <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">Total de Créditos</p>
- <p className="text-xl font-bold text-status-ok">{formatCurrency(totalCreditos)}</p>
+ <MetricValue value={formatCurrency(totalCreditos)} size="md" className="text-status-ok" />
  </div>
- <div className="text-right">
+ <div className="min-w-0 sm:text-right">
  <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">Total de Débitos</p>
- <p className="text-xl font-bold text-status-critical">{formatCurrency(totalDebitos)}</p>
+ <MetricValue value={formatCurrency(totalDebitos)} size="md" className="text-status-critical" />
  </div>
  </div>
  </div>

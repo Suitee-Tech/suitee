@@ -183,17 +183,23 @@ func main() {
 	}
 
 	// 4. Compose: serviço de frontend não injeta credencial.
-	composeFiles := []string{
-		filepath.Join(*root, "docker-compose.yml"),
-		filepath.Join(*root, "docker-compose.prod.yml"),
-		filepath.Join(*root, "docker-compose.beta.yml"),
-		filepath.Join(*root, "docker-compose.test.yml"),
-		filepath.Join(*root, "docker-compose.hostinger-build.yml"),
+	composeFiles := []struct {
+		path     string
+		optional bool
+	}{
+		{path: filepath.Join(*root, "docker-compose.yml")},
+		{path: filepath.Join(*root, "docker-compose.test.yml")},
+		{path: filepath.Join(*root, "docker-compose.prod.yml"), optional: true},
+		{path: filepath.Join(*root, "docker-compose.beta.yml"), optional: true},
+		{path: filepath.Join(*root, "docker-compose.hostinger-build.yml"), optional: true},
 	}
 	for _, f := range composeFiles {
-		names, envErr := frontendServiceEnvNames(f)
+		names, envErr := frontendServiceEnvNames(f.path)
 		if envErr != nil {
-			fmt.Fprintf(os.Stderr, "compose não legível (%s): %v\n", f, envErr)
+			if f.optional && os.IsNotExist(envErr) {
+				continue
+			}
+			fmt.Fprintf(os.Stderr, "compose não legível (%s): %v\n", f.path, envErr)
 			os.Exit(2)
 		}
 		for name, where := range names {

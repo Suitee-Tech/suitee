@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router";
 import { ArrowLeft, Calendar, DollarSign, Home, Loader2 } from "lucide-react";
 import { clsx } from "clsx";
 import { Button } from "../../../shared/ui/button";
+import { MetricValue } from "../../../shared/ui/metric-value";
 import { PortalEmpty, PortalError } from "../components/PortalState";
 import { portalService, type PortalRentalDTO } from "../services/portal.service";
 import { formatCurrencyBRL0 } from "../../../shared/utils/format";
@@ -136,11 +137,11 @@ function RentalSection({
 
 function Fact({ icon: Icon, label, value }: { icon: typeof Home; label: string; value: string }) {
   return (
-    <div>
+    <div className="min-w-0">
       <p className="text-caption uppercase tracking-wider text-muted-foreground font-bold mb-0.5 flex items-center gap-1">
-        <Icon className="w-3 h-3" /> {label}
+        <Icon className="w-3 h-3 shrink-0" /> {label}
       </p>
-      <p className="text-sm font-bold text-foreground truncate">{value}</p>
+      <MetricValue value={value} size="xs" className="text-foreground" />
     </div>
   );
 }

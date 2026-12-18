@@ -2,6 +2,7 @@ import { AlertTriangle, ArrowDownRight, Check, Minus } from "lucide-react";
 import { Button } from "../../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../../ui/dialog";
 import { money, planPeriod } from "./PlanCard";
+import { formatFeatureLabel } from "./planLabels";
 import type { PlatformPlan, PlatformSubscription } from "../../services/platformSubscription.service";
 
 export interface ChangePlanDialogProps {
@@ -22,12 +23,16 @@ export function ChangePlanDialog({ open, target, current, usage, busy, onCancel,
   if (!target) return null;
   const from = current.plan;
   const rows = [
-    { label: "usuários", now: from?.limits.users ?? 0, next: target.limits.users, used: usage.users },
+    { label: "membros", now: from?.limits.users ?? 0, next: target.limits.users, used: usage.users },
     { label: "leads", now: from?.limits.leads ?? 0, next: target.limits.leads, used: usage.leads },
     { label: "imóveis", now: from?.limits.properties ?? 0, next: target.limits.properties, used: usage.properties },
   ];
   const overLimit = rows.filter(row => row.used > row.next);
-  const lost = (from?.highlights ?? []).filter(item => !(target.highlights ?? []).includes(item));
+  const targetFeatures = new Set(target.features ?? []);
+  const lost =
+    from?.features && from.features.length > 0 && target.features
+      ? from.features.filter(feature => !targetFeatures.has(feature)).map(formatFeatureLabel)
+      : (from?.highlights ?? []).filter(item => !(target.highlights ?? []).includes(item));
 
   return (
     <Dialog open={open} onOpenChange={next => { if (!next) onCancel(); }}>

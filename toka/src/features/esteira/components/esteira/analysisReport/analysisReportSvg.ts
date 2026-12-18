@@ -133,7 +133,7 @@ export function buildAnalysisInfographicSvg(report: AnalysisReportData): string 
     },
     {
       label: "RENDA DECLARADA",
-      value: truncateText(report.kpis.totalMonthlyIncomeFormatted, 16),
+      value: truncateText(report.kpis.totalMonthlyIncomeFormatted, 24),
       sub: `${report.kpis.declaredIncomeParties} de ${report.kpis.partiesCount} parte(s) informaram`,
       accent: PALETTE.warning,
     },
@@ -148,11 +148,12 @@ export function buildAnalysisInfographicSvg(report: AnalysisReportData): string 
     const row = Math.floor(idx / 2);
     const x = kpiStartX + col * (kpiW + 16);
     const y = heroY + row * (kpiH + 16);
+    const valueFontSize = kpi.value.length > 17 ? 15 : kpi.value.length > 13 ? 17 : 20;
     parts.push(
       `<rect x="${x}" y="${y}" width="${kpiW}" height="${kpiH}" rx="14" fill="${PALETTE.card}" stroke="${PALETTE.border}" />`,
       `<rect x="${x}" y="${y}" width="5" height="${kpiH}" rx="3" fill="${kpi.accent}" />`,
       `<text x="${x + 18}" y="${y + 24}" font-size="11" font-weight="700" fill="${PALETTE.inkMuted}">${escapeXml(kpi.label)}</text>`,
-      `<text x="${x + 18}" y="${y + 50}" font-size="20" font-weight="800" fill="${PALETTE.ink}">${escapeXml(kpi.value)}</text>`,
+      `<text x="${x + 18}" y="${y + 50}" font-size="${valueFontSize}" font-weight="800" fill="${PALETTE.ink}">${escapeXml(kpi.value)}</text>`,
       `<text x="${x + 18}" y="${y + 66}" font-size="11" fill="${PALETTE.inkSoft}">${escapeXml(truncateText(kpi.sub, 38))}</text>`,
     );
   });

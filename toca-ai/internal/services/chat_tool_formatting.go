@@ -177,10 +177,36 @@ func humanizeLeadStatus(st string) string {
 	switch s {
 	case "novo", "new":
 		return "Novo"
-	case "contato", "contact":
-		return "Contato"
+	case "contato", "contact", "contacted", "em_contato", "em contato":
+		return "Em contato"
+	case "qualificado", "qualified":
+		return "Qualificado"
 	case "agendado", "scheduled":
 		return "Agendado"
+	case "visit_scheduled", "visita_agendada":
+		return "Visita agendada"
+	case "proposta", "proposal":
+		return "Proposta"
+	case "negociacao", "negociação", "negotiation":
+		return "Negociação"
+	case "convertido", "converted":
+		return "Convertido"
+	case "perdido", "lost":
+		return "Perdido"
+	case "desqualificado", "disqualified":
+		return "Desqualificado"
+	case "inativo", "inactive":
+		return "Inativo"
+	case "arquivado", "archived":
+		return "Arquivado"
+	case "aguardando", "waiting":
+		return "Aguardando"
+	case "aceito", "accepted":
+		return "Aceito"
+	case "rejeitado", "rejected":
+		return "Rejeitado"
+	case "aprovado", "approved":
+		return "Aprovado"
 	default:
 		x := strings.TrimSpace(st)
 		if x == "" {
@@ -301,8 +327,60 @@ func humanizeOperationalStatus(st string) string {
 		return "Assinado"
 	case "ACTIVE":
 		return "Ativo"
+	case "INACTIVE":
+		return "Inativo"
 	case "TERMINATED":
 		return "Encerrado"
+	case "RENEWED":
+		return "Renovado"
+	case "ACCEPTED":
+		return "Aceito"
+	case "DECLINED", "REFUSED":
+		return "Recusado"
+	case "APPROVED":
+		return "Aprovado"
+	case "REJECTED":
+		return "Rejeitado"
+	case "EXPIRED":
+		return "Expirado"
+	case "PARTIAL", "PARTIALLY_PAID":
+		return "Parcial"
+	case "PROCESSING":
+		return "Processando"
+	case "WAITING":
+		return "Aguardando"
+	case "QUEUED":
+		return "Na fila"
+	case "COMPLETED", "DONE":
+		return "Concluído"
+	case "CONFIRMED":
+		return "Confirmado"
+	case "SCHEDULED":
+		return "Agendado"
+	case "AVAILABLE":
+		return "Disponível"
+	case "RESERVED":
+		return "Reservado"
+	case "SOLD":
+		return "Vendido"
+	case "RENTED":
+		return "Alugado"
+	case "PUBLISHED":
+		return "Publicado"
+	case "UNPUBLISHED":
+		return "Não publicado"
+	case "DELINQUENT":
+		return "Inadimplente"
+	case "UPCOMING":
+		return "A vencer"
+	case "DUE":
+		return "Vencido"
+	case "SETTLED", "CLEARED":
+		return "Liquidado"
+	case "VOID":
+		return "Anulado"
+	case "SKIPPED":
+		return "Ignorado"
 	case "OPEN":
 		return "Aberto"
 	case "IN_PROGRESS":

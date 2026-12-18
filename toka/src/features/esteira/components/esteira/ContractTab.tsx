@@ -12,6 +12,9 @@ import { PreviewVariableForm, type PreviewVariableFormDraft } from "../../../../
 import { useDealsContext } from "../../../../shared/context/DealsContext";
 import { useAuthUser } from "../../../../shared/context/AuthUserContext";
 import { useOptionalAuth } from "../../../../shared/context/AuthContext";
+import { useSubscriptionAccess } from "../../../../shared/context/SubscriptionAccessContext";
+import { PremiumFeatureBadge } from "../../../../shared/components/subscription/PremiumFeatureBadge";
+import { CrossSellBanner } from "../../../../shared/components/subscription/CrossSellBanner";
 import { useDealContractMutationsContext } from "../../../../shared/context/DealContractMutationsContext";
 import { useDealChecklistsContext } from "../../../../shared/context/DealChecklistsContext";
 import { dealService, DealDTO } from "../../../../shared/services/deal.service";
@@ -165,6 +168,8 @@ export function ContractTab({
   const auth = useOptionalAuth();
   const currentCompany = auth?.companies.find((company) => company.id === me?.current_company_id) ?? auth?.companies[0] ?? null;
   const { can, isLoading: isLoadingPermissions } = usePermissionsContext();
+  const { hasFeature: hasPlanFeature } = useSubscriptionAccess();
+  const canUseElectronicSignature = hasPlanFeature("electronic_signature");
   // Quem configura o plano financeiro pré-contrato: quem enxerga o módulo
   // financeiro (`finance:read`) ou quem edita cobranças/recebimento
   // (`charges:write`, o caso de Operações). Sem nenhum dos dois — corretor,
@@ -1704,28 +1709,39 @@ export function ContractTab({
                     <RefreshCw className="w-3.5 h-3.5" /> Regerar contrato
                   </Button>
                 )}
-                {canSend && (
-                  <Button
-                    variant="success"
-                    size="sm"
-                    loading={sendingForSignature}
-                    loadingText="Enviando..."
-                    onClick={() => setSendForSignatureOpen(true)}
-                    disabled={(!isAmendmentContract && dealDetails?.type === "SALE" && !saleDraftCurrent) || amendedSaleDraftMismatch}
-                    className="gap-1.5 text-xs font-bold"
-                    title={
-                      (!isAmendmentContract && dealDetails?.type === "SALE" && !saleDraftCurrent) || amendedSaleDraftMismatch
-                        ? canSeeFinancialPlan
-                          ? "Revise a forma de recebimento antes de enviar"
-                          : "A área financeira ainda não concluiu o recebimento desta venda"
-                        : undefined
-                    }
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                    Enviar para Assinatura
-                  </Button>
+                {canSend && canUseElectronicSignature && (
+                  <>
+                    <Button
+                      variant="success"
+                      size="sm"
+                      loading={sendingForSignature}
+                      loadingText="Enviando..."
+                      onClick={() => setSendForSignatureOpen(true)}
+                      disabled={(!isAmendmentContract && dealDetails?.type === "SALE" && !saleDraftCurrent) || amendedSaleDraftMismatch}
+                      className="gap-1.5 text-xs font-bold"
+                      title={
+                        (!isAmendmentContract && dealDetails?.type === "SALE" && !saleDraftCurrent) || amendedSaleDraftMismatch
+                          ? canSeeFinancialPlan
+                            ? "Revise a forma de recebimento antes de enviar"
+                            : "A área financeira ainda não concluiu o recebimento desta venda"
+                          : undefined
+                      }
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      Enviar para Assinatura
+                    </Button>
+                    <PremiumFeatureBadge feature="electronic_signature" compact />
+                  </>
                 )}
               </div>
+              )}
+              {canSend && !canUseElectronicSignature && (
+                <CrossSellBanner
+                  className="mt-3"
+                  feature="electronic_signature"
+                  title="Assinatura Eletrônica"
+                  description="Envie contratos para assinatura eletrônica com validade jurídica direto da esteira no plano Pro."
+                />
               )}
               {Boolean(contract.draft_revisions?.length) && (
                 <details className="mt-3 text-sm">

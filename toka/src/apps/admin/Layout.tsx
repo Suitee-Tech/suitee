@@ -39,6 +39,8 @@ import { usePermissionsContext } from "../../lib/permissions/PermissionsContext"
 import { getVisibleAdminNavGroups } from "../../shared/admin/nav";
 import { useSubscriptionAccess } from "../../shared/context/SubscriptionAccessContext";
 import { SidebarPlanIndicator, planIndicatorView } from "../../shared/components/subscription/SidebarPlanIndicator";
+import { SubscriptionStatusBanner } from "../../shared/components/subscription/SubscriptionStatusBanner";
+import { UpgradePromptDialog } from "../../shared/components/subscription/UpgradePromptDialog";
 
 export function Layout() {
   const location = useLocation();
@@ -577,18 +579,15 @@ export function Layout() {
                       onClick={() => handleAIToggle("topbar")}
                       disabled={isScanning}
                       className={clsx(
-                        // `p-1.5` + marca de 28px mantém o botão nos MESMOS 40px de
-                        // altura dos ícones vizinhos e aparece quando o bubble flutuante
-                        // inferior direito fica recolhido (Modo Foco ou /mensagens).
-                        "relative p-1.5 rounded-full transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] flex items-center justify-center group",
+                        // Botão transparente na barra: mantém o clique livre sem moldura circular sobre o FluidGlass.
+                        "ai-blob-shape relative p-1.5 bg-transparent border-0 shadow-none transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] flex items-center justify-center group",
                         isAIPanelOpen || isScanning ? "text-primary" : "text-muted-foreground hover:text-primary",
-                        !isAIPanelOpen && !isScanning && "hover:animate-living-glow",
-                        isScanning && "animate-ai-pulse",
                       )}
                     >
                       <SuiteeIntelligenceMark
                         size="sm"
                         tone="prominent"
+                        fluid
                         locked={!canUseAIPlan}
                         live={isAIPanelOpen || isScanning}
                         pulse={isScanning ? "always" : "hover"}
@@ -598,7 +597,7 @@ export function Layout() {
                     </button>
                   </TooltipTrigger>
                   <TooltipContent side="bottom" sideOffset={8}>
-                    {!canUseAIPlan ? "Suitee Intelligence — conheça o plano Pro" : isScanning ? "Analisando tela..." : "Suitee Intelligence (⌘J)"}
+                    {!canUseAIPlan ? "Suitee IA — conheça o plano Pro" : isScanning ? "Analisando tela..." : "Suitee IA (⌘J)"}
                   </TooltipContent>
                 </Tooltip>
               </TooltipProvider>
@@ -749,6 +748,8 @@ export function Layout() {
             inert={isAIPanelOpen && canUseAI && !isAtLeastMd}
             className="flex-1 min-w-0 overflow-auto relative focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60"
           >
+            <SubscriptionStatusBanner />
+            <UpgradePromptDialog />
             <AcceptLeadModal userId={user?.id} isAuthenticated />
             <TermsAcceptanceModal policyPath="/privacy" termsPath="/terms" onLogout={logout} />
             <Outlet />
@@ -803,7 +804,7 @@ export function Layout() {
                     ref={aiBubbleRef}
                     type="button"
                     data-testid="suitee-ai-bubble"
-                    aria-label={canUseAIPlan ? "Abrir assistente Suitee Intelligence" : "Conheça o plano Pro para usar a inteligência artificial"}
+                    aria-label={canUseAIPlan ? "Abrir assistente Suitee IA" : "Conheça o plano Pro para usar a inteligência artificial"}
                     aria-expanded={isAIPanelOpen}
                     aria-controls={isAIPanelOpen ? "suitee-ai-panel" : undefined}
                     aria-hidden={isAIPanelOpen || undefined}
@@ -811,17 +812,17 @@ export function Layout() {
                     onClick={() => handleAIToggle("bubble")}
                     disabled={isScanning}
                     className={clsx(
-                      "ai-bubble-shell fixed bottom-5 right-5 sm:bottom-6 sm:right-6 z-40 group flex h-14 w-14 items-center justify-center rounded-full border border-primary/25 backdrop-blur-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+                      "ai-blob-shape fixed bottom-5 right-5 sm:bottom-6 sm:right-6 z-40 group flex h-16 w-16 items-center justify-center overflow-visible bg-transparent border-0 shadow-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
                       "transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
                       isAIPanelOpen
                         ? "pointer-events-none scale-75 opacity-0"
-                        : "hover:-translate-y-1 hover:scale-[1.06] hover:border-primary/40 active:scale-95",
-                      isScanning && "animate-ai-pulse",
+                        : "hover:-translate-y-1 hover:scale-[1.06] active:scale-95",
                     )}
                   >
                     <SuiteeIntelligenceMark
-                      size="lg"
+                      size="bubble"
                       tone="prominent"
+                      fluid
                       locked={!canUseAIPlan}
                       live={isScanning || isAIPanelOpen}
                       pulse={isScanning ? "always" : "hover"}
@@ -831,7 +832,7 @@ export function Layout() {
                   </button>
                 </TooltipTrigger>
                 <TooltipContent side="left" sideOffset={10}>
-                  {!canUseAIPlan ? "Suitee Intelligence — conheça o plano Pro" : "Suitee Intelligence (⌘J)"}
+                  {!canUseAIPlan ? "Suitee IA — conheça o plano Pro" : "Suitee IA (⌘J)"}
                 </TooltipContent>
               </Tooltip>
             </TooltipProvider>

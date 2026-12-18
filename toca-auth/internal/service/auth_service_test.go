@@ -75,6 +75,17 @@ func (r *fakeCredentialRepo) GetByAccountIDService(ctx context.Context, accountI
 	return r.GetByAccountID(ctx, accountID)
 }
 
+func (r *fakeCredentialRepo) DeleteByAccountIDService(ctx context.Context, accountID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for email, cred := range r.byEmail {
+		if cred != nil && cred.AccountID == accountID {
+			delete(r.byEmail, email)
+		}
+	}
+	return nil
+}
+
 type fakeAccountRepo struct {
 	mu          sync.Mutex
 	byID        map[string]*account.Account

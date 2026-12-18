@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Download, Loader2, Shield } from "lucide-react";
 import { toast } from "sonner";
-import { settingsService } from "../../../shared/services/settings.service";
+import { portalService } from "../services/portal.service";
 import { formatDateISOBRT } from "../../../shared/utils/format";
 
 export function LGPDDataExportCard() {
@@ -11,7 +11,7 @@ export function LGPDDataExportCard() {
     if (loading) return;
     setLoading(true);
     try {
-      const data = await settingsService.getMyLGPDData();
+      const data = await portalService.getMyLGPDData();
       const json = JSON.stringify(data, null, 2);
       const blob = new Blob([json], { type: "application/json" });
       const url = URL.createObjectURL(blob);

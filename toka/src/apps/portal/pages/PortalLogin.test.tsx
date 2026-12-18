@@ -61,4 +61,15 @@ describe("login do portal com código", () => {
     fireEvent.click(screen.getByRole("button", { name: "Verificar" }));
     await waitFor(() => expect(auth.verifyOtp).toHaveBeenLastCalledWith("cliente@example.test", "012345"));
   });
+
+  it("exibe abas acessíveis de login e instrução clara no canal WhatsApp", () => {
+    render(<MemoryRouter initialEntries={["/portal/login"]}><PortalLogin /></MemoryRouter>);
+    expect(screen.getByRole("tab", { name: "Código" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Senha" })).toHaveAttribute("aria-selected", "false");
+    expect(screen.getByRole("tab", { name: "Primeiro acesso" })).toHaveAttribute("aria-selected", "false");
+
+    fireEvent.click(screen.getByRole("button", { name: "WhatsApp" }));
+    expect(screen.getByLabelText("Seu número de WhatsApp cadastrado")).toBeInTheDocument();
+    expect(screen.getByText(/Você receberá o código pelo WhatsApp no telefone cadastrado/i)).toBeInTheDocument();
+  });
 });

@@ -14,7 +14,7 @@ import (
 //
 // Em produção isso apareceu como 13 de 28 chamadas (46%) devolvendo
 // "transport error: context canceled" ou "failed to send request", com o stream
-// do chat fechando sem evento de conclusão — a Suitee Intelligence ficava em
+// do chat fechando sem evento de conclusão — a Suitee IA ficava em
 // "Analisando..." e a resposta saía incompleta, porque as ferramentas que
 // falharam não entravam no contexto do modelo.
 func TestMCPSession_SerializesConcurrentToolCalls(t *testing.T) {

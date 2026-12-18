@@ -105,6 +105,22 @@ func (r *subscriptionMemory) Payment(_ context.Context, _, id string) (*ps.Payme
 func (r *subscriptionMemory) TenantIdentity(context.Context, string) (string, string, error) {
 	return "Imobiliária Teste", "12.345.678/0001-90", nil
 }
+func (r *subscriptionMemory) ExpiredTenants(_ context.Context, now time.Time, _ int) ([]string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []string
+	for tenant, st := range r.states {
+		if st == nil {
+			continue
+		}
+		trialExpired := st.TrialEndsAt != nil && !st.TrialEndsAt.After(now) && (st.PaidThrough == nil || !st.PaidThrough.After(now)) && (st.Status == "TRIALING" || st.Status == "PENDING" || st.Status == "CANCELLED")
+		paidExpired := st.PaidThrough != nil && !st.PaidThrough.After(now) && (st.TrialEndsAt == nil || !st.TrialEndsAt.After(now)) && (st.Status == "ACTIVE" || st.Status == "CANCELLED" || st.Status == "PENDING")
+		if trialExpired || paidExpired {
+			out = append(out, tenant)
+		}
+	}
+	return out, nil
+}
 
 type subscriptionProviderFake struct {
 	mu            sync.Mutex
@@ -392,7 +408,7 @@ func TestPlatformSubscriptionTrialActivationUpgradeAndConversion(t *testing.T) {
 	trial.Data.Subscription.Status = "ACTIVE"
 	days := 15
 	trial.Data.Subscription.TrialDays = &days
-	p.subscriptions["subs_test"] = &ps.RemoteSubscription{ID: "subs_test", Amount: 49700, Status: "ACTIVE", DevMode: true, TrialDays: &days, TrialEndsAt: &trialEnd}
+	p.subscriptions["subs_test"] = &ps.RemoteSubscription{ID: "subs_test", Amount: 4900, Status: "ACTIVE", DevMode: true, TrialDays: &days, TrialEndsAt: &trialEnd}
 	require.NoError(t, s.HandleEvent(ctx, trial))
 	state, _ := r.Get(ctx, "tenant-a")
 	require.Equal(t, "TRIALING", state.Status)
@@ -485,7 +501,7 @@ func TestPlatformSubscriptionTrialIsGrantedOnce(t *testing.T) {
 	trial.Data.Subscription.Status = "ACTIVE"
 	days := 15
 	p := subscriptionFixtureProvider(t, s)
-	p.subscriptions["subs_test"] = &ps.RemoteSubscription{ID: "subs_test", Amount: 49700, Status: "ACTIVE", DevMode: true, TrialDays: &days, TrialEndsAt: &trialEnd}
+	p.subscriptions["subs_test"] = &ps.RemoteSubscription{ID: "subs_test", Amount: 4900, Status: "ACTIVE", DevMode: true, TrialDays: &days, TrialEndsAt: &trialEnd}
 	require.NoError(t, s.HandleEvent(ctx, trial))
 	state, _ := r.Get(ctx, "tenant-a")
 	require.Equal(t, "TRIALING", state.Status)
@@ -526,7 +542,7 @@ func TestPlatformSubscriptionPaymentMethodRestartsOnANewCard(t *testing.T) {
 	trial.Data.PayerInformation.CARD.Number = "4242"
 	trial.Data.PayerInformation.CARD.Brand = "VISA"
 	days := 15
-	p.subscriptions["subs_test"] = &ps.RemoteSubscription{ID: "subs_test", Amount: 49700, Status: "ACTIVE", DevMode: true, TrialDays: &days, TrialEndsAt: &trialEnd}
+	p.subscriptions["subs_test"] = &ps.RemoteSubscription{ID: "subs_test", Amount: 4900, Status: "ACTIVE", DevMode: true, TrialDays: &days, TrialEndsAt: &trialEnd}
 	require.NoError(t, s.HandleEvent(ctx, trial))
 	state, _ := r.Get(ctx, "tenant-a")
 	require.Equal(t, "VISA", state.PaymentMethod.Brand)
@@ -651,7 +667,7 @@ func TestPlatformSubscriptionPlanChangeFailureKeepsRecoverableIntentAndDowngrade
 	for _, cycle := range []string{"MONTHLY", "ANNUALLY"} {
 		plan, ok := FindPlatformPlanCycle("starter", cycle)
 		require.True(t, ok)
-		require.Equal(t, int64(49700)*map[string]int64{"MONTHLY": 1, "ANNUALLY": 12 * 80}[cycle]/map[string]int64{"MONTHLY": 1, "ANNUALLY": 100}[cycle], plan.AmountCents)
+		require.Equal(t, int64(4900)*map[string]int64{"MONTHLY": 1, "ANNUALLY": 12 * 80}[cycle]/map[string]int64{"MONTHLY": 1, "ANNUALLY": 100}[cycle], plan.AmountCents)
 	}
 	_, err = s.Select(context.Background(), "tenant-a", "enterprise", "MONTHLY")
 	require.ErrorIs(t, err, ps.ErrInvalidPlan)
@@ -672,7 +688,7 @@ func TestCatalogOfferKeepsTrialTermsAndRefreshesTheOfferedPrice(t *testing.T) {
 
 	current, ok := FindPlatformPlanCycle("pro", "MONTHLY")
 	require.True(t, ok)
-	require.Equal(t, int64(98700), projected.TrialPlan.AmountCents)
+	require.Equal(t, int64(9700), projected.TrialPlan.AmountCents)
 	require.Equal(t, current.Limits, projected.TrialPlan.Limits)
 	require.Equal(t, current.Features, projected.TrialPlan.Features)
 	// Identidade e prazo concedidos não mudam.
@@ -727,11 +743,16 @@ func TestPlatformPlanForBillingAmountRecognizesLegacyAndCurrentPrices(t *testing
 		wantAmount int64
 		wantOK     bool
 	}{
-		{"pro mensal atual", 98700, "MONTHLY", "pro", 98700, true},
-		{"pro anual atual", 947520, "ANNUALLY", "pro", 947520, true},
+		{"pro mensal atual", 9700, "MONTHLY", "pro", 9700, true},
+		{"pro anual atual", 93120, "ANNUALLY", "pro", 93120, true},
+		{"pro mensal beta", betaProMonthlyCents, "MONTHLY", "pro", betaProMonthlyCents, true},
+		{"pro anual beta", betaProAnnualCents, "ANNUALLY", "pro", betaProAnnualCents, true},
 		{"pro mensal antigo", legacyProMonthlyAmountCents, "MONTHLY", "pro", legacyProMonthlyAmountCents, true},
 		{"pro anual antigo", legacyProAnnualAmountCents, "ANNUALLY", "pro", legacyProAnnualAmountCents, true},
-		{"starter mensal", 49700, "MONTHLY", "starter", 49700, true},
+		{"starter mensal atual", 4900, "MONTHLY", "starter", 4900, true},
+		{"starter anual atual", 47040, "ANNUALLY", "starter", 47040, true},
+		{"starter mensal beta", betaStarterMonthlyCents, "MONTHLY", "starter", betaStarterMonthlyCents, true},
+		{"starter anual beta", betaStarterAnnualCents, "ANNUALLY", "starter", betaStarterAnnualCents, true},
 		{"valor desconhecido", 123456, "MONTHLY", "", 0, false},
 		{"ciclo sem preço antigo", legacyProMonthlyAmountCents, "WEEKLY", "", 0, false},
 	} {
@@ -1012,4 +1033,160 @@ func TestPlatformSubscriptionSamePlanPaidCheckoutIsNotReplaced(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, after.Checkout)
 	require.Equal(t, state.Checkout.ExternalID, after.Checkout.ExternalID)
+}
+
+func TestPlatformSubscriptionPendingCheckoutPreservesPaidAndTrialAccess(t *testing.T) {
+	s, r, _ := subscriptionFixture()
+	s.AccessControlEnabled = true
+	ctx := context.Background()
+	x, err := s.Select(ctx, "tenant-a", "starter", "MONTHLY")
+	require.NoError(t, err)
+	paidAt := time.Now().UTC().Add(-2 * time.Hour)
+	require.NoError(t, s.HandleEvent(ctx, paidSubscriptionEvent("paid", "subscription.completed", x.Checkout.ID, x.Checkout.Plan, paidAt)))
+
+	restarted, err := s.ChangePaymentMethodAndCheckout(ctx, "tenant-a")
+	require.NoError(t, err)
+	require.Equal(t, "PENDING", restarted.Status)
+
+	access, err := s.ReadAccess(ctx, "tenant-a")
+	require.NoError(t, err)
+	require.True(t, access.Entitled, "cliente que ja pagou nao pode perder acesso ao trocar cartao")
+	require.NotNil(t, access.Plan)
+	require.Equal(t, "starter", access.Plan.Tier)
+
+	// Provider trial with pending card swap also retains access until TrialEndsAt.
+	futureTrial := time.Now().UTC().AddDate(0, 0, 7)
+	starter, _ := FindPlatformPlanCycle("starter", "MONTHLY")
+	r.states["tenant-trial-pending"] = &ps.State{
+		Status:      "PENDING",
+		Plan:        &starter,
+		TrialEndsAt: &futureTrial,
+		DevMode:     true,
+	}
+	trialAccess, err := s.ReadAccess(ctx, "tenant-trial-pending")
+	require.NoError(t, err)
+	require.True(t, trialAccess.Entitled)
+	require.Equal(t, "starter", trialAccess.Plan.Tier)
+}
+
+func TestPlatformSubscriptionCancelledProviderTrialKeepsRemainingDays(t *testing.T) {
+	s, r, _ := subscriptionFixture()
+	s.AccessControlEnabled = true
+	starter, _ := FindPlatformPlanCycle("starter", "MONTHLY")
+	futureTrial := time.Now().UTC().AddDate(0, 0, 5)
+	r.states["tenant-cancelled-trial"] = &ps.State{
+		Status:         "CANCELLED",
+		SubscriptionID: "subs_trial",
+		Plan:           &starter,
+		TrialEndsAt:    &futureTrial,
+		DevMode:        true,
+	}
+
+	access, err := s.ReadAccess(context.Background(), "tenant-cancelled-trial")
+	require.NoError(t, err)
+	require.True(t, access.Entitled, "trial contratado e cancelado antes da 1a cobranca segue liberado ate trial_ends_at")
+	require.Equal(t, "starter", access.Plan.Tier)
+}
+
+func TestPlatformSubscriptionSelectCurrentPlanRevertsPendingChange(t *testing.T) {
+	s, _, p := subscriptionFixture()
+	ctx := context.Background()
+	x, err := s.Select(ctx, "tenant-a", "starter", "MONTHLY")
+	require.NoError(t, err)
+	at := time.Now().UTC().Add(-time.Hour)
+	require.NoError(t, s.HandleEvent(ctx, paidSubscriptionEvent("paid", "subscription.completed", x.Checkout.ID, x.Checkout.Plan, at)))
+
+	scheduled, err := s.Select(ctx, "tenant-a", "pro", "ANNUALLY")
+	require.NoError(t, err)
+	require.NotNil(t, scheduled.PendingChange)
+	require.Equal(t, 1, p.changes)
+
+	reverted, err := s.Select(ctx, "tenant-a", "starter", "MONTHLY")
+	require.NoError(t, err)
+	require.Nil(t, reverted.PendingChange)
+	require.Equal(t, 2, p.changes)
+	require.Equal(t, "starter", reverted.Plan.Tier)
+}
+
+func TestPlatformSubscriptionReadAccessCheckQuotaAndSweepExpired(t *testing.T) {
+	s, r, _ := subscriptionFixture()
+	s.AccessControlEnabled = true
+	ctx := context.Background()
+
+	// Passive internal check never provisions a first-visit trial row.
+	readOnly, err := s.ReadAccess(ctx, "tenant-new")
+	require.NoError(t, err)
+	require.False(t, readOnly.Entitled)
+	require.Equal(t, "NONE", readOnly.Status)
+	st, _ := r.Get(ctx, "tenant-new")
+	require.Nil(t, st.TrialGrantedAt)
+
+	starter, _ := FindPlatformPlanCycle("starter", "MONTHLY")
+	r.states["tenant-quota"] = &ps.State{Status: "ACTIVE", SubscriptionID: "subs_q", Plan: &starter, DevMode: true}
+	r.usage = ps.Limits{Leads: 200, Properties: 501, Users: 4}
+
+	leadCheck, err := s.CheckQuota(ctx, "tenant-quota", "leads")
+	require.NoError(t, err)
+	require.False(t, leadCheck.Allowed)
+	require.Equal(t, "limit_reached", leadCheck.Reason)
+	require.Equal(t, 200, leadCheck.Used)
+	require.Equal(t, 200, leadCheck.Limit)
+
+	userCheck, err := s.CheckQuota(ctx, "tenant-quota", "users")
+	require.NoError(t, err)
+	require.True(t, userCheck.Allowed)
+
+	access, err := s.ReadAccess(ctx, "tenant-quota")
+	require.NoError(t, err)
+	require.Equal(t, []string{"properties"}, access.OverLimit)
+	require.Equal(t, ps.Limits{Leads: 200, Properties: 501, Users: 4}, access.Usage)
+
+	pastPaid := time.Now().UTC().Add(-2 * time.Hour)
+	r.states["tenant-lapsed"] = &ps.State{Status: "ACTIVE", SubscriptionID: "subs_l", Plan: &starter, PaidThrough: &pastPaid, DevMode: true}
+	r.states["tenant-pastdue"] = &ps.State{Status: "PAST_DUE", SubscriptionID: "subs_p", Plan: &starter, PaidThrough: &pastPaid, DevMode: true}
+	swept, err := s.SweepExpired(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 1, swept)
+	require.Equal(t, "EXPIRED", r.states["tenant-lapsed"].Status)
+	require.Equal(t, "PAST_DUE", r.states["tenant-pastdue"].Status)
+}
+
+func TestPlatformSubscriptionDelayedEventDoesNotClobberPaymentMethod(t *testing.T) {
+	s, r, _ := subscriptionFixture()
+	ctx := context.Background()
+	x, err := s.Select(ctx, "tenant-a", "starter", "MONTHLY")
+	require.NoError(t, err)
+
+	newerAt := time.Now().UTC()
+	newer := paidSubscriptionEvent("new-ev", "subscription.completed", x.Checkout.ID, x.Checkout.Plan, newerAt)
+	newer.Data.PayerInformation.Method = "CARD"
+	newer.Data.PayerInformation.CARD.Brand = "MASTERCARD"
+	newer.Data.PayerInformation.CARD.Number = "9999"
+	require.NoError(t, s.HandleEvent(ctx, newer))
+
+	older := paidSubscriptionEvent("old-ev", "subscription.renewed", "", x.Checkout.Plan, newerAt.Add(-time.Hour))
+	older.Data.PayerInformation.Method = "CARD"
+	older.Data.PayerInformation.CARD.Brand = "VISA"
+	older.Data.PayerInformation.CARD.Number = "1111"
+	require.NoError(t, s.HandleEvent(ctx, older))
+
+	got, _ := r.Get(ctx, "tenant-a")
+	require.Equal(t, "9999", got.PaymentMethod.Last4)
+	require.Equal(t, "MASTERCARD", got.PaymentMethod.Brand)
+}
+
+func TestPlatformSubscriptionCancelRestoresTrialInsteadOfNone(t *testing.T) {
+	s, r, _ := subscriptionFixture()
+	s.AccessControlEnabled = true
+	ctx := context.Background()
+	_, err := s.Access(ctx, "tenant-a")
+	require.NoError(t, err)
+	st, err := s.Select(ctx, "tenant-a", "starter", "MONTHLY")
+	require.NoError(t, err)
+	require.Equal(t, "PENDING", st.Status)
+
+	cancelled, err := s.Cancel(ctx, "tenant-a", "other")
+	require.NoError(t, err)
+	require.Equal(t, "TRIALING", cancelled.Status)
+	require.Equal(t, "TRIALING", r.states["tenant-a"].Status)
 }

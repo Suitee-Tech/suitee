@@ -9,8 +9,11 @@ import (
 	"testing"
 	"time"
 
+	pkgcontext "github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/virusscan"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
+	"github.com/oginoino/toca/toca-deal/internal/domain/document"
 	"github.com/stretchr/testify/require"
 )
 
@@ -217,4 +220,106 @@ func TestPortalChecklistCompleteAcceptsCleanPresignedUpload(t *testing.T) {
 
 	stored, _ := appRepo.inMemoryDealRepo.GetByID(context.Background(), "tenant-1", "deal-1")
 	require.Equal(t, deal.ChecklistUploaded, stored.Checklist[0].Status)
+}
+
+type recordingChecklistSyncer struct {
+	ensureTenants  []string
+	publishTenants []string
+	publishIDs     []string
+	nextDoc        *document.Document
+	docsByItem     map[string]*document.Document
+}
+
+func (s *recordingChecklistSyncer) EnsureForChecklistItem(ctx context.Context, in ChecklistDocumentInput) (*document.Document, error) {
+	tid, _ := pkgcontext.GetTenantID(ctx)
+	s.ensureTenants = append(s.ensureTenants, tid)
+	if s.docsByItem != nil {
+		if d, ok := s.docsByItem[in.ItemID]; ok {
+			return d, nil
+		}
+	}
+	if s.nextDoc != nil {
+		return s.nextDoc, nil
+	}
+	return &document.Document{
+		ID:       document.ChecklistDocumentID(in.ItemID),
+		TenantID: in.TenantID,
+		Category: document.CategoryIdentidade,
+		FileType: in.ContentType,
+		EntityID: in.DealID,
+	}, nil
+}
+
+func (s *recordingChecklistSyncer) PublishUploaded(ctx context.Context, d *document.Document) {
+	tid, _ := pkgcontext.GetTenantID(ctx)
+	s.publishTenants = append(s.publishTenants, tid)
+	if d != nil {
+		s.publishIDs = append(s.publishIDs, d.ID)
+	}
+}
+
+type listablePortalTestRepo struct {
+	*inMemoryDealRepo
+}
+
+func (r *listablePortalTestRepo) List(_ context.Context, tenantID string, _, _ int64) ([]*deal.Deal, int64, error) {
+	var out []*deal.Deal
+	for _, d := range r.deals {
+		if d.TenantID == tenantID {
+			out = append(out, d)
+		}
+	}
+	return out, int64(len(out)), nil
+}
+
+func TestPortalChecklistUploadPropagatesDealTenantToMirrorAndOCR(t *testing.T) {
+	svc, _, _ := portalUploadFixture(t, &portalScannerStub{clean: true},
+		map[string][]byte{"toca-documents/tenant-1/checklist/deal-1/abc_rg.pdf": []byte("%PDF-1.4 clean")})
+	syncer := &recordingChecklistSyncer{}
+	svc.WithChecklistDocumentSync(syncer)
+
+	// Token do portal carrega tenant próprio do cliente (diferente de tenant-1).
+	portalCtx := pkgcontext.WithTenantID(context.Background(), "portal-customer-tenant")
+	_, err := svc.CompleteMyChecklistItemUpload(portalCtx, "acc-1", "cliente@example.com", "Cliente",
+		"deal-1", "item-1", "tenant-1/checklist/deal-1/abc_rg.pdf", "rg.pdf", "application/pdf", 14)
+
+	require.NoError(t, err)
+	require.Equal(t, []string{"tenant-1"}, syncer.ensureTenants, "espelho precisa receber tenant-1 do negócio para passar a RLS de deal.documents")
+	require.Equal(t, []string{"tenant-1"}, syncer.publishTenants, "PublishUploaded precisa receber tenant-1 do negócio para o outbox e OCR automático")
+	require.Len(t, syncer.publishIDs, 1)
+}
+
+func TestBackfillChecklistDocumentsPublishesOnlyUntriggeredDocs(t *testing.T) {
+	uploadedAt := time.Now()
+	stored := &deal.Deal{
+		ID:       "deal-backfill",
+		TenantID: "tenant-1",
+		Status:   deal.StatusAnalysis,
+		Checklist: []deal.ChecklistItem{
+			{
+				ID: "item-untriggered", Name: "Comprovante de Renda", Category: deal.CategoryFinanceiro,
+				Status: deal.ChecklistUploaded, UploadedAt: &uploadedAt,
+				FileName: "renda.pdf", ContentType: "application/pdf", StorageKey: "tenant-1/checklist/deal-backfill/renda.pdf",
+			},
+			{
+				ID: "item-already-done", Name: "RG", Category: deal.CategoryPessoal,
+				Status: deal.ChecklistUploaded, UploadedAt: &uploadedAt,
+				FileName: "rg.png", ContentType: "image/png", StorageKey: "tenant-1/checklist/deal-backfill/rg.png",
+			},
+		},
+	}
+	repo := &listablePortalTestRepo{inMemoryDealRepo: newInMemoryDealRepo(stored)}
+	syncer := &recordingChecklistSyncer{
+		docsByItem: map[string]*document.Document{
+			"item-untriggered": {ID: "doc-untriggered", TenantID: "tenant-1", Category: document.CategoryComprovante, FileType: "application/pdf"},
+			"item-already-done": {ID: "doc-done", TenantID: "tenant-1", Category: document.CategoryIdentidade, FileType: "image/png", ExtractionStatus: document.ExtractionCompleted},
+		},
+	}
+	var bus events.EventBus = events.NewInMemoryEventBus()
+	svc := NewDealService(repo, nil, nil, bus, nil).WithChecklistDocumentSync(syncer)
+
+	stats, err := svc.BackfillChecklistDocuments(pkgcontext.WithTenantID(context.Background(), "tenant-1"), "tenant-1")
+	require.NoError(t, err)
+	require.Equal(t, 2, stats.Documents)
+	require.Equal(t, []string{"doc-untriggered"}, syncer.publishIDs)
 }

@@ -98,7 +98,7 @@ func crmClientForServer(t *testing.T, serverURL string) *clients.CrmClient {
 // TestEnsureLeadForPhone_NilCRM verifica degradação silenciosa sem CRM.
 func TestEnsureLeadForPhone_NilCRM(t *testing.T) {
 	svc := service.NewOpenWALeadService(nil)
-	id, err := svc.EnsureLeadForPhone(context.Background(), "tenant-1", "+5511920897534")
+	id, err := svc.EnsureLeadForPhone(context.Background(), "tenant-1", "+5511999990001")
 	if err != nil {
 		t.Fatalf("expected nil error with nil CRM, got: %v", err)
 	}
@@ -113,7 +113,7 @@ func TestEnsureLeadForPhone_CreatesNewLead(t *testing.T) {
 	crm := crmClientForServer(t, srv.URL)
 	svc := service.NewOpenWALeadService(crm)
 
-	id, err := svc.EnsureLeadForPhone(context.Background(), "tenant-abc", "5511920897534")
+	id, err := svc.EnsureLeadForPhone(context.Background(), "tenant-abc", "5511999990001")
 	if err != nil {
 		t.Fatalf("EnsureLeadForPhone: %v", err)
 	}

@@ -9,8 +9,38 @@ const repoRoot = resolve(scriptDir, "../..");
 const docsRoot = resolve(repoRoot, "docs");
 const generatedPath = resolve(docsRoot, "architecture/generated/routes-events.md");
 const linkBaselinePath = resolve(docsRoot, ".linkcheck-baseline.json");
+const syncPublicScriptPath = resolve(repoRoot, "scripts/sync-public-repo.sh");
 const writeMode = process.argv.includes("--write");
 const writeLinkBaseline = process.argv.includes("--write-link-baseline");
+const isPublicMirror = !existsSync(resolve(repoRoot, "docker-compose.prod.yml"));
+
+function loadPrivateOnlyPaths() {
+  if (!existsSync(syncPublicScriptPath)) return [];
+  const raw = readFileSync(syncPublicScriptPath, "utf8");
+  const match = raw.match(/PRIVATE_ONLY_PATHS=\(([\s\S]*?)\)/);
+  if (!match) return [];
+  return [...match[1].matchAll(/"([^"]+)"/g)].map((m) => m[1].replace(/\/$/, ""));
+}
+
+const privateOnlyPaths = isPublicMirror ? loadPrivateOnlyPaths() : [];
+const alwaysGitignoredLinks = new Set(["go.work"]);
+
+function isExcludedInPublicMirror(sourceFile, target) {
+  const withoutLeadingSlash = target.replace(/^\//, "");
+  const candidateRels = [
+    relative(repoRoot, resolve(dirname(sourceFile), target)),
+    withoutLeadingSlash,
+    withoutLeadingSlash.replace(/^toca\//, ""),
+  ].map((p) => p.replace(/\\/g, "/"));
+  for (const rel of candidateRels) {
+    if (alwaysGitignoredLinks.has(rel)) return true;
+    if (!isPublicMirror) continue;
+    for (const ex of privateOnlyPaths) {
+      if (rel === ex || rel.startsWith(`${ex}/`)) return true;
+    }
+  }
+  return false;
+}
 
 // Diretórios que nunca contêm o que este script indexa (Go/Markdown) e que
 // podem estar em estados estranhos no checkout de quem desenvolve — um symlink
@@ -66,6 +96,7 @@ for (const file of markdownFiles) {
   for (const match of content.matchAll(/!?\[[^\]]*\]\(([^)]+)\)/g)) {
     const target = cleanLinkTarget(match[1]);
     if (target && !linkExists(file, target)) {
+      if (isExcludedInPublicMirror(file, target)) continue;
       const line = content.slice(0, match.index).split("\n").length;
       const id = `${rel}::${target}`;
       missingLinks.push(id);

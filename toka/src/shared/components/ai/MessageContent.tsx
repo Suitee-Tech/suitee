@@ -5,6 +5,9 @@ import remarkGfm from 'remark-gfm';
 import { JsonTable } from './JsonTable';
 import { MarkdownTable } from './MarkdownTable';
 import { enhanceChildrenWithMaskedValues, findRevealableToken, MaskedValue } from './MaskedValue';
+import { A2UISurface } from './a2ui/A2UISurface';
+import { buildA2UISurfacesFromEnvelopes, tryParseStrictA2UIPayload } from './a2ui/adapter';
+import { translateStatusTextPtBR, translateStatusTokenPtBR } from './components/chatConstants';
 import { normalizeAiPath } from '../../utils/aiPaths';
 import { maskPiiText } from '../../utils/pii-mask';
 import { safeExternalUrl } from '../../utils/sanitizeHtmlUrl';
@@ -89,11 +92,20 @@ function protectMaskedPiiForMarkdown(markdown: string, revealablePii?: Revealabl
     .join('');
 }
 
+function translateProseChildrenPtBR(children: React.ReactNode): React.ReactNode {
+  return React.Children.map(children, (child) => {
+    if (typeof child === 'string') {
+      return translateStatusTextPtBR(child);
+    }
+    return child;
+  });
+}
+
 function RevealableParagraph({ children }: { children?: React.ReactNode }) {
   const { revealablePii, conversationId } = useContext(MessageRevealContext);
   return (
     <p className="my-3 text-sm leading-relaxed text-foreground">
-      {enhanceChildrenWithMaskedValues(children, revealablePii, conversationId)}
+      {enhanceChildrenWithMaskedValues(translateProseChildrenPtBR(children), revealablePii, conversationId)}
     </p>
   );
 }
@@ -102,7 +114,7 @@ function RevealableStrong({ children }: { children?: React.ReactNode }) {
   const { revealablePii, conversationId } = useContext(MessageRevealContext);
   return (
     <strong className="font-semibold text-foreground">
-      {enhanceChildrenWithMaskedValues(children, revealablePii, conversationId)}
+      {enhanceChildrenWithMaskedValues(translateProseChildrenPtBR(children), revealablePii, conversationId)}
     </strong>
   );
 }
@@ -111,7 +123,7 @@ function RevealableTd({ children }: { children?: React.ReactNode }) {
   const { revealablePii, conversationId } = useContext(MessageRevealContext);
   return (
     <td className="border border-border/60 px-3 py-2 align-top break-words">
-      {enhanceChildrenWithMaskedValues(children, revealablePii, conversationId)}
+      {enhanceChildrenWithMaskedValues(translateProseChildrenPtBR(children), revealablePii, conversationId)}
     </td>
   );
 }
@@ -120,7 +132,7 @@ function RevealableLi({ children }: { children?: React.ReactNode }) {
   const { revealablePii, conversationId } = useContext(MessageRevealContext);
   return (
     <li className="leading-relaxed">
-      {enhanceChildrenWithMaskedValues(children, revealablePii, conversationId)}
+      {enhanceChildrenWithMaskedValues(translateProseChildrenPtBR(children), revealablePii, conversationId)}
     </li>
   );
 }
@@ -149,6 +161,13 @@ function RevealableCode({ children, className }: { children?: React.ReactNode; c
     if (MASKED_EMAIL_EXACT_RE.test(rawText)) {
       return <MaskedValue value={rawText} kind="always_masked" />;
     }
+    const trimmedCode = rawText.trim();
+    if (/^[A-Z][A-Z0-9_]{2,}$/.test(trimmedCode)) {
+      const translatedCode = translateStatusTokenPtBR(trimmedCode);
+      if (translatedCode !== trimmedCode) {
+        return <code className="rounded bg-muted px-1 py-0.5 font-mono text-caption break-all">{translatedCode}</code>;
+      }
+    }
   }
 
   return <code className="rounded bg-muted px-1 py-0.5 font-mono text-caption break-all">{children}</code>;
@@ -158,6 +177,26 @@ function RevealablePre({ children }: { children?: React.ReactNode }) {
   const { revealablePii, conversationId } = useContext(MessageRevealContext);
   const text = extractTextFromChildren(children).trim();
   if (text && isJsonArray(text)) {
+    const strictEnvs = tryParseStrictA2UIPayload(text, "pre-inline");
+    if (strictEnvs && strictEnvs.length > 0) {
+      const surfaces = buildA2UISurfacesFromEnvelopes(strictEnvs);
+      if (surfaces.length > 0) {
+        return (
+          <div className="space-y-3 my-2">
+            {surfaces.map((surface) => (
+              <A2UISurface
+                key={surface.surfaceId}
+                surface={surface}
+                revealablePii={revealablePii}
+                conversationId={conversationId}
+                onUpdateData={() => {}}
+                onAction={() => {}}
+              />
+            ))}
+          </div>
+        );
+      }
+    }
     return <JsonTable content={text} revealablePii={revealablePii} conversationId={conversationId} />;
   }
   return <pre className="overflow-x-auto rounded-lg bg-muted p-3 text-xs leading-relaxed">{maskPiiText(text)}</pre>;

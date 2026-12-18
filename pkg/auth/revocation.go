@@ -2,6 +2,8 @@ package auth
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"os"
 	"strconv"
@@ -34,11 +36,13 @@ import (
 
 const (
 	// DefaultMembershipRevocationTTL cobre a vida típica de um access token do
-	// Supabase (1h). Variável: MEMBERSHIP_REVOCATION_TTL.
+	// Supabase/Cognito (1h). Variável: MEMBERSHIP_REVOCATION_TTL.
 	DefaultMembershipRevocationTTL = time.Hour
 
-	revocationKeyPrefix = "revoked:"
-	revocationTTLEnv    = "MEMBERSHIP_REVOCATION_TTL"
+	revocationKeyPrefix      = "revoked:"
+	userRevocationKeyPrefix  = "revoked:user:"
+	tokenRevocationKeyPrefix = "revoked:tok:"
+	revocationTTLEnv         = "MEMBERSHIP_REVOCATION_TTL"
 
 	// SuspendedMembershipValue é a marca DURÁVEL de vínculo suspenso: bloqueia
 	// qualquer token enquanto existir (é limpa na reativação). Papel/perfil
@@ -75,6 +79,33 @@ type RevocationChecker interface {
 // conservador.
 type RevocationSinceChecker interface {
 	IsRevokedSince(ctx context.Context, tenantID, accountID string, issuedAt time.Time) (bool, error)
+}
+
+// UserSessionRevocationChecker verifica revogação em nível de conta/sessão
+// (logout individual via token hash, logout-all, troca/reset de senha,
+// desativação/exclusão de conta ou alteração de 2FA).
+type UserSessionRevocationChecker interface {
+	IsUserSessionRevoked(ctx context.Context, accountID, tokenHash string, issuedAt time.Time) (bool, error)
+}
+
+// UserRevocationKey retorna a chave Redis do corte por usuário (`revoked:user:{accountID}`).
+func UserRevocationKey(accountID string) string {
+	return userRevocationKeyPrefix + strings.TrimSpace(accountID)
+}
+
+// TokenRevocationKey retorna a chave Redis do access token revogado (`revoked:tok:{sha256}`).
+func TokenRevocationKey(tokenHash string) string {
+	return tokenRevocationKeyPrefix + strings.TrimSpace(tokenHash)
+}
+
+// HashToken devolve o SHA-256 em hex de um token bruto para chave de revogação.
+func HashToken(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(trimmed))
+	return hex.EncodeToString(sum[:])
 }
 
 // MembershipRevocationKey é a chave usada pelo gravador e pelo verificador.
@@ -173,6 +204,38 @@ func RevokeMembership(ctx context.Context, revoker MembershipRevoker, tenantID, 
 		strconv.FormatInt(time.Now().Unix()+1, 10), MembershipRevocationTTL())
 }
 
+// RevokeUserSessions invalida imediatamente todos os access tokens emitidos
+// anteriormente para `accountID` (logout-all, troca/reset de senha, mudança de 2FA).
+func RevokeUserSessions(ctx context.Context, revoker MembershipRevoker, accountID string) error {
+	accountID = strings.TrimSpace(accountID)
+	if revoker == nil || accountID == "" {
+		return nil
+	}
+	return revoker.Set(ctx, UserRevocationKey(accountID),
+		strconv.FormatInt(time.Now().Unix()+1, 10), MembershipRevocationTTL())
+}
+
+// SuspendUserAccount bloqueia qualquer token futuro/atual da conta de forma durável.
+func SuspendUserAccount(ctx context.Context, revoker MembershipRevoker, accountID string) error {
+	accountID = strings.TrimSpace(accountID)
+	if revoker == nil || accountID == "" {
+		return nil
+	}
+	return revoker.Set(ctx, UserRevocationKey(accountID), SuspendedMembershipValue, 0)
+}
+
+// RevokeAccessToken invalida imediatamente um único access token no logout individual.
+func RevokeAccessToken(ctx context.Context, revoker MembershipRevoker, accessToken string, ttl time.Duration) error {
+	hash := HashToken(accessToken)
+	if revoker == nil || hash == "" {
+		return nil
+	}
+	if ttl <= 0 {
+		ttl = MembershipRevocationTTL()
+	}
+	return revoker.Set(ctx, TokenRevocationKey(hash), "1", ttl)
+}
+
 // revocationMarkRevokesUntil lê a marca e responde se ela ainda corta um token
 // emitido em `issuedAt`.
 //
@@ -235,6 +298,44 @@ func (r *RedisRevocationChecker) IsRevokedSince(ctx context.Context, tenantID, a
 		return false, err
 	}
 	return revocationMarkRevokesUntil(raw, issuedAt), nil
+}
+
+// IsUserSessionRevoked consulta em um único MGET se o usuário sofreu corte de
+// sessões (ou suspensão/exclusão) OU se o access token específico foi revogado no logout.
+func (r *RedisRevocationChecker) IsUserSessionRevoked(ctx context.Context, accountID, tokenHash string, issuedAt time.Time) (bool, error) {
+	if r == nil || r.client == nil {
+		return false, nil
+	}
+	accountID = strings.TrimSpace(accountID)
+	tokenHash = strings.TrimSpace(tokenHash)
+	var keys []string
+	var userIdx, tokIdx = -1, -1
+	if accountID != "" {
+		userIdx = len(keys)
+		keys = append(keys, UserRevocationKey(accountID))
+	}
+	if tokenHash != "" {
+		tokIdx = len(keys)
+		keys = append(keys, TokenRevocationKey(tokenHash))
+	}
+	if len(keys) == 0 {
+		return false, nil
+	}
+	vals, err := r.client.MGet(ctx, keys...).Result()
+	if err != nil {
+		return false, err
+	}
+	if tokIdx >= 0 && tokIdx < len(vals) && vals[tokIdx] != nil {
+		if str, ok := vals[tokIdx].(string); ok && strings.TrimSpace(str) != "" {
+			return true, nil
+		}
+	}
+	if userIdx >= 0 && userIdx < len(vals) && vals[userIdx] != nil {
+		if str, ok := vals[userIdx].(string); ok && revocationMarkRevokesUntil(str, issuedAt) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 var (

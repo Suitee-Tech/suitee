@@ -254,6 +254,11 @@ func (h *LGPDHandler) DeleteMyAccount(c *gin.Context) {
 		},
 	})
 
+	originalEmail := ""
+	if h.authService != nil {
+		originalEmail = h.authService.CaptureAccountEmail(c.Request.Context(), userID)
+	}
+
 	// Executa anonymização cross-service. Cada Anonymizer registrado
 	// roda independente; falhas parciais são preservadas pro retry.
 	results := gdpr.AnonymizeAccount(c.Request.Context(), userID)
@@ -297,7 +302,7 @@ func (h *LGPDHandler) DeleteMyAccount(c *gin.Context) {
 	if h.authService != nil {
 		accessToken, _ := c.Get("auth_token")
 		tokenStr, _ := accessToken.(string)
-		h.authService.FinalizeAccountDeletion(c.Request.Context(), userID, tokenStr)
+		h.authService.FinalizeAccountDeletion(c.Request.Context(), userID, tokenStr, originalEmail)
 	}
 	clearRefreshCookieWithConfig(c, h.config, false)
 	clearRefreshCookieWithConfig(c, h.config, true)

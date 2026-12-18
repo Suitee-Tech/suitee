@@ -219,10 +219,12 @@ func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, not
 	//   GET    /api/v1/comm/whatsapp/session/events  → histórico de eventos (paginado)
 	if openwaSessionHandler != nil {
 		requireManageIntegrations := pkgauth.RequirePermission(permissionProvider, "settings:manage_integrations")
+		requireWhatsAppPlan := pkgmw.RequirePlanFeature(clients.NewFinancialClient(), "whatsapp", false, "Não foi possível confirmar o acesso do plano.")
 		waSession := v1.Group("/comm/whatsapp/session",
 			authMiddleware,
 			pkgauth.RejectFunctionalRole("cliente"),
 			requireManageIntegrations,
+			requireWhatsAppPlan,
 		)
 		{
 			waSession.GET("", openwaSessionHandler.GetSession)

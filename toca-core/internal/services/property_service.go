@@ -264,7 +264,7 @@ func (s *propertyService) GetByIDForTenant(ctx context.Context, tenantID, id str
 	if tenantID == "" {
 		return nil, errors.New("tenant_id required")
 	}
-	return s.repo.GetByID(ctx, id, tenantID)
+	return s.repo.GetByID(appCtx.WithTenantID(ctx, tenantID), id, tenantID)
 }
 
 func (s *propertyService) GetAll(ctx context.Context, filter property.PropertyFilter) ([]*property.Property, int64, error) {

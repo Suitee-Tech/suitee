@@ -1,6 +1,7 @@
 import { AlertCircle, Phone, Shield, Gavel, TrendingUp, Clock, RefreshCw } from 'lucide-react';
 import type { DelinquencyDashboard } from '../../services/delinquency.service';
 import { Button } from '../../ui/button';
+import { MetricValue } from '../../ui/metric-value';
 import { formatCurrencyBRL } from '../../utils/format';
 import { formatMetric, formatPercent } from './delinquencyUi';
 
@@ -74,22 +75,22 @@ export function DelinquencyKpis({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {cards.map((card) => (
-          <div key={card.label} className="bg-card p-5 rounded-xl border border-border shadow-sm flex flex-col gap-3">
-            <div className="flex items-center gap-3">
+          <div key={card.label} className="min-w-0 bg-card p-5 rounded-xl border border-border shadow-sm flex flex-col gap-3">
+            <div className="flex items-center gap-3 min-w-0">
               <div className="w-8 h-8 rounded-lg bg-muted flex items-center justify-center shrink-0">
                 <card.icon className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
               </div>
               <span className="text-xs font-medium text-muted-foreground truncate">{card.label}</span>
             </div>
-            <h2 className="text-2xl font-bold text-foreground tabular-nums whitespace-nowrap">
-              {loading ? (
+            {loading ? (
+              <h2 className="text-2xl font-bold text-foreground tabular-nums">
                 <span className="inline-block h-7 w-24 animate-pulse rounded-md bg-muted align-middle" aria-label={`Carregando ${card.label}`} />
-              ) : (
-                card.value
-              )}
-            </h2>
+              </h2>
+            ) : (
+              <MetricValue as="h2" value={card.value} size="lg" className="text-foreground" />
+            )}
             <p className="text-xs text-muted-foreground">
               {loading ? (
                 <span className="inline-block h-3.5 w-32 animate-pulse rounded bg-muted" />

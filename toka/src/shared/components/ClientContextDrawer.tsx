@@ -8,6 +8,7 @@ import { User, Briefcase, FileText, MessageSquare, Clock, Calendar, Wallet, Tick
 import { usePermissionsContext } from "../context/PermissionsContext";
 import { useNavigate } from "react-router";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
+import { MetricValue } from "../ui/metric-value";
 
 export function ClientContextDrawer({
   open,
@@ -264,19 +265,27 @@ export function ClientContextDrawer({
             {activeTab === "resumo" && (
               <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
                 {summaryCards.map((card) => (
-                  <div key={card.id} className="bg-card p-4 rounded-xl shadow-sm border border-border">
-                    <div className="text-muted-foreground text-sm mb-1 flex items-center gap-2">
-                      <card.icon className="w-4 h-4" /> {card.label}
+                  <div key={card.id} className="min-w-0 bg-card p-4 rounded-xl shadow-sm border border-border">
+                    <div className="text-muted-foreground text-sm mb-1 flex items-center gap-2 min-w-0">
+                      <card.icon className="w-4 h-4 shrink-0" /> <span className="truncate">{card.label}</span>
                     </div>
-                    <div
-                      className={clsx(
-                        "font-bold",
-                        typeof card.value === "number" ? "text-2xl" : "text-sm mt-2",
-                        card.tone === "danger" ? "text-status-critical" : "text-foreground",
-                      )}
-                    >
-                      {card.value}
-                    </div>
+                    {typeof card.value === "number" ? (
+                      <MetricValue
+                        as="div"
+                        value={card.value}
+                        size="lg"
+                        className={card.tone === "danger" ? "text-status-critical" : "text-foreground"}
+                      />
+                    ) : (
+                      <div
+                        className={clsx(
+                          "font-bold text-sm mt-2 break-words",
+                          card.tone === "danger" ? "text-status-critical" : "text-foreground",
+                        )}
+                      >
+                        {card.value}
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>

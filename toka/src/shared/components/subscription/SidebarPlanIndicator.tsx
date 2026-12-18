@@ -33,15 +33,15 @@ export interface PlanIndicatorView {
 
 const numberBR = new Intl.NumberFormat("pt-BR");
 
-/** "até 20 usuários, 1.000 leads e 3.000 imóveis" — destaque do que o plano libera. */
+/** "até 20 membros, 1.000 leads e 3.000 imóveis" — destaque do que o plano libera. */
 function limitsSummary(access: PlatformSubscriptionAccess): string {
   const limits = access.plan?.limits;
   if (!limits || (!limits.users && !limits.leads && !limits.properties)) return "";
-  return `até ${numberBR.format(limits.users)} usuários, ${numberBR.format(limits.leads)} leads e ${numberBR.format(limits.properties)} imóveis`;
+  return `até ${numberBR.format(limits.users)} membros, ${numberBR.format(limits.leads)} leads e ${numberBR.format(limits.properties)} imóveis`;
 }
 
 /** Recursos que o Pro acrescenta sobre o Starter, na voz do produto. */
-const PRO_GAIN = "portal do cliente, assinatura digital, relatórios com DIMOB e informes, inteligência e MCP";
+const PRO_GAIN = "WhatsApp, portais, portal do cliente, assinatura eletrônica, relatórios gerenciais e DRE, Suitee IA com OCR e MCP";
 
 export function planIndicatorView(
   access: PlatformSubscriptionAccess | null | undefined,
@@ -89,12 +89,13 @@ export function planIndicatorView(
   if (access.status === "TRIALING" && tier === "pro") {
     // O selo carrega o prazo: o rótulo já diz que o plano é o Pro, então o
     // espaço curto do menu vai para a informação que muda (os dias restantes).
+    const endingSoon = trialDays !== null && trialDays <= 3;
     return {
       kind: "trial",
       label: "Pro em teste",
       badge: trialDays !== null ? daysLabel(trialDays) : "PRO",
       detail: `Seu teste do Pro vai ${trialEnds}. Assine para manter ${PRO_GAIN}.`,
-      tone: "premium",
+      tone: endingSoon ? "warning" : "premium",
     };
   }
 
@@ -105,7 +106,7 @@ export function planIndicatorView(
       // detalhe nomeia o plano e o que ele acrescenta.
       label: "Fazer upgrade",
       badge: "PRO",
-      detail: `Seu teste do ${planName} vai ${trialEnds}. No Pro entram ${PRO_GAIN}, com limites 5x maiores.`,
+      detail: `Seu teste do ${planName} vai ${trialEnds}. No Pro entram ${PRO_GAIN}, além de limites ampliados.`,
       tone: "premium",
     };
   }
@@ -136,7 +137,7 @@ export function planIndicatorView(
       kind: "upgrade",
       label: "Fazer upgrade",
       badge: "PRO",
-      detail: `Você está no ${planName}${limits ? ` (${limits})` : ""}. O Pro libera ${PRO_GAIN}, com limites 5x maiores.`,
+      detail: `Você está no ${planName}${limits ? ` (${limits})` : ""}. O Pro libera ${PRO_GAIN}, além de limites ampliados.`,
       tone: "premium",
     };
   }

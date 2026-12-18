@@ -7,8 +7,11 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca-core/internal/domain/core/property"
 	service "github.com/oginoino/toca-core/internal/services"
+	"github.com/oginoino/toca/pkg/clients"
+	pkgctx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
+	pkgmw "github.com/oginoino/toca/pkg/middleware"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
 )
@@ -34,8 +37,16 @@ import (
 // a duplicate. Tracking the key in a durable cache is a future iteration —
 // for now we document the soft guarantee.
 type CaptacaoHandler struct {
-	service  service.PropertyService
-	eventBus events.EventBus
+	service         service.PropertyService
+	eventBus        events.EventBus
+	financialClient *clients.FinancialClient
+}
+
+// WithFinancialClient configures the platform subscription client used to enforce
+// plan property quotas during capture creation.
+func (h *CaptacaoHandler) WithFinancialClient(c *clients.FinancialClient) *CaptacaoHandler {
+	h.financialClient = c
+	return h
 }
 
 func NewCaptacaoHandler(svc service.PropertyService, eventBus events.EventBus) *CaptacaoHandler {
@@ -68,6 +79,12 @@ func (h *CaptacaoHandler) Capturar(c *gin.Context) {
 	var req CaptacaoRequest
 	if !validation.BindJSON(c, &req) {
 		return
+	}
+
+	if tenantID, err := pkgctx.GetTenantID(c.Request.Context()); err == nil {
+		if !pkgmw.CheckPlanQuota(c, h.financialClient, tenantID, "properties", "Não foi possível confirmar o limite de imóveis do seu plano.") {
+			return
+		}
 	}
 
 	// 1. Build + persist the property. Pre-fill owners and capturing brokers

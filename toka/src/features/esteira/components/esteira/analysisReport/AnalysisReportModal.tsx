@@ -16,6 +16,7 @@ import {
 import { toast } from "sonner";
 import { Button } from "../../../../../shared/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../../../../../shared/ui/dialog";
+import { MetricValue } from "../../../../../shared/ui/metric-value";
 import { saveBlobFile } from "../../../../../shared/utils/downloadFile";
 import { StatusPill, type StatusTone } from "../PanelPrimitives";
 import {
@@ -286,13 +287,11 @@ export function AnalysisReportModal({
                   {report.kpis.completionPct}%
                 </text>
               </svg>
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <p className="text-micro font-bold uppercase tracking-wide text-muted-foreground">
                   Prontidão da análise
                 </p>
-                <p className="mt-0.5 text-xl font-bold tabular-nums text-foreground">
-                  {report.kpis.completedCriteria}/{report.kpis.totalCriteria}
-                </p>
+                <MetricValue value={`${report.kpis.completedCriteria}/${report.kpis.totalCriteria}`} size="md" wrapperClassName="mt-0.5" className="text-foreground" />
                 <p className="text-caption text-muted-foreground">
                   critérios atendidos no momento
                 </p>
@@ -304,39 +303,46 @@ export function AnalysisReportModal({
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:col-span-7">
-              <div className="rounded-2xl border border-border bg-card p-3.5 shadow-sm">
+              <div className="min-w-0 rounded-2xl border border-border bg-card p-3.5 shadow-sm">
                 <p className="text-micro font-bold uppercase tracking-wide text-muted-foreground">Partes</p>
-                <p className="mt-1 text-xl font-bold tabular-nums text-foreground">{report.kpis.partiesCount}</p>
+                <MetricValue value={report.kpis.partiesCount} size="md" wrapperClassName="mt-1" className="text-foreground" />
                 <p className="mt-1 text-micro text-muted-foreground">
                   {report.kpis.evidencesCount} comprovante(s) anexado(s)
                 </p>
               </div>
-              <div className="rounded-2xl border border-border bg-card p-3.5 shadow-sm">
+              <div className="min-w-0 rounded-2xl border border-border bg-card p-3.5 shadow-sm">
                 <p className="text-micro font-bold uppercase tracking-wide text-muted-foreground">Score médio</p>
-                <p className="mt-1 text-xl font-bold tabular-nums text-foreground">
-                  {report.kpis.averageScore !== null ? `${report.kpis.averageScore}` : "—"}
-                </p>
+                <MetricValue
+                  value={report.kpis.averageScore !== null ? `${report.kpis.averageScore}` : "—"}
+                  size="md"
+                  wrapperClassName="mt-1"
+                  className="text-foreground"
+                />
                 <p className="mt-1 text-micro text-muted-foreground">
                   {report.scoreTiers.favorable} favorável · {report.scoreTiers.risk} risco elevado
                 </p>
               </div>
-              <div className="rounded-2xl border border-border bg-card p-3.5 shadow-sm">
+              <div className="min-w-0 rounded-2xl border border-border bg-card p-3.5 shadow-sm">
                 <p className="text-micro font-bold uppercase tracking-wide text-muted-foreground">Checklist</p>
-                <p className="mt-1 text-xl font-bold tabular-nums text-foreground">
-                  {report.checklistBreakdown.approved}/{report.checklistBreakdown.total}
-                </p>
+                <MetricValue
+                  value={`${report.checklistBreakdown.approved}/${report.checklistBreakdown.total}`}
+                  size="md"
+                  wrapperClassName="mt-1"
+                  className="text-foreground"
+                />
                 <p className="mt-1 text-micro text-muted-foreground">
                   {report.kpis.checklistPct}% aprovado · {report.checklistBreakdown.solicitedPending} solicitado(s)
                 </p>
               </div>
-              <div className="rounded-2xl border border-border bg-card p-3.5 shadow-sm">
+              <div className="min-w-0 rounded-2xl border border-border bg-card p-3.5 shadow-sm">
                 <p className="text-micro font-bold uppercase tracking-wide text-muted-foreground">Renda declarada</p>
-                <p
-                  className="mt-1 text-lg font-bold tabular-nums text-foreground"
+                <MetricValue
+                  value={report.kpis.totalMonthlyIncomeFormatted}
+                  size="sm"
+                  wrapperClassName="mt-1"
+                  className="text-foreground"
                   title={report.kpis.totalMonthlyIncomeFormatted}
-                >
-                  {report.kpis.totalMonthlyIncomeFormatted}
-                </p>
+                />
                 <p className="mt-1 text-micro text-muted-foreground">
                   {report.kpis.declaredIncomeParties} de {report.kpis.partiesCount} parte(s)
                 </p>

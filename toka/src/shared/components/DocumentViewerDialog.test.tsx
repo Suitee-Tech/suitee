@@ -324,4 +324,25 @@ describe("DocumentViewerDialog DOCX preview", () => {
     });
     expect(screen.getByText("Não foi possível abrir este documento")).toBeInTheDocument();
   });
+
+  it("identifica imagem por magic bytes quando rota privada responde application/octet-stream", async () => {
+    fetchPrivateContentMock.mockResolvedValueOnce({
+      blob: new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10])], {
+        type: "application/octet-stream",
+      }),
+      contentType: "application/octet-stream",
+    });
+
+    render(
+      <DocumentViewerDialog
+        open
+        onOpenChange={vi.fn()}
+        url={`${window.location.origin}/api/v1/deals/deal-1/checklist/item-1/download`}
+        title="RG (Foto)"
+      />,
+    );
+
+    const img = await screen.findByRole("img", { name: "RG (Foto)" });
+    expect(img).toHaveAttribute("src", "blob:viewer-conteudo-privado");
+  });
 });

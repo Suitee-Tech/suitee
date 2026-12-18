@@ -232,15 +232,16 @@ func (f *fakeEngagement) ListLeads(context.Context, string, int64, int64) ([]sit
 }
 
 type fakeProjection struct {
-	ensured     int
-	upserts     int
-	unpublish   int
-	revalid     int
-	pages       int
-	tenantID    string
-	lastEnabled bool
-	lastPaths   []string
-	err         error
+	ensured          int
+	upserts          int
+	unpublish        int
+	revalid          int
+	pages            int
+	tenantID         string
+	lastEnabled      bool
+	lastPaths        []string
+	revalidatedSlugs []string
+	err              error
 }
 
 func (f *fakeProjection) EnsureTenant(_ context.Context, s *site.Site) (string, error) {
@@ -271,8 +272,9 @@ func (f *fakeProjection) UpsertPage(context.Context, *site.Site, site.Page) erro
 	return f.err
 }
 
-func (f *fakeProjection) Revalidate(_ context.Context, _ string, paths []string) error {
+func (f *fakeProjection) Revalidate(_ context.Context, slug string, paths []string) error {
 	f.revalid++
+	f.revalidatedSlugs = append(f.revalidatedSlugs, slug)
 	f.lastPaths = paths
 	return nil
 }

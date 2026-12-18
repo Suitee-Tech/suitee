@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { type PortalTransfer } from "../../services/portal.service";
+import { MetricValue } from "../../../../shared/ui/metric-value";
 import { formatCurrencyBRL } from "./repassesHelpers";
 
 export function SummaryCard({ transfers }: { transfers: PortalTransfer[] }) {
@@ -21,9 +22,9 @@ export function SummaryCard({ transfers }: { transfers: PortalTransfer[] }) {
   }, [transfers]);
 
   return (
-    <div className="bg-foreground rounded-3xl p-6 shadow-md text-white">
+    <div className="min-w-0 bg-foreground rounded-3xl p-6 shadow-md text-white">
       <p className="text-label text-muted-foreground/70 font-medium mb-1">Total recebido (filtro atual)</p>
-      <h2 className="text-4xl font-bold tracking-tight leading-tight mb-1">{formatCurrencyBRL(totals.processed)}</h2>
+      <MetricValue as="h2" value={formatCurrencyBRL(totals.processed)} size="hero" wrapperClassName="mb-1" className="text-white" />
       <p className="text-sm text-muted-foreground/70">
         {totals.processedCount} repasse{totals.processedCount === 1 ? "" : "s"} processado
         {totals.processedCount === 1 ? "" : "s"}

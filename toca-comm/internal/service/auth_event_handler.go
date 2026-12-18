@@ -157,6 +157,67 @@ func (h *AuthEventHandler) HandleOTPRequested(ctx context.Context, event events.
 	return nil
 }
 
+type EmailVerificationRequestedEvent struct {
+	Email string `json:"email"`
+	Code  string `json:"code"`
+}
+
+func (h *AuthEventHandler) HandleEmailVerificationRequested(ctx context.Context, event events.Event) error {
+	payloadBytes, err := json.Marshal(event.Payload())
+	if err != nil {
+		return err
+	}
+
+	var data EmailVerificationRequestedEvent
+	if err := json.Unmarshal(payloadBytes, &data); err != nil {
+		return err
+	}
+
+	logger.Info("Processing email verification request event", "email", data.Email)
+	return h.emailService.SendVerificationCodeEmail(ctx, data.Email, data.Code)
+}
+
+type MFACodeRequestedEvent struct {
+	Email   string `json:"email"`
+	Code    string `json:"code"`
+	Purpose string `json:"purpose"`
+}
+
+func (h *AuthEventHandler) HandleMFACodeRequested(ctx context.Context, event events.Event) error {
+	payloadBytes, err := json.Marshal(event.Payload())
+	if err != nil {
+		return err
+	}
+
+	var data MFACodeRequestedEvent
+	if err := json.Unmarshal(payloadBytes, &data); err != nil {
+		return err
+	}
+
+	logger.Info("Processing MFA security code request event", "email", data.Email, "purpose", data.Purpose)
+	return h.emailService.SendSecurityCodeEmail(ctx, data.Email, data.Code)
+}
+
+type PortalActivationRequestedEvent struct {
+	Email string `json:"email"`
+	Code  string `json:"code"`
+}
+
+func (h *AuthEventHandler) HandlePortalActivationRequested(ctx context.Context, event events.Event) error {
+	payloadBytes, err := json.Marshal(event.Payload())
+	if err != nil {
+		return err
+	}
+
+	var data PortalActivationRequestedEvent
+	if err := json.Unmarshal(payloadBytes, &data); err != nil {
+		return err
+	}
+
+	logger.Info("Processing portal activation request event", "email", data.Email)
+	return h.emailService.SendPortalActivationEmail(ctx, data.Email, data.Code)
+}
+
 type ClientInvitedEvent struct {
 	Email      string `json:"email"`
 	ClientName string `json:"name"`

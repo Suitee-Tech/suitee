@@ -238,9 +238,16 @@ func (s *OpenWAService) GetSessionStatus(ctx context.Context, tenantID string) (
 		}
 	}
 
-	// 4. Atualizar cache Redis (best-effort).
+	// 4. Atualizar cache Redis apenas quando CONNECTED (best-effort).
+	// Estados transitórios (QR_REQUIRED / LOADING / DISCONNECTED) NÃO devem ser
+	// cacheados no Redis porque Fix S1 omite qr_code do cache — cachear QR_REQUIRED
+	// faria o polling retornar qr_code vazio pelos próximos 30s e apagar o QR da tela.
 	if s.redis != nil {
-		s.setSessionCache(ctx, tenantID, sess)
+		if sess.Status == clients.OpenWASessionStatusConnected {
+			s.setSessionCache(ctx, tenantID, sess)
+		} else {
+			s.deleteSessionCache(ctx, tenantID)
+		}
 	}
 
 	return sess, nil
@@ -310,8 +317,9 @@ func (s *OpenWAService) DeleteSession(ctx context.Context, tenantID string) erro
 	if !s.IsConfigured() {
 		return fmt.Errorf("%w: openwa service not configured", clients.ErrOpenWANotConfigured)
 	}
-	if err := s.client.DeleteSession(ctx, tenantID); err != nil {
-		return err
+	deleteErr := s.client.DeleteSession(ctx, tenantID)
+	if deleteErr != nil && !errors.Is(deleteErr, clients.ErrOpenWASessionNotFound) {
+		return deleteErr
 	}
 
 	// Remover do DB (best-effort — falha não bloqueia retorno).
@@ -337,7 +345,7 @@ func (s *OpenWAService) DeleteSession(ctx context.Context, tenantID string) erro
 		s.deleteSessionCache(ctx, tenantID)
 	}
 
-	return nil
+	return deleteErr
 }
 
 // BaseURL retorna a URL base do OpenWA configurada (para logs/healthcheck).

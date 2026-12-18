@@ -270,3 +270,29 @@ api_types.ts
 
 .agents/
 skills-lock.json
+
+# Terraform
+infra/terraform/*.tfvars
+infra/terraform/**/*.tfvars
+infra/terraform/**/*.tfvars.*
+infra/terraform/*.tfstate
+infra/terraform/*.tfstate.*
+infra/terraform/**/*.tfstate
+infra/terraform/**/*.tfstate.*
+infra/terraform/backend.hcl
+infra/terraform/**/backend.hcl
+*.tfstate
+*.tfstate.*
+infra/terraform/.terraform/
+infra/terraform/.terraform.lock.hcl
+infra/terraform/tfplan
+infra/terraform/*.tfplan
+infra/terraform/.tfplan
+infra/terraform/.env*
+infra/terraform/**/.terraform-build/
+
+# Exportações / projeções comerciais privadas
+projecao*.pdf
+projecoes*.pdf
+projecao*.docx
+projecoes*.docx

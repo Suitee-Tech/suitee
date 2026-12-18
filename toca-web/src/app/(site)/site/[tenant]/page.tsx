@@ -27,7 +27,8 @@ export async function generateMetadata(): Promise<Metadata> {
     fallbackTitle: 'Imóveis',
     fallbackDescription: `Encontre casas, apartamentos e terrenos com ${tenantDisplayName(context.tenant)}.`,
   })
-  const customTitle = page?.seo?.metaTitle?.trim()
+  const customTitle =
+    context.entitlement?.customSeo !== false ? page?.seo?.metaTitle?.trim() : undefined
   const pageTitle = customTitle || page?.title?.trim() || 'Imóveis'
   const absoluteTitle = customTitle
     ? customTitle

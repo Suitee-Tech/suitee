@@ -4,7 +4,7 @@ import { planAddsBenefits, planRemovesBenefits, type PlatformPlan } from "./plat
 const plan = (over: Partial<PlatformPlan>): PlatformPlan => ({
   tier: "pro",
   name: "Pro",
-  amount_cents: 98700,
+  amount_cents: 9700,
   cycle: "MONTHLY",
   description: "",
   limits: { leads: 1000, properties: 3000, users: 20 },
@@ -14,9 +14,9 @@ const plan = (over: Partial<PlatformPlan>): PlatformPlan => ({
   ...over,
 });
 
-const starter = plan({ tier: "starter", name: "Starter", amount_cents: 49700, limits: { leads: 200, properties: 500, users: 5 }, features: ["crm"] });
+const starter = plan({ tier: "starter", name: "Starter", amount_cents: 4900, limits: { leads: 200, properties: 500, users: 5 }, features: ["crm"] });
 const pro = plan({});
-const proAnual = plan({ cycle: "ANNUALLY", amount_cents: 947520 });
+const proAnual = plan({ cycle: "ANNUALLY", amount_cents: 93120 });
 const proComMaisLeads = plan({ limits: { leads: 1500, properties: 3000, users: 20 } });
 const proSemFeatures = plan({ features: undefined });
 const proComRecursoAMais = plan({ features: ["crm", "client_portal", "reports"] });

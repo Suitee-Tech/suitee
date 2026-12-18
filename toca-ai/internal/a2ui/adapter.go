@@ -40,7 +40,8 @@ type CardDetail struct {
 
 var (
 	suiteeCardsFenceRe = regexp.MustCompile("(?s)```suitee_cards\\s*([\\s\\S]*?)```")
-	suiteeA2UIFenceRe  = regexp.MustCompile("(?s)```suitee_a2ui\\s*([\\s\\S]*?)```")
+	suiteeA2UIFenceRe  = regexp.MustCompile("(?s)```(?:suitee_a2ui|a2ui)\\s*([\\s\\S]*?)```")
+	jsonA2UIFenceRe    = regexp.MustCompile("(?s)```json\\s*([\\s\\S]*?)```")
 )
 
 // IsEnabled reports whether native A2UI v1.0 surface generation and streaming are active
@@ -187,6 +188,20 @@ func ExtractAndBuildSurfaces(surfacePrefix string, content string) (string, []En
 		return ""
 	})
 
+	cleaned = jsonA2UIFenceRe.ReplaceAllStringFunc(cleaned, func(full string) string {
+		matches := jsonA2UIFenceRe.FindStringSubmatch(full)
+		if len(matches) < 2 {
+			return full
+		}
+		parsedEnvs, ok := parseStrictOrFlatA2UIEnvelopes(strings.TrimSpace(matches[1]), fmt.Sprintf("%s-s%d", prefix, surfaceIdx))
+		if !ok {
+			return full
+		}
+		surfaceIdx++
+		envelopes = append(envelopes, parsedEnvs...)
+		return ""
+	})
+
 	cardMatches := suiteeCardsFenceRe.FindAllStringSubmatch(cleaned, -1)
 	for _, m := range cardMatches {
 		if len(m) < 2 {
@@ -321,6 +336,21 @@ func normalizeComponentFields(comp map[string]any) {
 	if comp == nil {
 		return
 	}
+	if props, ok := comp["props"].(map[string]any); ok {
+		for k, v := range props {
+			if _, exists := comp[k]; !exists {
+				comp[k] = v
+			}
+		}
+		delete(comp, "props")
+	}
+	if stringFromAny(comp["component"]) == "" {
+		if typ := firstNonEmptyStr(stringFromAny(comp["type"]), stringFromAny(comp["kind"])); typ != "" {
+			comp["component"] = typ
+			delete(comp, "type")
+			delete(comp, "kind")
+		}
+	}
 	name := stringFromAny(comp["component"])
 	switch name {
 	case "SuiteeMetricCard":
@@ -341,7 +371,18 @@ func normalizeComponentFields(comp map[string]any) {
 			comp["value"] = "—"
 		}
 	case "Button":
+		if stringFromAny(comp["label"]) == "" {
+			if lbl := firstNonEmptyStr(stringFromAny(comp["title"]), stringFromAny(comp["text"])); lbl != "" {
+				comp["label"] = lbl
+			}
+		}
 		normalizeButtonAction(comp)
+	case "Text":
+		if stringFromAny(comp["text"]) == "" {
+			if txt := firstNonEmptyStr(stringFromAny(comp["content"]), stringFromAny(comp["label"]), stringFromAny(comp["value"])); txt != "" {
+				comp["text"] = txt
+			}
+		}
 	case "SuiteePropertyCard":
 		if op := stringFromAny(comp["open_path"]); op != "" && stringFromAny(comp["openPath"]) == "" {
 			comp["openPath"] = op
@@ -633,7 +674,7 @@ func parseA2UIJSONEnvelopes(raw string, fallbackSurfaceID string) ([]Envelope, b
 			if env.UpdateComponents.SurfaceID == "" {
 				env.UpdateComponents.SurfaceID = env.SurfaceID
 			}
-			env.UpdateComponents.Components = normalizeTabsAndComponents(env.UpdateComponents.Components)
+			env.UpdateComponents.Components = ensureRootAndComponentIDs(normalizeTabsAndComponents(env.UpdateComponents.Components))
 		}
 		if env.UpdateDataModel != nil && env.UpdateDataModel.SurfaceID == "" {
 			env.UpdateDataModel.SurfaceID = env.SurfaceID
@@ -641,6 +682,10 @@ func parseA2UIJSONEnvelopes(raw string, fallbackSurfaceID string) ([]Envelope, b
 		if env.DeleteSurface != nil && env.DeleteSurface.SurfaceID == "" {
 			env.DeleteSurface.SurfaceID = env.SurfaceID
 		}
+	}
+
+	if parsed, ok := parseFlatOperationEnvelopes(raw, fallbackSurfaceID, normalize); ok {
+		return parsed, true
 	}
 
 	if strings.HasPrefix(raw, "[") {
@@ -671,4 +716,340 @@ func parseA2UIJSONEnvelopes(raw string, fallbackSurfaceID string) ([]Envelope, b
 		}
 	}
 	return parseShorthandEnvelopes(raw, fallbackSurfaceID)
+}
+
+var flatContainerComponents = map[string]bool{
+	"Column": true,
+	"Row":    true,
+	"Card":   true,
+	"List":   true,
+	"Tabs":   true,
+	"Modal":  true,
+}
+
+func ensureRootAndComponentIDs(comps []map[string]any) []map[string]any {
+	if len(comps) == 0 {
+		return comps
+	}
+	hasRoot := false
+	hasContainer := false
+	allMetrics := true
+	ids := make([]string, 0, len(comps))
+	for i, c := range comps {
+		if c == nil {
+			continue
+		}
+		normalizeComponentFields(c)
+		id := stringFromAny(c["id"])
+		if id == "" {
+			id = fmt.Sprintf("c%d", i)
+			c["id"] = id
+		}
+		if id == "root" {
+			hasRoot = true
+		}
+		compName := stringFromAny(c["component"])
+		if flatContainerComponents[compName] {
+			hasContainer = true
+		}
+		if compName != "SuiteeMetricCard" {
+			allMetrics = false
+		}
+		ids = append(ids, id)
+	}
+	if !hasRoot && !hasContainer && len(ids) > 1 {
+		rootType := "Column"
+		if allMetrics && len(ids) <= 4 {
+			rootType = "Row"
+		}
+		out := make([]map[string]any, 0, len(comps)+1)
+		out = append(out, map[string]any{
+			"id":        "root",
+			"component": rootType,
+			"children":  ids,
+		})
+		out = append(out, comps...)
+		return out
+	}
+	return comps
+}
+
+func normalizeFlatOpName(raw string) string {
+	switch strings.ToLower(strings.NewReplacer("_", "", "-", "", " ", "").Replace(strings.TrimSpace(raw))) {
+	case "createsurface":
+		return "createSurface"
+	case "updatecomponents":
+		return "updateComponents"
+	case "updatedatamodel":
+		return "updateDataModel"
+	case "deletesurface":
+		return "deleteSurface"
+	default:
+		return ""
+	}
+}
+
+func mapSliceFromAny(v any) []map[string]any {
+	switch arr := v.(type) {
+	case []map[string]any:
+		return arr
+	case []any:
+		out := make([]map[string]any, 0, len(arr))
+		for _, entry := range arr {
+			if m, ok := entry.(map[string]any); ok {
+				out = append(out, m)
+			}
+		}
+		return out
+	default:
+		return nil
+	}
+}
+
+func flatItemToCanonicalEnvelopes(item map[string]any, resolvedSID *string, fallbackSID string) ([]map[string]any, bool) {
+	if item == nil {
+		return nil, false
+	}
+	for _, opField := range []string{"createSurface", "updateComponents", "updateDataModel", "deleteSurface"} {
+		if _, hasNested := item[opField]; hasNested {
+			sid := firstNonEmptyStr(stringFromAny(item["surfaceId"]), stringFromAny(item["surface_id"]), *resolvedSID, fallbackSID)
+			*resolvedSID = sid
+			copied := make(map[string]any, len(item))
+			for k, v := range item {
+				copied[k] = v
+			}
+			copied["surfaceId"] = sid
+			return []map[string]any{copied}, true
+		}
+	}
+
+	op := normalizeFlatOpName(firstNonEmptyStr(
+		stringFromAny(item["type"]),
+		stringFromAny(item["op"]),
+		stringFromAny(item["operation"]),
+		stringFromAny(item["kind"]),
+	))
+	if op == "" {
+		return nil, false
+	}
+
+	sid := firstNonEmptyStr(stringFromAny(item["surfaceId"]), stringFromAny(item["surface_id"]), *resolvedSID, fallbackSID)
+	*resolvedSID = sid
+	ver := firstNonEmptyStr(stringFromAny(item["version"]), ProtocolVersion)
+	cat := firstNonEmptyStr(stringFromAny(item["catalogId"]), stringFromAny(item["catalog_id"]), CatalogID)
+
+	out := make([]map[string]any, 0, 2)
+	switch op {
+	case "createSurface":
+		cs := map[string]any{
+			"surfaceId": sid,
+			"catalogId": cat,
+		}
+		if title := firstNonEmptyStr(stringFromAny(item["title"]), stringFromAny(item["label"])); title != "" {
+			cs["title"] = title
+		}
+		out = append(out, map[string]any{
+			"version":       ver,
+			"catalogId":     cat,
+			"surfaceId":     sid,
+			"createSurface": cs,
+		})
+		if comps := mapSliceFromAny(item["components"]); len(comps) > 0 {
+			out = append(out, map[string]any{
+				"version":   ver,
+				"catalogId": cat,
+				"surfaceId": sid,
+				"updateComponents": map[string]any{
+					"surfaceId":  sid,
+					"components": ensureRootAndComponentIDs(normalizeTabsAndComponents(comps)),
+				},
+			})
+		}
+		if data, ok := item["data"].(map[string]any); ok && len(data) > 0 {
+			out = append(out, map[string]any{
+				"version":   ver,
+				"catalogId": cat,
+				"surfaceId": sid,
+				"updateDataModel": map[string]any{
+					"surfaceId": sid,
+					"path":      firstNonEmptyStr(stringFromAny(item["path"]), "/"),
+					"data":      data,
+				},
+			})
+		}
+	case "updateComponents":
+		comps := mapSliceFromAny(item["components"])
+		if len(comps) == 0 {
+			return nil, false
+		}
+		out = append(out, map[string]any{
+			"version":   ver,
+			"catalogId": cat,
+			"surfaceId": sid,
+			"updateComponents": map[string]any{
+				"surfaceId":  sid,
+				"components": ensureRootAndComponentIDs(normalizeTabsAndComponents(comps)),
+			},
+		})
+	case "updateDataModel":
+		data, ok := item["data"].(map[string]any)
+		if !ok {
+			data, ok = item["model"].(map[string]any)
+		}
+		if !ok {
+			data, ok = item["contents"].(map[string]any)
+		}
+		if !ok {
+			return nil, false
+		}
+		dm := map[string]any{
+			"surfaceId": sid,
+			"data":      data,
+		}
+		if p := firstNonEmptyStr(stringFromAny(item["path"]), stringFromAny(item["pointer"])); p != "" {
+			dm["path"] = p
+		}
+		out = append(out, map[string]any{
+			"version":         ver,
+			"catalogId":       cat,
+			"surfaceId":       sid,
+			"updateDataModel": dm,
+		})
+	case "deleteSurface":
+		out = append(out, map[string]any{
+			"version":   ver,
+			"catalogId": cat,
+			"surfaceId": sid,
+			"deleteSurface": map[string]any{
+				"surfaceId": sid,
+			},
+		})
+	}
+	return out, len(out) > 0
+}
+
+func parseFlatOperationEnvelopes(raw string, fallbackSurfaceID string, normalize func(*Envelope)) ([]Envelope, bool) {
+	resolvedSID := fallbackSurfaceID
+	var rawItems []map[string]any
+	if strings.HasPrefix(raw, "[") {
+		if err := json.Unmarshal([]byte(raw), &rawItems); err != nil || len(rawItems) == 0 {
+			return nil, false
+		}
+	} else if strings.HasPrefix(raw, "{") {
+		var single map[string]any
+		if err := json.Unmarshal([]byte(raw), &single); err != nil {
+			return nil, false
+		}
+		rawItems = []map[string]any{single}
+	} else {
+		return nil, false
+	}
+
+	hasFlatOp := false
+	for _, it := range rawItems {
+		if normalizeFlatOpName(firstNonEmptyStr(
+			stringFromAny(it["type"]),
+			stringFromAny(it["op"]),
+			stringFromAny(it["operation"]),
+			stringFromAny(it["kind"]),
+		)) != "" {
+			hasFlatOp = true
+			break
+		}
+	}
+	if !hasFlatOp {
+		return nil, false
+	}
+
+	canonicalMaps := make([]map[string]any, 0, len(rawItems))
+	for _, it := range rawItems {
+		converted, ok := flatItemToCanonicalEnvelopes(it, &resolvedSID, fallbackSurfaceID)
+		if !ok {
+			return nil, false
+		}
+		canonicalMaps = append(canonicalMaps, converted...)
+	}
+
+	encoded, err := json.Marshal(canonicalMaps)
+	if err != nil {
+		return nil, false
+	}
+	var list []Envelope
+	if err := json.Unmarshal(encoded, &list); err != nil || len(list) == 0 {
+		return nil, false
+	}
+	valid := make([]Envelope, 0, len(list))
+	for i := range list {
+		normalize(&list[i])
+		if err := ValidateEnvelope(list[i]); err != nil {
+			return nil, false
+		}
+		valid = append(valid, list[i])
+	}
+	return valid, len(valid) > 0
+}
+
+var strictCustomA2UIComponents = map[string]bool{
+	"SuiteeMetricCard":     true,
+	"SuiteePropertyCard":   true,
+	"SuiteeChartCard":      true,
+	"SuiteeSensitiveField": true,
+}
+
+func parseStrictOrFlatA2UIEnvelopes(raw string, fallbackSurfaceID string) ([]Envelope, bool) {
+	if raw == "" {
+		return nil, false
+	}
+	var items []map[string]any
+	if strings.HasPrefix(raw, "[") {
+		if err := json.Unmarshal([]byte(raw), &items); err != nil || len(items) == 0 {
+			return nil, false
+		}
+	} else if strings.HasPrefix(raw, "{") {
+		var single map[string]any
+		if err := json.Unmarshal([]byte(raw), &single); err != nil {
+			return nil, false
+		}
+		items = []map[string]any{single}
+	} else {
+		return nil, false
+	}
+
+	isStrictA2UI := false
+	for _, it := range items {
+		if normalizeFlatOpName(firstNonEmptyStr(
+			stringFromAny(it["type"]),
+			stringFromAny(it["op"]),
+			stringFromAny(it["operation"]),
+			stringFromAny(it["kind"]),
+		)) != "" {
+			isStrictA2UI = true
+			break
+		}
+		if _, has := it["createSurface"]; has {
+			isStrictA2UI = true
+			break
+		}
+		if _, has := it["updateComponents"]; has {
+			isStrictA2UI = true
+			break
+		}
+		if _, has := it["updateDataModel"]; has {
+			isStrictA2UI = true
+			break
+		}
+		if _, has := it["deleteSurface"]; has {
+			isStrictA2UI = true
+			break
+		}
+		compName := firstNonEmptyStr(stringFromAny(it["component"]), stringFromAny(it["type"]), stringFromAny(it["kind"]))
+		if strictCustomA2UIComponents[compName] {
+			isStrictA2UI = true
+			break
+		}
+	}
+	if !isStrictA2UI {
+		return nil, false
+	}
+	return parseA2UIJSONEnvelopes(raw, fallbackSurfaceID)
 }

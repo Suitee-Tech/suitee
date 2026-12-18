@@ -84,8 +84,8 @@ func (r receiptRepo) TenantIdentity(context.Context, string) (string, string, er
 
 func TestPlatformSubscriptionReceiptIsATenantDocument(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	plan := &ps.Plan{Tier: "starter", Name: "Starter", Cycle: "MONTHLY", AmountCents: 49700}
-	paid := &ps.Payment{ID: "card_1", SubscriptionID: "subs_1", AmountCents: 49700, PaidAt: time.Date(2026, 10, 3, 12, 0, 0, 0, time.UTC)}
+	plan := &ps.Plan{Tier: "starter", Name: "Starter", Cycle: "MONTHLY", AmountCents: 4900}
+	paid := &ps.Payment{ID: "card_1", SubscriptionID: "subs_1", AmountCents: 4900, PaidAt: time.Date(2026, 10, 3, 12, 0, 0, 0, time.UTC)}
 	handler := func(repo ps.Repository) *PlatformSubscriptionHandler {
 		return &PlatformSubscriptionHandler{Service: &service.PlatformSubscriptionService{Repo: repo, Enabled: true, DevMode: true}}
 	}

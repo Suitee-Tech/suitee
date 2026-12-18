@@ -85,7 +85,12 @@ type CORSConfig struct {
 }
 
 type JWTConfig struct {
-	SupabaseJWKSURL        string // NOVO: URL do JWKS do Supabase
+	// SupabaseJWKSURL é a URL do JWKS usada para validar tokens JWT.
+	// Em produção AWS com Cognito aponta para:
+	//   https://cognito-idp.<region>.amazonaws.com/<pool_id>/.well-known/jwks.json
+	// Em desenvolvimento local com Supabase CLI é derivada de SUPABASE_URL.
+	// Configurável diretamente via JWKS_URL (tem precedência sobre SUPABASE_URL).
+	SupabaseJWKSURL        string
 	Issuer                 string
 	Audience               string
 	Expiration             time.Duration
@@ -103,17 +108,26 @@ func LoadBaseConfig() BaseConfig {
 	appEnv := GetEnv("APP_ENV", "development")
 	appMode := GetEnv("APP_MODE", "debug")
 
-	// Supabase URL e Configurações
-	supabaseJWKSURL := GetEnv("SUPABASE_JWKS_URL", "")
-	if supabaseJWKSURL == "" {
+	// JWKS URL — resolve com a seguinte precedência:
+	// 1. JWKS_URL (produção AWS / Cognito)
+	// 2. SUPABASE_JWKS_URL (compatibilidade legado)
+	// 3. Derivado de SUPABASE_URL (desenvolvimento local com Supabase CLI)
+	jwksURL := GetEnv("JWKS_URL", "")
+	if jwksURL == "" {
+		jwksURL = GetEnv("SUPABASE_JWKS_URL", "")
+	}
+	if jwksURL == "" {
 		supabaseURL := GetEnv("SUPABASE_URL", "")
 		if supabaseURL != "" {
-			supabaseJWKSURL = strings.TrimRight(supabaseURL, "/") + "/auth/v1/.well-known/jwks.json"
+			jwksURL = strings.TrimRight(supabaseURL, "/") + "/auth/v1/.well-known/jwks.json"
 		}
 	}
 
+	// supabaseJWKSURL mantido como alias interno para não quebrar código existente
+	supabaseJWKSURL := jwksURL
+
 	if supabaseJWKSURL == "" {
-		logger.Error("missing required env var: SUPABASE_JWKS_URL (or SUPABASE_URL) must be provided")
+		logger.Error("missing required env var: JWKS_URL (or SUPABASE_JWKS_URL or SUPABASE_URL) must be provided")
 		os.Exit(1)
 	}
 

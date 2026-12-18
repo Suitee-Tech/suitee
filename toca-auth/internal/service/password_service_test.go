@@ -91,7 +91,7 @@ func TestBuildRecoveryURLSignsTokenHashWithTTL(t *testing.T) {
 	cfg := &app.Config{FrontendURL: "https://app.suitee.com.br/", PasswordResetSigningKey: "test-key", PasswordResetTTLMinutes: 60}
 	svc := NewPasswordService(nil, nil, nil, cfg)
 
-	link, err := svc.buildRecoveryURL("hash-abc")
+	link, err := svc.buildRecoveryURL("hash-abc", false)
 	if err != nil {
 		t.Fatalf("buildRecoveryURL: %v", err)
 	}
@@ -244,5 +244,22 @@ func TestResetPasswordWithRecoveryEnforcesPasswordComplexity(t *testing.T) {
 	}
 	if fake.refreshIn != "" {
 		t.Fatal("senha fraca deve ser recusada antes de qualquer chamada ao provedor")
+	}
+}
+
+func TestBuildRecoveryURLIncludesPortalFlagWhenRequested(t *testing.T) {
+	cfg := &app.Config{FrontendURL: "https://app.suitee.com.br/", PasswordResetSigningKey: "test-key", PasswordResetTTLMinutes: 60}
+	svc := NewPasswordService(nil, nil, nil, cfg)
+
+	link, err := svc.buildRecoveryURL("hash-portal", true)
+	if err != nil {
+		t.Fatalf("buildRecoveryURL: %v", err)
+	}
+	u, err := url.Parse(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.Query().Get("portal") != "1" {
+		t.Fatalf("expected portal=1 query param, got %q", link)
 	}
 }

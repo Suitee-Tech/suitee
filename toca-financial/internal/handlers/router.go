@@ -388,14 +388,26 @@ func SetupRouter(
 	// SaaS billing is independent of real-estate charge settlement.
 	subscriptionEnabled := os.Getenv("PLATFORM_SUBSCRIPTIONS_ENABLED") == "true"
 	subscriptionDev := os.Getenv("ABACATEPAY_DEV_MODE") == "true"
+	abacateAPIKey := os.Getenv("ABACATEPAY_API_KEY")
+	if abacateAPIKey == "" {
+		abacateAPIKey = os.Getenv("PAYMENT_GATEWAY_API_KEY")
+	}
 	frontendURL := strings.TrimRight(os.Getenv("PUBLIC_FRONTEND_URL"), "/")
 	parsedURL, urlErr := url.Parse(frontendURL)
-	if subscriptionEnabled && (os.Getenv("PAYMENT_GATEWAY_API_KEY") == "" || os.Getenv("ABACATEPAY_WEBHOOK_SECRET") == "" || urlErr != nil || parsedURL.Host == "" || parsedURL.Scheme != "https" || parsedURL.RawQuery != "" || parsedURL.Fragment != "" || parsedURL.User != nil || (cfg.AppEnv == "beta" && !subscriptionDev)) {
+	if subscriptionEnabled && (abacateAPIKey == "" || os.Getenv("ABACATEPAY_WEBHOOK_SECRET") == "" || urlErr != nil || parsedURL.Host == "" || parsedURL.Scheme != "https" || parsedURL.RawQuery != "" || parsedURL.Fragment != "" || parsedURL.User != nil || (cfg.AppEnv == "beta" && !subscriptionDev) || (cfg.AppEnv == "production" && subscriptionDev)) {
 		logger.Error("invalid platform subscription configuration; checkout disabled")
 		subscriptionEnabled = false
 	}
+	platformSubscriptionService := &service.PlatformSubscriptionService{
+		Repo:                 repository.NewPlatformSubscriptionRepository(pgDB),
+		Provider:             providers.NewAbacateSubscriptionProvider(abacateAPIKey, subscriptionDev),
+		ReturnURL:            frontendURL + "/assinatura",
+		DevMode:              subscriptionDev,
+		Enabled:              subscriptionEnabled,
+		AccessControlEnabled: subscriptionEnabled && os.Getenv("PLATFORM_ACCESS_CONTROL_ENABLED") == "true",
+	}
 	platformSubscriptionHandler := &PlatformSubscriptionHandler{
-		Service: &service.PlatformSubscriptionService{Repo: repository.NewPlatformSubscriptionRepository(pgDB), Provider: providers.NewAbacateSubscriptionProvider(os.Getenv("PAYMENT_GATEWAY_API_KEY"), subscriptionDev), ReturnURL: frontendURL + "/assinatura", DevMode: subscriptionDev, Enabled: subscriptionEnabled, AccessControlEnabled: subscriptionEnabled && os.Getenv("PLATFORM_ACCESS_CONTROL_ENABLED") == "true"},
+		Service: platformSubscriptionService,
 		Secret:  os.Getenv("ABACATEPAY_WEBHOOK_SECRET"),
 	}
 	for _, ip := range strings.Split(os.Getenv("ABACATEPAY_WEBHOOK_ALLOWED_IPS"), ",") {
@@ -449,6 +461,8 @@ func SetupRouter(
 		// de uma cobrança quitada antes do plano de intermediação existir.
 		// Credencial de serviço com allowlist de tenant ou JWT com finance:write.
 		internalFinancial.POST("/charges/:id/repair-rental-allocations", chargeHandler.RepairRentalAllocations)
+		internalFinancial.GET("/platform-subscription/access", platformSubscriptionHandler.InternalAccess)
+		internalFinancial.GET("/platform-subscription/quota-check", platformSubscriptionHandler.InternalQuotaCheck)
 	}
 
 	// Phase 5.1 — Client portal routes. Distinct from `secured` because
@@ -502,7 +516,7 @@ func SetupRouter(
 	secured.Use(auth.InternalOrMiddleware(auth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), auth.RejectFunctionalRole("cliente"))
 	// Subscription access is a read for all authenticated staff. The admin-only
 	// billing page and mutations remain below on the subscriptions group.
-	secured.GET("/platform-subscription/access", platformSubscriptionHandler.Access)
+	secured.GET("/platform-subscription/access", auth.RejectServicePrincipal(), platformSubscriptionHandler.Access)
 
 	subscriptions := secured.Group("/platform-subscription")
 	subscriptions.Use(auth.RequirePermission(permissionProvider, "module:admin"))

@@ -50,7 +50,7 @@ func (r *whatsAppSessionEventPostgresRepository) Insert(ctx context.Context, ev 
 		nullableStr(ev.StatusRaw),
 		nullableStr(ev.Phone),
 		ev.OccurredAt,
-		nullableBytes(metadataJSON),
+		nullableJSONStr(metadataJSON),
 	)
 	if err != nil {
 		return fmt.Errorf("whatsapp_session_event.insert (tenant=%s type=%s): %w", ev.TenantID, ev.EventType, err)
@@ -129,11 +129,11 @@ func nullableStr(s string) interface{} {
 	return s
 }
 
-func nullableBytes(b []byte) interface{} {
+func nullableJSONStr(b []byte) interface{} {
 	if len(b) == 0 {
 		return nil
 	}
-	return b
+	return string(b)
 }
 
 

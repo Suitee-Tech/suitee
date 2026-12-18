@@ -18,6 +18,7 @@ import { EmptyState } from "../ui/EmptyState";
 import { PageState } from "../ui/page-state";
 import { PageHeader } from "../ui/page-header";
 import { Button } from "../ui/button";
+import { MetricValue } from "../ui/metric-value";
 import { useFocusMode } from "../context/FocusModeContext";
 import { useOptionalAuth } from "../context/AuthContext";
 import { contractsKeys } from "../contracts/queries";
@@ -207,7 +208,7 @@ export function Contracts() {
         >
           <>
             {!focusMode && (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                 <StatCard icon={<FileText className="w-4 h-4 text-primary-600" />} label="Total" value={stats.total} />
                 <StatCard icon={<Clock className="w-4 h-4 text-status-warning" />} label="Em assinatura" value={stats.pending} />
                 <StatCard icon={<CheckCircle2 className="w-4 h-4 text-status-ok" />} label="Vigentes" value={stats.active} />
@@ -371,12 +372,12 @@ function ContractRow({
 
 function StatCard({ icon, label, value }: { icon: ReactNode; label: string; value: number }) {
   return (
-    <div className="bg-card p-4 rounded-xl border border-border shadow-sm">
-      <div className="flex items-center gap-2 mb-2">
+    <div className="min-w-0 bg-card p-4 rounded-xl border border-border shadow-sm">
+      <div className="flex items-center gap-2 mb-2 min-w-0">
         {icon}
-        <p className="text-xs font-bold text-muted-foreground uppercase">{label}</p>
+        <p className="text-xs font-bold text-muted-foreground uppercase truncate">{label}</p>
       </div>
-      <p className="text-2xl font-bold text-foreground">{value}</p>
+      <MetricValue value={value} size="lg" className="text-foreground" />
     </div>
   );
 }

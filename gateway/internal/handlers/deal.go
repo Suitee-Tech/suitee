@@ -32,12 +32,13 @@ import (
 func RegisterDeal(r *gin.Engine, cfg gwconfig.Config, pxy *proxy.Service) {
 	signatureAccess := gwmiddleware.RequirePlanFeature(cfg.FinancialServiceURL, "electronic_signature", cfg.PlanAccessEnabled, false)
 	portalAccess := gwmiddleware.RequirePlanFeature(cfg.FinancialServiceURL, "client_portal", cfg.PlanAccessEnabled, false)
+	intelligenceAccess := gwmiddleware.RequirePlanFeature(cfg.FinancialServiceURL, "intelligence", cfg.PlanAccessEnabled, false)
 	financialProxy := pxy.ReverseProxy(cfg.FinancialServiceURL)
 	crmProxy := pxy.ReverseProxy(cfg.CRMServiceURL)
 	dealsProxy := pxy.ReverseProxy(cfg.DealServiceURL)
 
 	contractsRouter := func(c *gin.Context) {
-		path := c.Param("path")
+		path := strings.TrimRight(c.Param("path"), "/")
 		if strings.HasSuffix(path, "/security-deposit-balance") {
 			financialProxy(c)
 			return
@@ -53,8 +54,15 @@ func RegisterDeal(r *gin.Engine, cfg gwconfig.Config, pxy *proxy.Service) {
 
 	r.Any("/api/v1/deals", dealsProxy)
 	r.Any("/api/v1/deals/*path", func(c *gin.Context) {
-		if c.Request.Method == "POST" && strings.HasSuffix(c.Param("path"), "/invite") {
+		trimmed := strings.TrimRight(c.Param("path"), "/")
+		if c.Request.Method == "POST" && strings.HasSuffix(trimmed, "/invite") {
 			portalAccess(c)
+			if c.IsAborted() {
+				return
+			}
+		}
+		if c.Request.Method == "POST" && strings.HasSuffix(trimmed, "/apply-extraction") {
+			intelligenceAccess(c)
 			if c.IsAborted() {
 				return
 			}
@@ -74,7 +82,15 @@ func RegisterDeal(r *gin.Engine, cfg gwconfig.Config, pxy *proxy.Service) {
 	r.Any("/api/v1/checklist-templates", dealsProxy)
 	r.Any("/api/v1/checklist-templates/*path", dealsProxy)
 	r.Any("/api/v1/documents", dealsProxy)
-	r.Any("/api/v1/documents/*path", dealsProxy)
+	r.Any("/api/v1/documents/*path", func(c *gin.Context) {
+		if c.Request.Method == "POST" && strings.HasSuffix(strings.TrimRight(c.Param("path"), "/"), "/extract") {
+			intelligenceAccess(c)
+			if c.IsAborted() {
+				return
+			}
+		}
+		dealsProxy(c)
+	})
 	r.Any("/api/v1/portal", dealsProxy)
 	r.Any("/api/v1/portal/*path", dealsProxy)
 
