@@ -2,7 +2,7 @@ module toca-mcp
 
 go 1.26.0
 
-require github.com/mark3labs/mcp-go v0.57.0
+require github.com/mark3labs/mcp-go v1.10.0
 
 require github.com/gin-gonic/gin v1.12.0
 
@@ -76,6 +76,7 @@ require (
 	golang.org/x/sync v0.24.0 // indirect
 	golang.org/x/sys v0.49.0 // indirect
 	golang.org/x/text v0.43.0 // indirect
+	golang.org/x/time v0.14.0 // indirect
 	google.golang.org/genproto/googleapis/api v0.0.0-20260803160001-6ac0973c030d // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260803160001-6ac0973c030d // indirect
 	google.golang.org/grpc v1.83.2 // indirect
