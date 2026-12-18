@@ -26,12 +26,29 @@ import (
 // @Failure     502 {object} map[string]interface{} "Serviço de CRM indisponível"
 // @Router      /api/v1/leads [get]
 func RegisterCRM(r *gin.Engine, cfg gwconfig.Config, pxy *proxy.Service) {
-	r.Any("/api/v1/leads", pxy.ReverseProxy(cfg.CRMServiceURL))
 	leadsProxy := pxy.ReverseProxy(cfg.CRMServiceURL)
+	leadsQuota := gwmiddleware.RequirePlanQuota(cfg.FinancialServiceURL, "leads", cfg.PlanAccessEnabled)
 	portalInviteAccess := gwmiddleware.RequirePlanFeature(cfg.FinancialServiceURL, "client_portal", cfg.PlanAccessEnabled, false)
+	exportsAccess := gwmiddleware.RequirePlanFeature(cfg.FinancialServiceURL, "exports", cfg.PlanAccessEnabled, false)
+	r.Any("/api/v1/leads", func(c *gin.Context) {
+		if c.Request.Method == "POST" {
+			leadsQuota(c)
+			if c.IsAborted() {
+				return
+			}
+		}
+		leadsProxy(c)
+	})
 	r.Any("/api/v1/leads/*path", func(c *gin.Context) {
-		if c.Request.Method == "POST" && strings.HasSuffix(c.Param("path"), "/invite") {
+		trimmed := strings.TrimRight(c.Param("path"), "/")
+		if c.Request.Method == "POST" && strings.HasSuffix(trimmed, "/invite") {
 			portalInviteAccess(c)
+			if c.IsAborted() {
+				return
+			}
+		}
+		if c.Request.Method == "POST" && trimmed == "/export" {
+			exportsAccess(c)
 			if c.IsAborted() {
 				return
 			}
@@ -42,6 +59,6 @@ func RegisterCRM(r *gin.Engine, cfg gwconfig.Config, pxy *proxy.Service) {
 	r.Any("/api/v1/brokers/*path", pxy.ReverseProxy(cfg.CRMServiceURL))
 	r.Any("/api/v1/customers", pxy.ReverseProxy(cfg.CRMServiceURL))
 	r.Any("/api/v1/customers/*path", pxy.ReverseProxy(cfg.CRMServiceURL))
-	r.Any("/api/v1/exports", pxy.ReverseProxy(cfg.CRMServiceURL))
-	r.Any("/api/v1/exports/*path", pxy.ReverseProxy(cfg.CRMServiceURL))
+	r.Any("/api/v1/exports", exportsAccess, pxy.ReverseProxy(cfg.CRMServiceURL))
+	r.Any("/api/v1/exports/*path", exportsAccess, pxy.ReverseProxy(cfg.CRMServiceURL))
 }

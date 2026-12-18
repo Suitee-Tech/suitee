@@ -17,9 +17,11 @@ import (
 	"github.com/oginoino/toca-core/internal/domain/core/property"
 	service "github.com/oginoino/toca-core/internal/services"
 	"github.com/oginoino/toca/pkg/auth"
+	"github.com/oginoino/toca/pkg/clients"
 	pkgctx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
+	pkgmw "github.com/oginoino/toca/pkg/middleware"
 	"github.com/oginoino/toca/pkg/pagination"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/storage"
@@ -31,10 +33,18 @@ import (
 var _ = property.Property{}
 
 type PropertyHandler struct {
-	service      service.PropertyService
-	storage      storage.Service
-	eventBus     events.EventBus
-	virusScanner virusscan.Scanner
+	service         service.PropertyService
+	storage         storage.Service
+	eventBus        events.EventBus
+	virusScanner    virusscan.Scanner
+	financialClient *clients.FinancialClient
+}
+
+// WithFinancialClient configures the platform subscription client used to enforce
+// plan property quotas before creating properties.
+func (h *PropertyHandler) WithFinancialClient(c *clients.FinancialClient) *PropertyHandler {
+	h.financialClient = c
+	return h
 }
 
 // WithVirusScanner configura o scanner de antivírus usado no upload de mídia
@@ -95,6 +105,12 @@ func (h *PropertyHandler) Create(c *gin.Context) {
 		return
 	}
 
+	if tenantID, err := pkgctx.GetTenantID(c.Request.Context()); err == nil {
+		if !pkgmw.CheckPlanQuota(c, h.financialClient, tenantID, "properties", "Não foi possível confirmar o limite de imóveis do seu plano.") {
+			return
+		}
+	}
+
 	p := req.ToDomain()
 
 	if err := h.service.Create(c.Request.Context(), p); err != nil {
@@ -138,7 +154,10 @@ func (h *PropertyHandler) GetByIDInternal(c *gin.Context) {
 		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
 		return
 	}
-	p, err := h.service.GetByIDForTenant(c.Request.Context(), tenantID, id)
+	// Propaga tenantID no context para que o hook de RLS do Postgres configure
+	// request.jwt.claims.app_metadata.tenant_id ao consultar core.properties.
+	ctx := pkgctx.WithTenantID(c.Request.Context(), tenantID)
+	p, err := h.service.GetByIDForTenant(ctx, tenantID, id)
 	if err != nil {
 		response.NotFound(c, "property not found")
 		return

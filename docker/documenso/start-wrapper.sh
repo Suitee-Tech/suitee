@@ -34,10 +34,13 @@ if [ ! -r "$CERT_PATH" ] && [ -n "${NEXT_PRIVATE_SIGNING_LOCAL_FILE_CONTENTS:-}"
     echo "[documenso] aviso: não foi possível decodificar NEXT_PRIVATE_SIGNING_LOCAL_FILE_CONTENTS para $CERT_PATH" >&2
   fi
 elif [ ! -r "$CERT_PATH" ] && [ -z "${NEXT_PRIVATE_SIGNING_LOCAL_FILE_CONTENTS:-}" ]; then
-  case "$(printf '%s' "${DOCUMENSO_ENV:-development}" | tr '[:upper:]' '[:lower:]')" in
-    development|local|dev|test)
+  case "$(printf '%s' "${DOCUMENSO_ENV:-development}" | tr '[:upper:]' '[:lower:]'):$(printf '%s' "${DOCUMENSO_AUTO_CERT:-false}" | tr '[:upper:]' '[:lower:]')" in
+    development:*|local:*|dev:*|test:*|*:true)
       if command -v openssl >/dev/null 2>&1; then
-        CERT_PATH="/tmp/documenso-cert.p12"
+        mkdir -p "$(dirname "$CERT_PATH")" 2>/dev/null || CERT_PATH="/tmp/documenso-cert.p12"
+        if [ ! -w "$(dirname "$CERT_PATH")" ]; then
+          CERT_PATH="/tmp/documenso-cert.p12"
+        fi
         DEV_KEY="/tmp/documenso-dev.key"
         DEV_CRT="/tmp/documenso-dev.crt"
         if [ -z "${NEXT_PRIVATE_SIGNING_PASSPHRASE:-}" ]; then
@@ -45,8 +48,8 @@ elif [ ! -r "$CERT_PATH" ] && [ -z "${NEXT_PRIVATE_SIGNING_LOCAL_FILE_CONTENTS:-
           export NEXT_PRIVATE_SIGNING_PASSPHRASE
         fi
         export DOCUMENSO_DEV_CERT_PASS="$NEXT_PRIVATE_SIGNING_PASSPHRASE"
-        if openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 365 \
-          -subj "/CN=Suitee Local Dev/O=Suitee" \
+        if openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 3650 \
+          -subj "/CN=Suitee Digital Signature/O=Suitee" \
           -keyout "$DEV_KEY" -out "$DEV_CRT" >/dev/null 2>&1 && \
           openssl pkcs12 -export -out "$CERT_PATH" \
           -inkey "$DEV_KEY" -in "$DEV_CRT" \
@@ -55,7 +58,7 @@ elif [ ! -r "$CERT_PATH" ] && [ -z "${NEXT_PRIVATE_SIGNING_LOCAL_FILE_CONTENTS:-
           export NEXT_PRIVATE_SIGNING_LOCAL_FILE_PATH="$CERT_PATH"
           NEXT_PRIVATE_SIGNING_LOCAL_FILE_CONTENTS="$(node -e 'process.stdout.write(require("fs").readFileSync(process.argv[1]).toString("base64"))' "$CERT_PATH")"
           export NEXT_PRIVATE_SIGNING_LOCAL_FILE_CONTENTS
-          echo "[documenso] certificado P12 temporário de desenvolvimento gerado em $CERT_PATH"
+          echo "[documenso] certificado P12 gerado em $CERT_PATH"
         fi
         unset DOCUMENSO_DEV_CERT_PASS
         rm -f "$DEV_KEY" "$DEV_CRT"
@@ -64,6 +67,10 @@ elif [ ! -r "$CERT_PATH" ] && [ -z "${NEXT_PRIVATE_SIGNING_LOCAL_FILE_CONTENTS:-
   esac
 elif [ -r "$CERT_PATH" ]; then
   export NEXT_PRIVATE_SIGNING_LOCAL_FILE_PATH="$CERT_PATH"
+  if [ -z "${NEXT_PRIVATE_SIGNING_LOCAL_FILE_CONTENTS:-}" ]; then
+    NEXT_PRIVATE_SIGNING_LOCAL_FILE_CONTENTS="$(node -e 'process.stdout.write(require("fs").readFileSync(process.argv[1]).toString("base64"))' "$CERT_PATH")"
+    export NEXT_PRIVATE_SIGNING_LOCAL_FILE_CONTENTS
+  fi
 fi
 
 # Aguarda o Postgres estar aceitando conexões antes de rodar `prisma migrate deploy`

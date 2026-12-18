@@ -2,10 +2,14 @@ package services
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/toca-sites/internal/domain/site"
 )
 
@@ -255,5 +259,33 @@ func TestNormalizeHostStripsSchemePortAndPath(t *testing.T) {
 		if got := normalizeHost(in); got != want {
 			t.Errorf("normalizeHost(%q)=%q want %q", in, got, want)
 		}
+	}
+}
+
+func TestEngagementBlockedWhenSiteSubscriptionExpired(t *testing.T) {
+	t.Setenv("INTERNAL_API_KEY", "test-key")
+	svc, _, _, _, crm, _ := newEngagementFixture()
+	finSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"success": true,
+			"data": map[string]any{
+				"access_control_enabled": true,
+				"entitled":               false,
+				"status":                 "EXPIRED",
+				"features":               []string{},
+			},
+		})
+	}))
+	defer finSrv.Close()
+
+	svc.WithFinancialClient(&clients.FinancialClient{BaseClient: clients.NewBaseClient(finSrv.URL)})
+	_, err := svc.CreateLead(context.Background(), testHost, site.LeadInput{
+		Name: "Ana Souza", Email: "ana@example.com", AcceptedContact: true,
+	}, RequestMeta{})
+	if !errors.Is(err, site.ErrNotFound) {
+		t.Fatalf("vitrine expirada deve retornar ErrNotFound no público, veio %v", err)
+	}
+	if crm.calls != 0 {
+		t.Fatalf("vitrine expirada não deveria encaminhar lead ao CRM, calls=%d", crm.calls)
 	}
 }

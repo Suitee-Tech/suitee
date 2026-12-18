@@ -1,4 +1,5 @@
 import { contractLabel } from "../../contracts/contractLabel";
+import { MetricValue } from "../../ui/metric-value";
 import { RentalInspectionsPanel } from "../../components/ContractRentalTab";
 import { useConfirmAction } from "../../hooks/useConfirmAction";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
@@ -354,34 +355,34 @@ export function RentalDetailView({
  const renderTabFinanceiro = () => (
  <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }} className="space-y-6">
  {/* KPI Cards */}
- <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
- <div className="bg-card rounded-2xl border border-border p-5 shadow-sm">
- <div className="flex items-center gap-3 mb-2">
- <div className="p-2 rounded-lg bg-primary-50 text-primary-600"><DollarSign className="w-5 h-5" /></div>
- <h3 className="text-sm font-medium text-muted-foreground">Aluguel Vigente</h3>
+ <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+ <div className="min-w-0 bg-card rounded-2xl border border-border p-5 shadow-sm">
+ <div className="flex items-center gap-3 mb-2 min-w-0">
+ <div className="p-2 rounded-lg bg-primary-50 text-primary-600 shrink-0"><DollarSign className="w-5 h-5" /></div>
+ <h3 className="text-sm font-medium text-muted-foreground truncate">Aluguel Vigente</h3>
  </div>
- <p className="text-2xl font-bold text-foreground">{formatCurrency(selectedContract.value)}</p>
+ <MetricValue value={formatCurrency(selectedContract.value)} size="lg" className="text-foreground" />
  </div>
- <div className="bg-card rounded-2xl border border-border p-5 shadow-sm">
- <div className="flex items-center gap-3 mb-2">
- <div className="p-2 rounded-lg bg-status-ok-soft text-status-ok"><CheckCircle2 className="w-5 h-5" /></div>
- <h3 className="text-sm font-medium text-muted-foreground">Cobranças recebidas</h3>
+ <div className="min-w-0 bg-card rounded-2xl border border-border p-5 shadow-sm">
+ <div className="flex items-center gap-3 mb-2 min-w-0">
+ <div className="p-2 rounded-lg bg-status-ok-soft text-status-ok shrink-0"><CheckCircle2 className="w-5 h-5" /></div>
+ <h3 className="text-sm font-medium text-muted-foreground truncate">Cobranças recebidas</h3>
  </div>
- <p className="text-2xl font-bold text-foreground">{formatCurrency(chargeStats.paid)}</p>
+ <MetricValue value={formatCurrency(chargeStats.paid)} size="lg" className="text-foreground" />
  </div>
- <div className="bg-card rounded-2xl border border-border p-5 shadow-sm">
- <div className="flex items-center gap-3 mb-2">
- <div className="p-2 rounded-lg bg-status-critical-soft text-status-critical"><AlertCircle className="w-5 h-5" /></div>
- <h3 className="text-sm font-medium text-muted-foreground">Em Atraso</h3>
+ <div className="min-w-0 bg-card rounded-2xl border border-border p-5 shadow-sm">
+ <div className="flex items-center gap-3 mb-2 min-w-0">
+ <div className="p-2 rounded-lg bg-status-critical-soft text-status-critical shrink-0"><AlertCircle className="w-5 h-5" /></div>
+ <h3 className="text-sm font-medium text-muted-foreground truncate">Em Atraso</h3>
  </div>
- <p className="text-2xl font-bold text-foreground">{formatCurrency(chargeStats.overdue)}</p>
+ <MetricValue value={formatCurrency(chargeStats.overdue)} size="lg" className="text-foreground" />
  </div>
- <div className="bg-card rounded-2xl border border-border p-5 shadow-sm">
- <div className="flex items-center gap-3 mb-2">
- <div className="p-2 rounded-lg bg-stage-contract/10 text-stage-contract"><Percent className="w-5 h-5" /></div>
- <h3 className="text-sm font-medium text-muted-foreground">Receita de administração ({adminFeePct.toLocaleString('pt-BR')}%)</h3>
+ <div className="min-w-0 bg-card rounded-2xl border border-border p-5 shadow-sm">
+ <div className="flex items-center gap-3 mb-2 min-w-0">
+ <div className="p-2 rounded-lg bg-stage-contract/10 text-stage-contract shrink-0"><Percent className="w-5 h-5" /></div>
+ <h3 className="text-sm font-medium text-muted-foreground truncate">Receita de administração ({adminFeePct.toLocaleString('pt-BR')}%)</h3>
  </div>
- <p className="text-2xl font-bold text-foreground">{formatCurrency((selectedContract.value || 0) * (adminFeePct / 100))}</p>
+ <MetricValue value={formatCurrency((selectedContract.value || 0) * (adminFeePct / 100))} size="lg" className="text-foreground" />
  <p className="mt-1 text-caption text-muted-foreground">Receita da imobiliária, não aluguel bruto.</p>
  </div>
  </div>
@@ -857,9 +858,9 @@ export function RentalDetailView({
  {nextRepasse && (
  <div className="bg-linear-to-r from-primary-600 to-primary-700 rounded-2xl p-6 text-white shadow-lg">
  <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
- <div>
+ <div className="min-w-0 flex-1 w-full">
  <p className="text-primary-200 text-xs font-medium mb-1">Próximo passo - {nextRepasse.month}</p>
- <p className="text-3xl font-bold">{formatCurrency(nextRepasse.netRepasse)}</p>
+ <MetricValue value={formatCurrency(nextRepasse.netRepasse)} size="xl" className="text-white" />
  <div className="flex flex-wrap gap-4 mt-3 text-xs text-primary-200">
  <span>Aluguel Bruto: {formatCurrency(nextRepasse.grossRent)}</span>
  <span>Taxa Admin: -{formatCurrency(nextRepasse.adminFee)}</span>

@@ -2,6 +2,7 @@ import { ActivitySquare, AlertTriangle, CheckCheck, ChevronLeft, Clock, Hash, Lo
 
 import type { Message } from "../../services/message.service";
 import { Button } from "../../ui/button";
+import { MetricValue } from "../../ui/metric-value";
 import { highlightText } from "./presentation";
 
 export interface MessageMetrics {
@@ -34,47 +35,47 @@ export function MetricsPanel({ metrics, onClose }: MetricsPanelProps) {
             </Button>
           </div>
           <div className="p-6 max-w-5xl mx-auto w-full space-y-6">
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="bg-card p-5 rounded-2xl border border-border shadow-sm">
-                <div className="flex items-center justify-between mb-3">
-                  <h3 className="text-sm font-semibold text-muted-foreground">Total de Mensagens</h3>
-                  <div className="p-2 bg-primary-50 dark:bg-primary-900/30 rounded-lg">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="min-w-0 bg-card p-5 rounded-2xl border border-border shadow-sm">
+                <div className="flex items-center justify-between mb-3 min-w-0">
+                  <h3 className="text-sm font-semibold text-muted-foreground truncate">Total de Mensagens</h3>
+                  <div className="p-2 bg-primary-50 dark:bg-primary-900/30 rounded-lg shrink-0">
                     <MessageSquare className="w-4 h-4 text-primary-600 dark:text-primary-400" />
                   </div>
                 </div>
-                <div className="text-2xl font-bold text-foreground dark:text-white">{metrics?.total_messages?.toLocaleString() || "0"}</div>
+                <MetricValue as="div" value={metrics?.total_messages?.toLocaleString() || "0"} size="lg" className="text-foreground dark:text-white" />
               </div>
 
-              <div className="bg-card p-5 rounded-2xl border border-border shadow-sm">
-                <div className="flex items-center justify-between mb-3">
-                  <h3 className="text-sm font-semibold text-muted-foreground">Canais Ativos</h3>
-                  <div className="p-2 bg-status-ok-soft rounded-lg">
+              <div className="min-w-0 bg-card p-5 rounded-2xl border border-border shadow-sm">
+                <div className="flex items-center justify-between mb-3 min-w-0">
+                  <h3 className="text-sm font-semibold text-muted-foreground truncate">Canais Ativos</h3>
+                  <div className="p-2 bg-status-ok-soft rounded-lg shrink-0">
                     <Hash className="w-4 h-4 text-status-ok" />
                   </div>
                 </div>
-                <div className="text-2xl font-bold text-foreground dark:text-white">{metrics?.total_channels?.toLocaleString() || "0"}</div>
+                <MetricValue as="div" value={metrics?.total_channels?.toLocaleString() || "0"} size="lg" className="text-foreground dark:text-white" />
               </div>
 
-              <div className="bg-card p-5 rounded-2xl border border-border shadow-sm">
-                <div className="flex items-center justify-between mb-3">
-                  <h3 className="text-sm font-semibold text-muted-foreground">Tempo Médio Resp.</h3>
-                  <div className="p-2 bg-status-warning-soft rounded-lg">
+              <div className="min-w-0 bg-card p-5 rounded-2xl border border-border shadow-sm">
+                <div className="flex items-center justify-between mb-3 min-w-0">
+                  <h3 className="text-sm font-semibold text-muted-foreground truncate">Tempo Médio Resp.</h3>
+                  <div className="p-2 bg-status-warning-soft rounded-lg shrink-0">
                     <Clock className="w-4 h-4 text-status-warning" />
                   </div>
                 </div>
-                <div className="text-2xl font-bold text-foreground dark:text-white">
+                <MetricValue as="div" size="lg" className="text-foreground dark:text-white">
                   {metrics?.avg_response_time_minutes || "0"} <span className="text-sm font-medium text-muted-foreground">min</span>
-                </div>
+                </MetricValue>
               </div>
 
-              <div className="bg-card p-5 rounded-2xl border border-border shadow-sm">
-                <div className="flex items-center justify-between mb-3">
-                  <h3 className="text-sm font-semibold text-muted-foreground">Msgs Sinalizadas</h3>
-                  <div className="p-2 bg-status-critical-soft rounded-lg">
+              <div className="min-w-0 bg-card p-5 rounded-2xl border border-border shadow-sm">
+                <div className="flex items-center justify-between mb-3 min-w-0">
+                  <h3 className="text-sm font-semibold text-muted-foreground truncate">Msgs Sinalizadas</h3>
+                  <div className="p-2 bg-status-critical-soft rounded-lg shrink-0">
                     <AlertTriangle className="w-4 h-4 text-status-critical" />
                   </div>
                 </div>
-                <div className="text-2xl font-bold text-status-critical">{metrics?.flagged_messages || "0"}</div>
+                <MetricValue as="div" value={metrics?.flagged_messages || "0"} size="lg" className="text-status-critical" />
               </div>
             </div>
 

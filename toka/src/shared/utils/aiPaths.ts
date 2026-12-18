@@ -1,5 +1,5 @@
 /**
- * Normaliza caminhos devolvidos por ferramentas/modelos da Suitee Intelligence.
+ * Normaliza caminhos devolvidos por ferramentas/modelos da Suitee IA.
  *
  * O modelo às vezes usa nomes de recurso em inglês ou rotas legadas
  * (`/properties/:id`, `/transfers/:id`). A navegação interna precisa apontar

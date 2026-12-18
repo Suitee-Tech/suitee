@@ -11,6 +11,7 @@ import { notifyApiError } from "../../../../shared/services/errorToast";
 import { formatCurrencyBRL0, formatISODateBR } from "../../../../shared/utils/format";
 import { MoneyInput } from "../../../../shared/ui/money-input";
 import { Button } from "../../../../shared/ui/button";
+import { MetricValue } from "../../../../shared/ui/metric-value";
 import { StatusDot, StatusPill, type StatusTone } from "./PanelPrimitives";
 import { usePermissionsContext } from "../../../../lib/permissions/PermissionsContext";
 import { CommissionSplitCard } from "./CommissionSplitCard";
@@ -222,9 +223,9 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
           <div className="p-5">
             {latestProposal ? (
               <dl className="grid grid-cols-1 sm:grid-cols-2 gap-px rounded-xl border border-border bg-border overflow-hidden">
-                <div className="px-4 py-3 bg-card flex flex-col gap-1">
+                <div className="min-w-0 px-4 py-3 bg-card flex flex-col gap-1">
                   <dt className="text-micro font-bold text-muted-foreground uppercase tracking-wide">Valor Ofertado</dt>
-                  <dd className="text-lg font-bold text-foreground tabular-nums">{formatCurrencyBRL0(latestProposal.value)}</dd>
+                  <MetricValue as="dd" value={formatCurrencyBRL0(latestProposal.value)} size="sm" className="text-foreground" />
                   <dd className="mt-0.5">
                     <StatusPill tone={proposalStatusConfig[latestProposal.status]?.tone ?? "neutral"}>
                       {proposalStatusConfig[latestProposal.status]?.label ?? latestProposal.status}
@@ -253,11 +254,11 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
                 {latestProposal.status === "COUNTER_OFFER" && latestProposal.counter_value && (
                   <div className="col-span-2 px-4 py-3 bg-status-warning-soft border-t border-status-warning/20 motion-safe:animate-pulse motion-safe:[animation-duration:2.5s]">
                     <div className="flex items-start justify-between gap-3 flex-wrap">
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <dt className="text-micro font-bold text-status-warning uppercase tracking-wide flex items-center gap-1.5">
-                          <ArrowLeftRight className="w-3.5 h-3.5" aria-hidden="true" /> Contraproposta do cliente
+                          <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> Contraproposta do cliente
                         </dt>
-                        <dd className="text-lg font-bold text-status-warning tabular-nums">{formatCurrencyBRL0(latestProposal.counter_value)}</dd>
+                        <MetricValue as="dd" value={formatCurrencyBRL0(latestProposal.counter_value)} size="sm" className="text-status-warning" />
                         <dd className="text-caption text-status-warning/85 mt-0.5">
                           Diferença sobre valor inicial:{" "}
                           <strong className="tabular-nums">

@@ -2,6 +2,7 @@ import { Sparkles, List, BarChart3, Filter, Plus, Wrench, ChevronDown, ChevronUp
 import { Button } from "../../../ui/button";
 import { Skeleton } from "../../../ui/skeleton";
 import { SuiteeIntelligenceMark } from "../SuiteeIntelligenceMark";
+import { PlanActionButton } from "../../subscription/PlanActionButton";
 import { toolLabel } from "./chatConstants";
 
 interface Suggestion {
@@ -14,6 +15,8 @@ interface ChatWelcomeProps {
   contextLabel: string;
   isPage?: boolean;
   isConnected: boolean | null;
+  aiPlanLocked?: boolean;
+  mcpPlanLocked?: boolean;
   availableToolNames: string[];
   screenShortcutTools: string[];
   toolsError: string | null;
@@ -39,6 +42,8 @@ export function ChatWelcome({
   contextLabel,
   isPage = false,
   isConnected,
+  aiPlanLocked = false,
+  mcpPlanLocked = false,
   availableToolNames,
   screenShortcutTools,
   toolsError,
@@ -53,7 +58,7 @@ export function ChatWelcome({
     <div className="space-y-4">
       <div className="mx-auto w-full max-w-lg rounded-2xl border border-border bg-card p-4 shadow-token-sm space-y-2.5">
         <div className="flex items-center gap-2.5 text-base font-semibold tracking-tight text-foreground">
-          <SuiteeIntelligenceMark size="md" live />
+          <SuiteeIntelligenceMark size="md" live fluid />
           <div>Olá, {greetingName}. Como posso ajudar?</div>
         </div>
         <div className="text-sm text-muted-foreground">
@@ -119,7 +124,18 @@ export function ChatWelcome({
               </Button>
             )}
           </div>
-          {isConnected === false ? (
+          {mcpPlanLocked ? (
+            <div className="space-y-2">
+              <p className="text-xs font-medium text-status-warning">
+                {aiPlanLocked
+                  ? "A Suitee IA e as ferramentas de automação (MCP) fazem parte do plano Pro."
+                  : "As ferramentas de sistema e automação (MCP) fazem parte do plano Pro. O chat consultivo segue disponível."}
+              </p>
+              <PlanActionButton size="sm" variant="outline">
+                Conhecer plano Pro
+              </PlanActionButton>
+            </div>
+          ) : isConnected === false ? (
             <div className="space-y-1">
               <p className="text-xs text-status-warning font-medium">
                 O servidor de ferramentas (MCP) não está acessível agora. O chat funciona, mas ações com dados do

@@ -22,7 +22,7 @@ import (
 // recusa e o usuário não recebe um efeito que o papel dele não permite.
 func (s *ChatService) callAuthorizedTool(ctx context.Context, session *MCPSession, name string, args any) (string, bool, error) {
 	if err := s.authorizeToolCall(ctx, name); err != nil {
-		return "permission denied for tool " + name, true, nil
+		return "Permissão negada para a ferramenta " + name, true, nil
 	}
 	return s.mcp.CallTool(ctx, session, name, args)
 }
@@ -91,7 +91,7 @@ func (s *ChatService) executeMCPTool(
 	rawOut, hasError, _ := s.callAuthorizedTool(ctx, session, toolName, execArgs)
 	rawOut = truncateToolResult(rawOut)
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) && (rawOut == "" || !hasError) {
-		rawOut = "tool " + toolName + " timed out"
+		rawOut = "Tempo limite excedido na ferramenta " + toolName
 		hasError = true
 	}
 	duration := time.Since(start)

@@ -9,7 +9,7 @@ const EXACT_ROUTE_LABELS: Record<string, string> = {
   "/perfil": "Meu perfil",
   "/assinatura": "Assinatura",
   "/ajuda": "Ajuda",
-  "/inteligencia": "Suitee Intelligence",
+  "/inteligencia": "Suitee IA",
 };
 
 const PREFIX_ROUTE_LABELS: Array<[string, string]> = [

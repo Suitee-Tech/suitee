@@ -97,10 +97,13 @@ type Client interface {
 }
 
 type Session struct {
-	AccessToken  string
-	RefreshToken string
-	UserID       string
-	Email        string
+	AccessToken      string
+	RefreshToken     string
+	UserID           string
+	Email            string
+	ChallengeName    string
+	ChallengeSession string
+	ChallengeParams  map[string]string
 }
 
 func NewAuthClientFromEnv() (*AuthClient, error) {

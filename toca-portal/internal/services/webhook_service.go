@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/oginoino/toca/pkg/clients"
 	appCtx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-portal/internal/domain/integration"
@@ -52,13 +53,14 @@ var (
 const defaultWebhookRatePerMin = 60.0
 
 type WebhookService struct {
-	leadRepo      lead.Repository
-	integRepo     integration.Repository
-	eventBus      events.EventBus
-	crmServiceURL string
-	internalKey   string
-	httpClient    *http.Client
-	limiter       *webhookRateLimiter
+	leadRepo        lead.Repository
+	integRepo       integration.Repository
+	eventBus        events.EventBus
+	crmServiceURL   string
+	internalKey     string
+	httpClient      *http.Client
+	limiter         *webhookRateLimiter
+	financialClient *clients.FinancialClient
 }
 
 func NewWebhookService(leadRepo lead.Repository, integRepo integration.Repository, eventBus events.EventBus, crmServiceURL, internalKey string) *WebhookService {
@@ -73,6 +75,13 @@ func NewWebhookService(leadRepo lead.Repository, integRepo integration.Repositor
 		},
 		limiter: newWebhookRateLimiter(),
 	}
+}
+
+// WithFinancialClient injeta o client de planos para impedir ingestão de leads de
+// portais após downgrade ou encerramento da assinatura.
+func (s *WebhookService) WithFinancialClient(c *clients.FinancialClient) *WebhookService {
+	s.financialClient = c
+	return s
 }
 
 // webhookRateLimiter é um token bucket por integração, em processo (mesmo
@@ -278,6 +287,13 @@ func (s *WebhookService) ProcessWebhookWithHeaders(ctx context.Context, integrat
 	// 5. Integração precisa estar ativa para ingerir lead.
 	if integ.Status != integration.IntegrationActive {
 		return nil, fmt.Errorf("%w (status=%s)", ErrIntegrationInactive, integ.Status)
+	}
+	if s.financialClient != nil {
+		if err := s.financialClient.EnsureFeature(ctx, integ.TenantID, "portals"); err != nil {
+			if _, denied := clients.AsPlanDeniedError(err); denied {
+				return nil, fmt.Errorf("%w (plan does not include portals)", ErrIntegrationInactive)
+			}
+		}
 	}
 
 	// 6. Limite por integração, depois da assinatura: rajada anônima não

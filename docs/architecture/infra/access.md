@@ -1,3 +1,3 @@
 # Acesso à produção
 
-Este documento foi movido para [access-production.md](../../operations/access-production.md).
+Runbooks operacionais e credenciais de produção são mantidos apenas no repositório privado.

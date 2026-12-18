@@ -18,6 +18,7 @@ import { SectionCard, SettingsInput, type TabRef } from "./_shared";
 import { TeamSection } from "./company/TeamSection";
 import { GroupsSection } from "./company/GroupsSection";
 import { BusinessHoursSection } from "./company/BusinessHoursSection";
+import { CompanySecuritySection } from "./company/CompanySecuritySection";
 import { notifyApiError } from "../../services/errorToast";
 
 interface CompanyFormState {
@@ -57,6 +58,8 @@ export const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
   // impressão de que a matriz controlava o acesso a grupos.
   const canManageGroups = user?.permission === "owner" || user?.permission === "admin";
   const canManageGroupMembers = canManageGroups;
+  const canManageSecurityPolicy =
+    can("settings:manage_general") || user?.permission === "owner" || user?.permission === "admin";
 
   const [invitations, setInvitations] = useState<any[]>([]);
   const [teamMembers, setTeamMembers] = useState<any[]>([]);
@@ -711,6 +714,8 @@ export const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
         canManageGroupMembers={canManageGroupMembers}
         onReload={reloadTeamAndGroups}
       />
+
+      <CompanySecuritySection companyId={currentCompanyId} canManage={canManageSecurityPolicy} />
 
       <GroupsSection companyId={currentCompanyId} groups={groups} canManageGroups={canManageGroups} onReload={loadGroups} />
     </div>

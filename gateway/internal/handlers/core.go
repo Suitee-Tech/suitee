@@ -1,7 +1,11 @@
 package handlers
 
 import (
+	"net/http"
+	"strings"
+
 	gwconfig "github.com/oginoino/toca/gateway/internal/config"
+	gwmiddleware "github.com/oginoino/toca/gateway/internal/middleware"
 	"github.com/oginoino/toca/gateway/internal/services/proxy"
 
 	"github.com/gin-gonic/gin"
@@ -23,11 +27,26 @@ import (
 // @Failure     502 {object} map[string]interface{} "Serviço core indisponível"
 // @Router      /api/v1/properties [get]
 func RegisterCore(r *gin.Engine, cfg gwconfig.Config, pxy *proxy.Service) {
-	r.Any("/api/v1/properties", pxy.ReverseProxy(cfg.CoreServiceURL))
-	r.Any("/api/v1/properties/*path", pxy.ReverseProxy(cfg.CoreServiceURL))
-	r.Any("/api/v1/captacao", pxy.ReverseProxy(cfg.CoreServiceURL))
-	r.Any("/api/v1/captacao/*path", pxy.ReverseProxy(cfg.CoreServiceURL))
-	r.Any("/api/v1/partnerships", pxy.ReverseProxy(cfg.CoreServiceURL))
+	coreProxy := pxy.ReverseProxy(cfg.CoreServiceURL)
+	propertyQuota := gwmiddleware.RequirePlanQuota(cfg.FinancialServiceURL, "properties", cfg.PlanAccessEnabled)
+	propertyCreateGate := func(c *gin.Context) {
+		if c.Request.Method == http.MethodPost {
+			trimmed := strings.TrimRight(c.Request.URL.Path, "/")
+			if trimmed == "/api/v1/properties" || trimmed == "/api/v1/properties/capturar" || trimmed == "/api/v1/captacao" {
+				propertyQuota(c)
+				if c.IsAborted() {
+					return
+				}
+			}
+		}
+		coreProxy(c)
+	}
+	r.Any("/api/v1/properties", propertyCreateGate)
+	r.Any("/api/v1/properties/*path", propertyCreateGate)
+	r.Any("/api/v1/captacao", propertyCreateGate)
+	r.Any("/api/v1/captacao/*path", propertyCreateGate)
+	partnershipsAccess := gwmiddleware.RequirePlanFeature(cfg.FinancialServiceURL, "partnerships", cfg.PlanAccessEnabled, false)
+	r.Any("/api/v1/partnerships", partnershipsAccess, coreProxy)
 	// The /partnerships subtree (lifecycle + shared/properties) is owned by
 	// toca-core, EXCEPT the aggregated shared-leads endpoint
 	// (/partnerships/shared/leads), which is owned by toca-crm. gin won't let
@@ -35,7 +54,7 @@ func RegisterCore(r *gin.Engine, cfg gwconfig.Config, pxy *proxy.Service) {
 	// here rather than registering a second, conflicting route.
 	corePartnerships := pxy.ReverseProxy(cfg.CoreServiceURL)
 	crmSharedLeads := pxy.ReverseProxy(cfg.CRMServiceURL)
-	r.Any("/api/v1/partnerships/*path", func(c *gin.Context) {
+	r.Any("/api/v1/partnerships/*path", partnershipsAccess, func(c *gin.Context) {
 		if c.Param("path") == "/shared/leads" {
 			crmSharedLeads(c)
 			return

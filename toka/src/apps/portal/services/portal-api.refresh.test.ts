@@ -51,4 +51,40 @@ describe("refreshPortalAccessToken (T-03)", () => {
 
     expect(axios.post).toHaveBeenCalledTimes(1);
   });
+
+  it("nunca tenta refresh em rotas públicas de autenticação do portal ou desafio 2FA", async () => {
+    const { shouldRefreshPortalRequest, isPortalPublicAuthEndpoint } = await import("./portal-api");
+    const publicEndpoints = [
+      "/auth/portal/login",
+      "/auth/portal/otp/request",
+      "/auth/portal/otp/verify",
+      "/auth/portal/activation/request",
+      "/auth/portal/activation/confirm",
+      "/auth/portal/refresh",
+      "/auth/forgot-password",
+      "/auth/reset-password",
+      "/auth/2fa/verify",
+      "/auth/2fa/email-code",
+      "/auth/2fa/setup/totp/init",
+      "/auth/2fa/setup/totp/confirm",
+    ];
+    for (const url of publicEndpoints) {
+      expect(isPortalPublicAuthEndpoint(url)).toBe(true);
+      expect(
+        shouldRefreshPortalRequest({
+          error: { response: { status: 401 } },
+          originalRequest: { url },
+        }),
+      ).toBe(false);
+    }
+
+    // Rotas autenticadas de gerenciamento 2FA no perfil DEVEM acionar refresh ao receber 401.
+    expect(isPortalPublicAuthEndpoint("/auth/2fa/totp/confirm")).toBe(false);
+    expect(
+      shouldRefreshPortalRequest({
+        error: { response: { status: 401 } },
+        originalRequest: { url: "/auth/2fa/totp/confirm" },
+      }),
+    ).toBe(true);
+  });
 });

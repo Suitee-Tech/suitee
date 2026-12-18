@@ -151,11 +151,11 @@ function RentalSummaryCard({ rental: r }: { rental: PortalRental }) {
 
 function Field({ icon: Icon, label, value }: { icon: typeof Home; label: string; value: string }) {
   return (
-    <div>
+    <div className="min-w-0">
       <p className="text-caption uppercase tracking-wider text-muted-foreground font-bold mb-0.5 flex items-center gap-1">
-        <Icon className="w-3 h-3" /> {label}
+        <Icon className="w-3 h-3 shrink-0" /> {label}
       </p>
-      <p className="text-sm font-bold text-foreground">{value}</p>
+      <p className="text-sm font-bold text-foreground break-words tabular-nums">{value}</p>
     </div>
   );
 }

@@ -23,6 +23,7 @@ import {
 import { clsx } from "clsx";
 import { Property, PropertyStatus, formatPropertyAddress } from "../data";
 import { getPropertyPriceEntries } from "../utils/listingPrice";
+import { MetricValue } from "../ui/metric-value";
 import { usePropertiesContext } from "../context/PropertiesContext";
 import { useAuth } from "../context/AuthContext";
 import { usePermissionsContext } from "../context/PermissionsContext";
@@ -805,11 +806,11 @@ export function PropertyDetails() {
                   return (
                     <div className="rounded-2xl border border-border bg-card p-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
                       {priceEntries.map((entry) => (
-                        <div key={entry.key}>
+                        <div key={entry.key} className="min-w-0">
                           <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
                             {entry.label}
                           </p>
-                          <p className="text-2xl font-bold text-foreground">{entry.formatted}</p>
+                          <MetricValue value={entry.formatted} size="lg" className="text-foreground" />
                         </div>
                       ))}
                     </div>
@@ -817,13 +818,15 @@ export function PropertyDetails() {
                 }
                 const single = priceEntries[0];
                 return (
-                  <div className="rounded-2xl border border-border bg-card p-4">
+                  <div className="min-w-0 rounded-2xl border border-border bg-card p-4">
                     <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
                       {single ? "Valor (" + single.label + ")" : "Valor"}
                     </p>
-                    <p className="text-2xl font-bold text-foreground">
-                      {single ? single.formatted : formatCurrencyAutoBR(property.price || 0)}
-                    </p>
+                    <MetricValue
+                      value={single ? single.formatted : formatCurrencyAutoBR(property.price || 0)}
+                      size="lg"
+                      className="text-foreground"
+                    />
                   </div>
                 );
               })()}

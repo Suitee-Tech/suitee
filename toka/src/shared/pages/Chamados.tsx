@@ -14,6 +14,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from ".
 import { useWsSubscription } from "../ws/useWsSubscription";
 import { MediaImage } from "../components/MediaImage";
 import { getMediaUrl } from "../media";
+import { CrossSellBanner } from "../components/subscription/CrossSellBanner";
 import {
   badgeVariantForTicketPriority,
   badgeVariantForTicketStatus,
@@ -119,7 +120,7 @@ export default function Chamados() {
   return (
     <div className="p-6">
       <PageHeader title="Chamados" description="Gerencie chamados e suporte interno.">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Select value={status} onValueChange={setStatus}>
             <SelectTrigger className="w-[220px]">
               <SelectValue placeholder="Status" />
@@ -151,6 +152,15 @@ export default function Chamados() {
           <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar..." className="w-56" />
         </div>
       </PageHeader>
+
+      <CrossSellBanner
+        className="mt-4 mb-4"
+        feature="client_portal"
+        title="Chamados abertos pelo Portal do Cliente"
+        description="O controle interno de chamados está incluído no Starter. Evolua para o plano Pro para que inquilinos e proprietários abram e acompanhem chamados direto pelo Portal do Cliente."
+        trialDescription="O atendimento integrado de chamados via Portal do Cliente é um recurso do plano Pro liberado no seu período de teste."
+        storageKey="suitee:cross-sell:portal-chamados"
+      />
 
       <div className="grid grid-cols-12 gap-4">
         <Card className="col-span-12 xl:col-span-7 overflow-hidden">

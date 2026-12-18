@@ -35,6 +35,9 @@ import { notifyApiError } from "../../services/errorToast";
 import { WhatsAppSessionCard } from "./WhatsAppSessionCard";
 import { paymentGatewayService, type GatewayStatus } from "../../services/paymentGateway.service";
 import { signatureService, type SignatureConfigDTO } from "../../services/signature.service";
+import { PremiumFeatureBadge } from "../../components/subscription/PremiumFeatureBadge";
+import { CrossSellBanner } from "../../components/subscription/CrossSellBanner";
+import { useSubscriptionAccess } from "../../context/SubscriptionAccessContext";
 
 // ── Card do Gateway de Pagamento ───────────────────────────────────────────
 
@@ -134,16 +137,24 @@ function PaymentGatewayCard() {
 }
 
 function ElectronicSignatureCard() {
+  const { access, hasFeature } = useSubscriptionAccess();
+  const signatureLocked = Boolean(access?.access_control_enabled) && !hasFeature("electronic_signature");
   const [config, setConfig] = useState<SignatureConfigDTO | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    if (signatureLocked) {
+      setConfig(null);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
     signatureService
       .getConfig()
       .then(setConfig)
       .catch(() => setConfig(null))
       .finally(() => setLoading(false));
-  }, []);
+  }, [signatureLocked]);
 
   const provider = (config?.provider || "clicksign").toLowerCase();
   const providerLabel = provider === "documenso" ? "Documenso" : "Clicksign";
@@ -159,65 +170,78 @@ function ElectronicSignatureCard() {
     <SectionCard
       title="Assinatura Eletrônica"
       subtitle="Provedor ativo para envio de contratos, aditivos e coleta de assinaturas"
+      actions={<PremiumFeatureBadge feature="electronic_signature" compact />}
     >
-      <div className="flex items-start justify-between gap-4 flex-wrap">
-        <div className="flex items-start gap-3">
-          <div className={clsx(
-            "w-10 h-10 rounded-xl flex items-center justify-center shrink-0",
-            ready ? "bg-primary-50 text-primary-600" : "bg-status-warning-soft text-status-warning",
-          )}>
-            <KeyRound className="w-5 h-5" />
-          </div>
-          <div className="space-y-1">
-            {loading ? (
-              <p className="text-sm text-muted-foreground">Carregando configuração...</p>
-            ) : !config ? (
-              <p className="text-sm text-muted-foreground">Não foi possível consultar o serviço de assinatura.</p>
-            ) : (
-              <>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-primary/10 text-primary">
-                    {providerLabel}
-                  </span>
-                  {config.environment && (
-                    <span className="px-2 py-0.5 rounded bg-muted text-muted-foreground text-xs font-medium uppercase">
-                      {config.environment}
+      {!signatureLocked && (
+        <div className="flex items-start justify-between gap-4 flex-wrap">
+          <div className="flex items-start gap-3">
+            <div className={clsx(
+              "w-10 h-10 rounded-xl flex items-center justify-center shrink-0",
+              ready ? "bg-primary-50 text-primary-600" : "bg-status-warning-soft text-status-warning",
+            )}>
+              <KeyRound className="w-5 h-5" />
+            </div>
+            <div className="space-y-1">
+              {loading ? (
+                <p className="text-sm text-muted-foreground">Carregando configuração...</p>
+              ) : !config ? (
+                <p className="text-sm text-muted-foreground">Não foi possível consultar o serviço de assinatura.</p>
+              ) : (
+                <>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-primary/10 text-primary">
+                      {providerLabel}
                     </span>
-                  )}
-                  <Badge
-                    text={ready ? "Token configurado" : "Token pendente"}
-                    variant={ready ? "success" : "warning"}
-                  />
-                  <Badge
-                    text={config.has_secret ? "Webhook autenticado" : "Webhook sem segredo"}
-                    variant={config.has_secret ? "info" : "default"}
-                  />
-                </div>
-                {config.base_url && (
-                  <p className="text-xs text-muted-foreground">Endpoint: {config.base_url}</p>
-                )}
-                {config.webhook_url && (
-                  <div className="flex items-center gap-2 flex-wrap text-xs text-muted-foreground">
-                    <span>Webhook: <code className="font-mono text-foreground">{config.webhook_url}</code></span>
-                    <button
-                      type="button"
-                      onClick={handleCopyWebhook}
-                      className="text-primary font-semibold hover:underline"
-                    >
-                      Copiar
-                    </button>
+                    {config.environment && (
+                      <span className="px-2 py-0.5 rounded bg-muted text-muted-foreground text-xs font-medium uppercase">
+                        {config.environment}
+                      </span>
+                    )}
+                    <Badge
+                      text={ready ? "Token configurado" : "Token pendente"}
+                      variant={ready ? "success" : "warning"}
+                    />
+                    <Badge
+                      text={config.has_secret ? "Webhook autenticado" : "Webhook sem segredo"}
+                      variant={config.has_secret ? "info" : "default"}
+                    />
                   </div>
-                )}
-              </>
-            )}
+                  {config.base_url && (
+                    <p className="text-xs text-muted-foreground">Endpoint: {config.base_url}</p>
+                  )}
+                  {config.webhook_url && (
+                    <div className="flex items-center gap-2 flex-wrap text-xs text-muted-foreground">
+                      <span>Webhook: <code className="font-mono text-foreground">{config.webhook_url}</code></span>
+                      <button
+                        type="button"
+                        onClick={handleCopyWebhook}
+                        className="text-primary font-semibold hover:underline"
+                      >
+                        Copiar
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
           </div>
         </div>
-      </div>
+      )}
+      <CrossSellBanner
+        className={signatureLocked ? undefined : "mt-4"}
+        feature="electronic_signature"
+        title="Assinatura Eletrônica"
+        description="Envie contratos para assinatura eletrônica integrada direto da esteira digital no plano Pro."
+        trialDescription="O envio automático para assinatura eletrônica é um recurso do plano Pro liberado no seu teste grátis."
+      />
     </SectionCard>
   );
 }
 
 export const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, ref) => {
+  const navigate = useNavigate();
+  const { access, hasFeature } = useSubscriptionAccess();
+  const portalsLocked = Boolean(access?.access_control_enabled) && !hasFeature("portals");
   const [integrations, setIntegrations] = useState<Integration[]>(STATIC_INTEGRATIONS);
   const [portalIntegrations, setPortalIntegrations] = useState<any[]>([]);
   const [webhooks, setWebhooks] = useState<WebhookEndpoint[]>([]);
@@ -235,6 +259,10 @@ export const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ o
   } | null>(null);
 
   useEffect(() => {
+    if (portalsLocked) {
+      setPortalIntegrations([]);
+      return;
+    }
     const loadPortalIntegrations = async () => {
       try {
         const { portalIntegrationService: portalService } = await import("../../services/portal-integration.service");
@@ -244,8 +272,10 @@ export const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ o
         setPortalIntegrations([]);
       }
     };
-    loadPortalIntegrations();
+    void loadPortalIntegrations();
+  }, [portalsLocked]);
 
+  useEffect(() => {
     settingsService.listWebhooks().then(setWebhooks).catch(console.error);
     settingsService.listAPIKeys().then(setApiKeys).catch(console.error);
   }, []);
@@ -297,6 +327,11 @@ export const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ o
 
     const portalDef = PORTAL_DEFINITIONS.find((def) => id === `portal-${def.portal}`);
     const existingPortal = safePortalIntegrations.find((bi: any) => bi.id === id);
+
+    if ((portalDef || existingPortal) && portalsLocked) {
+      navigate("/assinatura");
+      return;
+    }
 
     if (portalDef && !existingPortal) {
       setConfigPortal({ portalDef, backendData: null });
@@ -517,11 +552,22 @@ export const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ o
           title={category}
           subtitle={`${ints.length} ${ints.length === 1 ? "integração disponível" : "integrações disponíveis"}`}
           delay={0.05 * (catIdx + 1)}
+          actions={category === "Portais" ? <PremiumFeatureBadge feature="portals" compact /> : undefined}
         >
+          {category === "Portais" && (
+            <CrossSellBanner
+              className="mb-4"
+              feature="portals"
+              title="Portais imobiliários externos (ZAP, VivaReal, OLX)"
+              description="Publique sua carteira automaticamente nos principais portais e receba leads direto no CRM no plano Pro."
+              trialDescription="A integração com portais externos é um recurso do plano Pro liberado no seu teste grátis."
+            />
+          )}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {ints.map((int) => {
               const Icon = getIntIcon(int.icon);
               const connecting = connectingId === int.id;
+              const portalCardLocked = int.category === "Portais" && portalsLocked;
               return (
                 <div key={int.id} className={clsx("border rounded-2xl p-5 flex flex-col gap-3 transition-colors", int.status === "connected" ? "border-border bg-card" : "border-border bg-muted")}>
                   <div className="flex items-start justify-between">
@@ -544,8 +590,8 @@ export const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ o
                     </p>
                   )}
                   <div className="mt-auto pt-2 flex gap-2">
-                    <Button onClick={() => handleToggleIntegration(int.id)} loading={connecting} variant={int.status === "connected" || int.status === "pending" ? "outline" : "default"} className="flex-1">
-                      {int.status === "pending" ? "Configurar" : int.status === "connected" ? "Desconectar" : "Conectar"}
+                    <Button onClick={() => handleToggleIntegration(int.id)} loading={connecting} variant={portalCardLocked || int.status === "connected" || int.status === "pending" ? "outline" : "default"} className="flex-1">
+                      {portalCardLocked ? "Disponível no Pro" : int.status === "pending" ? "Configurar" : int.status === "connected" ? "Desconectar" : "Conectar"}
                     </Button>
                     {(int.status === "connected" || int.status === "pending") && int.category === "Portais" && (
                       <>

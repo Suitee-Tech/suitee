@@ -13,6 +13,34 @@ const mocks = vi.hoisted(() => ({
   savePage: vi.fn(),
   leads: vi.fn(),
   reconcile: vi.fn(),
+  access: null as null | {
+    access_control_enabled: boolean;
+    subscription_enabled: boolean;
+    entitled: boolean;
+    status: string;
+    plan: {
+      tier: string;
+      name: string;
+      amount_cents: number;
+      cycle: "MONTHLY" | "ANNUALLY";
+      description: string;
+      limits: { leads: number; properties: number; users: number };
+      contact_only: boolean;
+      trial_days: number;
+    } | null;
+    features: string[];
+  },
+}));
+
+vi.mock("../context/SubscriptionAccessContext", () => ({
+  useSubscriptionAccess: () => ({
+    access: mocks.access,
+    isLoading: false,
+    error: null,
+    refresh: async () => {},
+    hasFeature: (feature: string) =>
+      !mocks.access?.access_control_enabled || (mocks.access.entitled && mocks.access.features.includes(feature)),
+  }),
 }));
 
 vi.mock("../services/site.service", async () => {
@@ -111,6 +139,7 @@ const overviewWithCompanyLogo = {
 
 describe("Site (painel)", () => {
   beforeEach(() => {
+    mocks.access = null;
     mocks.save.mockReset();
     mocks.save.mockResolvedValue(overviewWithCompanyLogo);
     mocks.readiness.mockReset();
@@ -207,5 +236,106 @@ describe("Site (painel)", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/reservada/i);
     expect(screen.getByRole("button", { name: /salvar site/i })).toBeDisabled();
+  });
+
+  it("publica imediatamente ao ligar a chave de um site já configurado", async () => {
+    const disabledOverview = {
+      ...overviewWithCompanyLogo,
+      site: { ...overviewWithCompanyLogo.site, enabled: false },
+    };
+    const enabledOverview = {
+      ...overviewWithCompanyLogo,
+      site: { ...overviewWithCompanyLogo.site, enabled: true },
+    };
+    mocks.getOverview.mockResolvedValue(disabledOverview);
+    mocks.leads.mockResolvedValue({ leads: [], total: 0 });
+    mocks.save.mockResolvedValueOnce(enabledOverview);
+    renderPage();
+
+    const sw = await screen.findByRole("switch", { name: /ativar site de imóveis/i });
+    expect(sw).not.toBeChecked();
+    expect(screen.queryByRole("button", { name: /validando certificado/i })).not.toBeInTheDocument();
+
+    await userEvent.click(sw);
+
+    await waitFor(() =>
+      expect(mocks.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          slug: "cariri",
+          enabled: true,
+        }),
+      ),
+    );
+    expect(await screen.findByRole("link", { name: /abrir site/i })).toHaveAttribute(
+      "href",
+      "https://cariri.imoveis.suitee.com.br",
+    );
+  });
+
+  it("não trava em validando certificado quando a ativação ainda está pendente de salvamento", async () => {
+    const disabledOverview = {
+      ...overviewWithCompanyLogo,
+      site: { ...overviewWithCompanyLogo.site, enabled: false },
+    };
+    mocks.getOverview.mockResolvedValue(disabledOverview);
+    mocks.leads.mockResolvedValue({ leads: [], total: 0 });
+    renderPage();
+
+    const slug = await screen.findByLabelText(/marca do endereço/i);
+    await userEvent.clear(slug);
+    await userEvent.type(slug, "cariri-editado");
+    await userEvent.click(screen.getByRole("switch", { name: /ativar site de imóveis/i }));
+
+    expect(screen.queryByRole("button", { name: /validando certificado/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /sincronizar/i })).not.toBeInTheDocument();
+    expect(screen.getByText(/publicação pendente de salvamento/i)).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /salvar e publicar/i }).length).toBeGreaterThan(0);
+    expect(mocks.readiness).not.toHaveBeenCalled();
+  });
+
+  it("reverte a chave se falhar a ativação imediata no servidor", async () => {
+    const disabledOverview = {
+      ...overviewWithCompanyLogo,
+      site: { ...overviewWithCompanyLogo.site, enabled: false },
+    };
+    mocks.getOverview.mockResolvedValue(disabledOverview);
+    mocks.leads.mockResolvedValue({ leads: [], total: 0 });
+    mocks.save.mockRejectedValueOnce(new Error("boom"));
+    renderPage();
+
+    const sw = await screen.findByRole("switch", { name: /ativar site de imóveis/i });
+    await userEvent.click(sw);
+
+    await waitFor(() => expect(sw).not.toBeChecked());
+    expect(screen.queryByRole("button", { name: /validando certificado/i })).not.toBeInTheDocument();
+  });
+
+  it("bloqueia edição de SEO personalizado no Starter e exibe cross-sell Pro", async () => {
+    mocks.access = {
+      access_control_enabled: true,
+      subscription_enabled: true,
+      entitled: true,
+      status: "ACTIVE",
+      plan: {
+        tier: "starter",
+        name: "Starter",
+        amount_cents: 4900,
+        cycle: "MONTHLY",
+        description: "Starter",
+        limits: { leads: 200, properties: 500, users: 5 },
+        contact_only: false,
+        trial_days: 15,
+      },
+      features: ["sites"],
+    };
+    mocks.getOverview.mockResolvedValue(overview);
+    mocks.leads.mockResolvedValue({ leads: [], total: 0 });
+    renderPage();
+
+    const seoTitle = await screen.findByLabelText("Título de SEO");
+    const seoDesc = screen.getByLabelText("Descrição de SEO");
+    expect(seoTitle).toBeDisabled();
+    expect(seoDesc).toBeDisabled();
+    expect(screen.getByText(/SEO avançado e vitrine sem marca Suitee/i)).toBeInTheDocument();
   });
 });

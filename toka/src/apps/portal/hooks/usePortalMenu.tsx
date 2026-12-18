@@ -34,6 +34,7 @@ import { portalService } from "../services/portal.service";
 import { usePortalAuth } from "../context/PortalAuthContext";
 import { usePortalDeals } from "../context/PortalDealsContext";
 import { usePortalPersona } from "./usePortalPersona";
+import { usePortalMFAStatus } from "./usePortalMFAStatus";
 
 export interface MenuItem {
   label: string;
@@ -61,6 +62,7 @@ export function usePortalMenu(): UsePortalMenuReturn {
   const navigate = useNavigate();
   const { activeDeal } = usePortalDeals();
   const { persona, copy } = usePortalPersona();
+  const { status: mfaStatus } = usePortalMFAStatus();
 
   const [openMaintenanceCount, setOpenMaintenanceCount] = useState<number>(0);
   const [openTicketsCount, setOpenTicketsCount] = useState<number>(0);
@@ -115,6 +117,22 @@ export function usePortalMenu(): UsePortalMenuReturn {
       </Badge>
     );
   }, [openMaintenanceCount, openTicketsCount]);
+
+  const securityBadge = useMemo<ReactNode>(() => {
+    if (!mfaStatus) return null;
+    if (mfaStatus.enabled) {
+      return (
+        <Badge variant="secondary" className="ml-2 bg-status-ok-soft text-status-ok font-semibold text-micro py-0 px-2 h-5">
+          2FA ativo
+        </Badge>
+      );
+    }
+    return (
+      <Badge variant="secondary" className="ml-2 bg-status-warning-soft text-status-warning font-semibold text-micro py-0 px-2 h-5">
+        Ativar 2FA
+      </Badge>
+    );
+  }, [mfaStatus]);
 
   // ── Flags de persona ─────────────────────────────────────────────────────
   const isRentJourney = persona.isRent || persona.actor === "tenant" || persona.actor === "landlord";
@@ -229,11 +247,11 @@ export function usePortalMenu(): UsePortalMenuReturn {
             ? [{ label: "Preferências de busca", icon: Settings, onClick: () => navigate("/portal/buscar") }]
             : []),
           { label: "Notificações", icon: Bell, onClick: () => navigate("/portal/notificacoes") },
-          { label: "Segurança e senha", icon: Lock, onClick: () => navigate("/portal/perfil?tab=seguranca") },
+          { label: "Segurança e 2FA", icon: Lock, onClick: () => navigate("/portal/perfil?tab=seguranca"), badge: securityBadge },
         ],
       },
     ];
-  }, [navigate, activeDeal, persona, copy, maintenanceBadge, isRentJourney, isSeeker, hasActiveDeal]);
+  }, [navigate, activeDeal, persona, copy, maintenanceBadge, securityBadge, isRentJourney, isSeeker, hasActiveDeal]);
 
   // Filtra seções sem itens após a montagem condicional
   const sections = useMemo<MenuSection[]>(

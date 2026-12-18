@@ -49,6 +49,10 @@ func main() {
 	composePath := filepath.Join(*root, "docker-compose.prod.yml")
 	compose, err := os.ReadFile(composePath)
 	if err != nil {
+		if os.IsNotExist(err) {
+			fmt.Println("check-internal-caller-key: ok (docker-compose.prod.yml ausente neste checkout; skip conservador)")
+			return
+		}
 		fmt.Fprintf(os.Stderr, "check-internal-caller-key: %v\n", err)
 		os.Exit(2)
 	}

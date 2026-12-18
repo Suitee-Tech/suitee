@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/oginoino/toca/pkg/audit"
+	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 )
 
@@ -368,7 +370,18 @@ func (s *DealService) GetPortalChecklistItemDownloadURL(ctx context.Context, ten
 	return s.getChecklistItemDownloadURL(ctx, tenantID, dealID, "", itemID, true)
 }
 
-func (s *DealService) getChecklistItemDownloadURL(ctx context.Context, tenantID, dealID, brokerID, itemID string, usePortal bool) (string, error) {
+// DownloadChecklistItem abre o stream autenticado do item do checklist (operador),
+// ou devolve fallbackURL quando o item usa link externo/legado ou storage sem DownloadService.
+func (s *DealService) DownloadChecklistItem(ctx context.Context, tenantID, dealID, brokerID, itemID string) (*storage.DownloadedFile, string, error) {
+	return s.openChecklistItemContent(ctx, tenantID, dealID, brokerID, itemID, false)
+}
+
+// DownloadPortalChecklistItem abre o stream autenticado do item do checklist (portal).
+func (s *DealService) DownloadPortalChecklistItem(ctx context.Context, tenantID, dealID, itemID string) (*storage.DownloadedFile, string, error) {
+	return s.openChecklistItemContent(ctx, tenantID, dealID, "", itemID, true)
+}
+
+func (s *DealService) resolveChecklistItemForDownload(ctx context.Context, tenantID, dealID, brokerID, itemID string, usePortal bool) (*deal.ChecklistItem, error) {
 	var (
 		d   *deal.Deal
 		err error
@@ -379,37 +392,73 @@ func (s *DealService) getChecklistItemDownloadURL(ctx context.Context, tenantID,
 		d, err = s.getDealByScope(ctx, tenantID, dealID, brokerID)
 	}
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if d == nil {
-		return "", errors.New("deal not found")
+		return nil, errors.New("deal not found")
 	}
 
-	var item *deal.ChecklistItem
 	for i := range d.Checklist {
 		if d.Checklist[i].ID == itemID {
-			item = &d.Checklist[i]
-			break
+			return &d.Checklist[i], nil
 		}
 	}
-	if item == nil {
-		return "", errors.New("checklist item not found")
-	}
+	return nil, errors.New("checklist item not found")
+}
 
+func (s *DealService) getChecklistItemDownloadURL(ctx context.Context, tenantID, dealID, brokerID, itemID string, usePortal bool) (string, error) {
+	item, err := s.resolveChecklistItemForDownload(ctx, tenantID, dealID, brokerID, itemID, usePortal)
+	if err != nil {
+		return "", err
+	}
 	if item.StorageKey == "" && item.FileURL != "" {
-		// Fallback for older items that only have FileURL
 		return item.FileURL, nil
 	}
-
 	if item.StorageKey == "" {
 		return "", errors.New("no file uploaded for this item")
 	}
-
 	if s.storage == nil {
 		return "", errors.New("storage service not configured")
 	}
+	return s.storage.GetPresignedURL(ctx, documentBucket, item.StorageKey, presignedURLTTL)
+}
 
-	return s.storage.GetPresignedURL(ctx, "toca-documents", item.StorageKey, presignedURLTTL)
+func (s *DealService) openChecklistItemContent(ctx context.Context, tenantID, dealID, brokerID, itemID string, usePortal bool) (*storage.DownloadedFile, string, error) {
+	item, err := s.resolveChecklistItemForDownload(ctx, tenantID, dealID, brokerID, itemID, usePortal)
+	if err != nil {
+		return nil, "", err
+	}
+	if item.StorageKey == "" && item.FileURL != "" {
+		return nil, item.FileURL, nil
+	}
+	if item.StorageKey == "" {
+		return nil, "", errors.New("no file uploaded for this item")
+	}
+	if s.storage == nil {
+		return nil, "", errors.New("storage service not configured")
+	}
+	if downloader, ok := s.storage.(storage.DownloadService); ok {
+		body, ct, size, err := downloader.Download(ctx, documentBucket, item.StorageKey)
+		if err != nil {
+			return nil, "", err
+		}
+		filename := strings.TrimSpace(item.FileName)
+		if filename == "" {
+			filename = filepath.Base(item.StorageKey)
+		}
+		return &storage.DownloadedFile{
+			Body:            body,
+			ContentType:     ct,
+			HintContentType: item.ContentType,
+			Size:            size,
+			Filename:        filename,
+		}, "", nil
+	}
+	url, err := s.storage.GetPresignedURL(ctx, documentBucket, item.StorageKey, presignedURLTTL)
+	if err != nil {
+		return nil, "", err
+	}
+	return nil, url, nil
 }
 
 // assertBrokersBelongToTenant recusa a divisão que nomeia corretor fora do

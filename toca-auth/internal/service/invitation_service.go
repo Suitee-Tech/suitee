@@ -20,6 +20,7 @@ import (
 	supabaseauth "github.com/oginoino/toca-auth/internal/infrastructure/supabase"
 	"github.com/oginoino/toca/pkg/audit"
 	pkgAuth "github.com/oginoino/toca/pkg/auth"
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/logger"
@@ -41,7 +42,17 @@ type InvitationService struct {
 	accountServiceRepo    account.ServiceRepository
 	credentialServiceRepo auth.ServiceRepository
 	invitationServiceRepo invitation.ServiceRepository
+	verifyCodeLimiter     *securityRateLimiter
+	financialClient       *clients.FinancialClient
 }
+
+// WithFinancialClient configures plan seat quota checks for team invitations.
+func (s *InvitationService) WithFinancialClient(c *clients.FinancialClient) *InvitationService {
+	s.financialClient = c
+	return s
+}
+
+const inviteVerifyRedisPrefix = "invite:verify:"
 
 // WithDB attaches the Postgres runner used to execute multi-step invitation
 // acceptance atomically inside a service-role transaction.
@@ -112,6 +123,12 @@ func (s *InvitationService) CreateInvitation(ctx context.Context, requestorID, c
 	requestedRole := strings.ToLower(strings.TrimSpace(req.Role))
 	if requestedRole == pkgAuth.FunctionalRoleAdmin && requestorProfile != "owner" {
 		return nil, errors.New("only the company owner can invite an admin")
+	}
+
+	if s.financialClient != nil {
+		if err := s.financialClient.EnsureQuota(ctx, companyID, "users"); err != nil {
+			return nil, err
+		}
 	}
 
 	// 1. Rate limit: max invitations per company per day
@@ -442,14 +459,77 @@ func (s *InvitationService) GetInvitation(ctx context.Context, token string) (*i
 	isRegistered := false
 	cred, err := s.credentialServiceRepo.GetByEmailService(ctx, invite.Email)
 	if err == nil && cred != nil {
-		isRegistered = true
+		var acc *account.Account
+		if s.accountServiceRepo != nil {
+			acc, _ = s.accountServiceRepo.GetByIDService(ctx, cred.AccountID)
+		}
+		hasPassword := true
+		if s.authService != nil {
+			hasPassword = s.authService.ResolveHasPassword(ctx, acc, cred)
+		} else if cred.PasswordConfigured != nil {
+			hasPassword = *cred.PasswordConfigured
+		} else if cred.PasswordHash == "" || cred.PasswordHash == "passwordless" {
+			hasPassword = false
+		}
+		if hasPassword {
+			if cred.IsVerified {
+				isRegistered = true
+			} else if s.accountServiceRepo != nil {
+				if compFinder, ok := s.accountServiceRepo.(companiesByMemberServiceFinder); ok {
+					if comps, cerr := compFinder.GetCompaniesByMemberIDService(ctx, cred.AccountID); cerr == nil && len(comps) > 0 {
+						isRegistered = true
+					}
+				} else {
+					isRegistered = true
+				}
+			} else {
+				isRegistered = true
+			}
+		}
 	}
 
 	return invite, isRegistered, nil
 }
 
-func (s *InvitationService) AcceptPublicInvitation(ctx context.Context, token string, req *auth.RegisterRequest) (*auth.TokenPair, error) {
+func (s *InvitationService) inviteSendLimiter() *securityRateLimiter {
+	if s.verifyCodeLimiter == nil && s.authService != nil {
+		s.verifyCodeLimiter = newSecurityRateLimiter(s.authService.redis, "inv:ev_rl:", 5, 15*time.Minute)
+	}
+	return s.verifyCodeLimiter
+}
+
+func inviteVerifyIdentifier(token, email string) string {
+	return strings.TrimSpace(token) + ":" + strings.ToLower(strings.TrimSpace(email))
+}
+
+// SendInvitationVerificationCode envia código de 6 dígitos para o e-mail do convite validar a caixa postal.
+func (s *InvitationService) SendInvitationVerificationCode(ctx context.Context, token string) error {
 	invite, _, err := s.GetInvitation(ctx, token)
+	if err != nil {
+		return err
+	}
+	if s.authService == nil || isNilOTPStore(s.authService.redis) {
+		return ErrAuthUpstreamUnavailable
+	}
+	emailLower := strings.ToLower(strings.TrimSpace(invite.Email))
+	if !s.inviteSendLimiter().Allow(ctx, inviteVerifyIdentifier(token, emailLower)) {
+		return ErrOTPRateLimited
+	}
+	code, err := issueStoredCode(ctx, s.authService.redis, inviteVerifyRedisPrefix, inviteVerifyIdentifier(token, emailLower), emailVerifyCodeTTL)
+	if err != nil {
+		return err
+	}
+	if s.eventBus == nil {
+		return errors.New("event bus unavailable")
+	}
+	return s.eventBus.Publish(ctx, domainevents.EmailVerificationRequestedEvent{
+		Email: emailLower,
+		Code:  code,
+	})
+}
+
+func (s *InvitationService) AcceptPublicInvitation(ctx context.Context, token string, req *auth.RegisterRequest) (*auth.TokenPair, error) {
+	invite, isRegistered, err := s.GetInvitation(ctx, token)
 	if err != nil {
 		return nil, err
 	}
@@ -460,15 +540,133 @@ func (s *InvitationService) AcceptPublicInvitation(ctx context.Context, token st
 		return nil, errors.New("password is required")
 	}
 
+	emailLower := strings.ToLower(strings.TrimSpace(invite.Email))
+	var existingAcc *account.Account
+	var existingCred *auth.Credential
+	if s.accountServiceRepo != nil {
+		existingAcc, _ = s.accountServiceRepo.GetByIndividualEmailService(ctx, emailLower)
+	}
+	if existingAcc == nil && s.credentialServiceRepo != nil {
+		if c, err := s.credentialServiceRepo.GetByEmailService(ctx, emailLower); err == nil && c != nil {
+			existingCred = c
+			if s.accountServiceRepo != nil {
+				existingAcc, _ = s.accountServiceRepo.GetByIDService(ctx, c.AccountID)
+			}
+		}
+	}
+	if existingCred == nil && existingAcc != nil && s.credentialServiceRepo != nil {
+		existingCred, _ = s.credentialServiceRepo.GetByAccountIDService(ctx, existingAcc.ID)
+	}
+
+	// Cliente pré-cadastrado sem senha OU cadastro direto órfão ainda não verificado deve poder definir senha + validar e-mail.
+	needsPasswordSetup := !isRegistered
+	if existingCred != nil && !existingCred.IsVerified && existingAcc != nil {
+		if compFinder, ok := s.accountServiceRepo.(companiesByMemberServiceFinder); ok {
+			if comps, cerr := compFinder.GetCompaniesByMemberIDService(ctx, existingAcc.ID); cerr == nil && len(comps) == 0 {
+				needsPasswordSetup = true
+			}
+		}
+	}
+	if !needsPasswordSetup && existingCred != nil && s.authService != nil {
+		needsPasswordSetup = !s.authService.ResolveHasPassword(ctx, existingAcc, existingCred)
+	} else if !needsPasswordSetup && existingCred != nil && existingCred.PasswordConfigured != nil {
+		needsPasswordSetup = !*existingCred.PasswordConfigured
+	} else if !needsPasswordSetup {
+		isClientRole := existingAcc != nil && existingAcc.Individual != nil && (strings.EqualFold(existingAcc.Individual.Role, "client") || strings.EqualFold(existingAcc.Individual.Role, "cliente"))
+		if isClientRole {
+			pend, pendErr := isPasswordActivationPending(ctx, s.authService.supabaseAuth, true, existingCred, emailLower)
+			if pendErr != nil {
+				return nil, ErrAuthUpstreamUnavailable
+			}
+			needsPasswordSetup = pend
+		}
+	}
+
 	var sess *supabaseauth.Session
-	sess, err = s.authService.supabaseAuth.SignInWithPassword(ctx, invite.Email, req.Password)
-	if err != nil {
-		if req.FirstName == "" {
+	createdNewProviderUser := false
+	useExistingSignIn := (isRegistered && !needsPasswordSetup) || (req.FirstName == "" && (existingAcc == nil || !needsPasswordSetup))
+	if useExistingSignIn {
+		limiter := s.authService.loginLimiterOrDefault()
+		if !limiter.Allowed(ctx, emailLower) {
+			return nil, auth.ErrTooManyAttempts
+		}
+		sess, err = s.authService.supabaseAuth.SignInWithPassword(ctx, emailLower, req.Password)
+		if err != nil {
+			if upstream := wrapAuthUpstreamErr(err); upstream != nil {
+				return nil, upstream
+			}
+			if !isRegistered && req.FirstName == "" {
+				return nil, errors.New("firstname is required to create account")
+			}
+			limiter.Record(ctx, emailLower)
+			return nil, errors.New("invalid credentials")
+		}
+		limiter.Reset(ctx, emailLower)
+		if existingAcc != nil && existingAcc.Individual != nil && !existingAcc.Individual.IsActive {
+			return nil, ErrAccountInactive
+		}
+		// Usuário existente com 2FA ativo precisa validar o 2º fator (TOTP ou código de recuperação) no desafio 2FA.
+		requiresMFA := (sess != nil && sess.ChallengeName == "SOFTWARE_TOKEN_MFA") || (existingCred != nil && existingCred.TwoFactorEnabled)
+		if requiresMFA {
+			switch {
+			case strings.TrimSpace(req.MFACode) != "":
+				if totpCli, ok := s.authService.supabaseAuth.(totpProvider); ok && sess != nil && sess.ChallengeSession != "" {
+					sess, err = totpCli.RespondToSoftwareTokenChallenge(ctx, sess.ChallengeSession, emailLower, req.MFACode)
+					if err != nil {
+						return nil, err
+					}
+				} else if s.authService.mfaSvc != nil {
+					if verifyErr := s.authService.mfaSvc.verifyLocalTOTPForAccount(ctx, existingCred, req.MFACode); verifyErr != nil {
+						if existingCred == nil || len(existingCred.RecoveryCodeHashes) == 0 {
+							return nil, auth.ErrInvalidMFACode
+						}
+						nextHashes, matched := consumeRecoveryCodeHash(existingCred.RecoveryCodeHashes, existingAcc.ID, req.MFACode)
+						if !matched {
+							return nil, auth.ErrInvalidMFACode
+						}
+						existingCred.RecoveryCodeHashes = nextHashes
+						_ = persistCredential(ctx, s.credentialServiceRepo, existingCred)
+					}
+					sess, err = s.authService.mfaSvc.issueVerifiedSession(ctx, emailLower, mfaChallengeRecord{AccountID: existingAcc.ID})
+					if err != nil {
+						return nil, err
+					}
+				}
+			default:
+				if s.authService.mfaSvc != nil && existingAcc != nil {
+					// Aceita somente após o usuário concluir o desafio 2FA no fluxo público.
+					challengeErr := s.authService.mfaSvc.EvaluatePasswordLogin(ctx, existingAcc, existingCred, sess, false, invite.CompanyID)
+					var mfaErr *MFAChallengeError
+					if errors.As(challengeErr, &mfaErr) && mfaErr.Result != nil && mfaErr.Result.ChallengeToken != "" {
+						_ = s.authService.mfaSvc.attachInviteTokenToChallenge(ctx, mfaErr.Result.ChallengeToken, token, invite.CompanyID)
+						return nil, challengeErr
+					}
+					if challengeErr != nil {
+						return nil, challengeErr
+					}
+				}
+				return nil, auth.ErrMFARequired
+			}
+		}
+	} else {
+		if req.FirstName == "" && (existingAcc == nil || existingAcc.Individual == nil || existingAcc.Individual.FirstName == "") {
 			return nil, errors.New("firstname is required to create account")
 		}
+		if err := auth.ValidatePasswordComplexity(req.Password); err != nil {
+			return nil, err
+		}
+		if s.authService.config != nil && s.authService.config.RequireEmailVerification {
+			if isNilOTPStore(s.authService.redis) {
+				return nil, ErrAuthUpstreamUnavailable
+			}
+			if verr := verifyStoredCodeAtomic(ctx, s.authService.redis, inviteVerifyRedisPrefix, inviteVerifyIdentifier(token, emailLower), req.VerificationCode, emailVerifyCodeTTL); verr != nil {
+				return nil, auth.ErrInvalidVerificationCode
+			}
+		}
+
 		regReq := *req
 		if strings.TrimSpace(regReq.Email) == "" {
-			regReq.Email = invite.Email
+			regReq.Email = emailLower
 		}
 		if regReq.ConfirmPassword == "" {
 			regReq.ConfirmPassword = regReq.Password
@@ -479,16 +677,55 @@ func (s *InvitationService) AcceptPublicInvitation(ctx context.Context, token st
 		if err := regReq.Validate(); err != nil {
 			return nil, err
 		}
-		sess, err = s.authService.supabaseAuth.SignUp(ctx, invite.Email, req.Password)
-		if err != nil {
-			return nil, err
+
+		if needsPasswordSetup && existingAcc != nil {
+			if act, ok := s.authService.supabaseAuth.(userActivator); ok {
+				if _, actErr := act.ActivateUserWithPassword(ctx, emailLower, req.Password); actErr != nil {
+					return nil, actErr
+				}
+			} else {
+				_, signUpErr := s.authService.supabaseAuth.SignUp(ctx, emailLower, req.Password)
+				if errors.Is(signUpErr, auth.ErrEmailAlreadyExists) {
+					if uerr := s.authService.supabaseAuth.UpdateUserPassword(ctx, existingAcc.ID, req.Password); uerr != nil {
+						return nil, uerr
+					}
+				} else if signUpErr != nil {
+					return nil, signUpErr
+				}
+			}
+			sess, err = s.authService.supabaseAuth.SignInWithPassword(ctx, emailLower, req.Password)
+			if err != nil {
+				return nil, err
+			}
+		} else {
+			sess, err = s.authService.supabaseAuth.SignUp(ctx, emailLower, req.Password)
+			if err != nil {
+				return nil, err
+			}
+			createdNewProviderUser = true
 		}
 	}
 
 	userID := sess.UserID
+	if userID == "" && existingAcc != nil {
+		userID = existingAcc.ID
+	}
+	rollbackProviderUser := func() {
+		if createdNewProviderUser && userID != "" {
+			cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = s.authService.supabaseAuth.DeleteUser(cleanupCtx, userID)
+		}
+	}
+
 	userAcc, err := s.accountServiceRepo.GetByIDService(ctx, userID)
 	if err != nil {
+		rollbackProviderUser()
 		return nil, err
+	}
+	if userAcc == nil && existingAcc != nil {
+		userAcc = existingAcc
+		userID = existingAcc.ID
 	}
 	if userAcc == nil {
 		userAcc = &account.Account{
@@ -501,7 +738,7 @@ func (s *InvitationService) AcceptPublicInvitation(ctx context.Context, token st
 				FirstName: req.FirstName,
 				LastName:  req.LastName,
 				FullName:  strings.TrimSpace(req.FirstName + " " + req.LastName),
-				Email:     invite.Email,
+				Email:     emailLower,
 				Phone:     req.Phone,
 				Bio:       req.Bio,
 				Role:      "user",
@@ -509,6 +746,7 @@ func (s *InvitationService) AcceptPublicInvitation(ctx context.Context, token st
 			},
 		}
 		if err := s.accountServiceRepo.CreateService(ctx, userAcc); err != nil {
+			rollbackProviderUser()
 			return nil, err
 		}
 	}
@@ -516,6 +754,7 @@ func (s *InvitationService) AcceptPublicInvitation(ctx context.Context, token st
 
 	acceptReq := &invitation.AcceptInvitationRequest{Token: token}
 	if err := s.AcceptInvitation(ctx, userID, acceptReq); err != nil {
+		rollbackProviderUser()
 		return nil, err
 	}
 
@@ -525,19 +764,49 @@ func (s *InvitationService) AcceptPublicInvitation(ctx context.Context, token st
 	}
 
 	appMeta := map[string]interface{}{
-		// P2/M9: `account_id` é a identidade (conta local criada/reutilizada pelo
-		// convite); `tenant_id` é a EMPRESA que convidou. Antes o cliente
-		// convidado não tinha identidade própria e o middleware usava o
-		// `tenant_id` como se fosse conta — `/me`, `/lgpd/me/account` e checagem
-		// de vínculo passavam a operar sobre o id da empresa.
 		"account_id":      userAcc.ID,
 		"tenant_id":       invite.CompanyID,
 		"permission":      profile,
 		"functional_role": functionalRole,
 		"type":            string(userAcc.Type),
 	}
-	if err := s.authService.supabaseAuth.UpdateAppMetadata(ctx, userID, appMeta); err != nil {
+	providerUserID := s.authService.resolveProviderUserID(ctx, sess.UserID, userAcc)
+	rollbackInviteAndProvider := func() {
+		rollbackProviderUser()
+		if s.invitationServiceRepo != nil {
+			_ = s.invitationServiceRepo.UpdateStatusService(ctx, invite.CompanyID, invite.ID, "pending")
+		}
+	}
+	if err := s.authService.supabaseAuth.UpdateAppMetadata(ctx, providerUserID, appMeta); err != nil {
+		rollbackInviteAndProvider()
 		return nil, err
+	}
+	if verifier, ok := s.authService.supabaseAuth.(emailVerifier); ok {
+		if verr := verifier.MarkEmailVerified(ctx, emailLower); verr != nil && s.authService.config != nil && s.authService.config.RequireEmailVerification {
+			rollbackInviteAndProvider()
+			return nil, fmt.Errorf("confirm email verification in provider: %w", verr)
+		}
+	}
+	markLocalCredentialVerified(ctx, s.credentialServiceRepo, emailLower)
+	if s.credentialServiceRepo != nil {
+		if cred, cerr := s.credentialServiceRepo.GetByAccountIDService(ctx, userID); cerr == nil && cred != nil {
+			configured := true
+			cred.PasswordConfigured = &configured
+			cred.IsVerified = true
+			cred.UpdatedAt = time.Now()
+			_ = persistCredential(ctx, s.credentialServiceRepo, cred)
+
+			// Se a empresa exige 2FA ativo e o novo membro ainda não configurou, retém o JWT até concluir o setup.
+			if s.authService.securityPolicySvc != nil && !cred.TwoFactorEnabled && s.authService.mfaSvc != nil {
+				pol, perr := s.authService.securityPolicySvc.Get(ctx, invite.CompanyID)
+				if perr != nil {
+					return nil, perr
+				}
+				if pol.Require2FA {
+					return nil, s.authService.mfaSvc.EvaluatePasswordLogin(ctx, userAcc, cred, sess, false, invite.CompanyID)
+				}
+			}
+		}
 	}
 
 	refreshed, err := s.authService.supabaseAuth.RefreshToken(ctx, sess.RefreshToken)
@@ -581,6 +850,12 @@ func (s *InvitationService) AcceptInvitation(ctx context.Context, userID string,
 		}
 		if strings.TrimSpace(strings.ToLower(userEmail)) != strings.TrimSpace(strings.ToLower(invite.Email)) {
 			return errors.New("email mismatch")
+		}
+
+		if s.financialClient != nil {
+			if err := s.financialClient.EnsureQuota(workCtx, invite.CompanyID, "users"); err != nil {
+				return err
+			}
 		}
 
 		// Claim the invitation with WHERE status = 'pending' before mutating the
@@ -645,6 +920,11 @@ func (s *InvitationService) AcceptInvitation(ctx context.Context, userID string,
 	}
 
 	return nil
+}
+
+// AcceptInvitationByToken aceita um convite pelo token para o usuário informado (ex.: conclusão pós-2FA).
+func (s *InvitationService) AcceptInvitationByToken(ctx context.Context, userID, token string) error {
+	return s.AcceptInvitation(ctx, userID, &invitation.AcceptInvitationRequest{Token: token})
 }
 
 func (s *InvitationService) resolveDefaultRoleForCompany(ctx context.Context, companyID string) string {

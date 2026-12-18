@@ -1,6 +1,7 @@
 import { TrendingUp, TrendingDown, AlertTriangle, FileText, Users, DollarSign } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import { Card } from '../../ui/card';
+import { MetricValue } from '../../ui/metric-value';
 import { formatMoneyBR } from '../../utils/format';
 import type { KPIs } from '../../services/financialReport.service';
 
@@ -93,7 +94,7 @@ export function KpisCards({ data, loading }: KpisCardsProps) {
   ];
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
       {cards.map(({ label, value, subtitle, icon: Icon, tone, to }) => {
         const clickable = Boolean(to);
         return (
@@ -103,15 +104,15 @@ export function KpisCards({ data, loading }: KpisCardsProps) {
             role={clickable ? 'button' : undefined}
             tabIndex={clickable ? 0 : undefined}
             onKeyDown={clickable ? (e) => { if (e.key === 'Enter') navigate(to as string); } : undefined}
-            className={`p-4 transition-colors ${clickable ? 'cursor-pointer hover:border-primary-400 hover:bg-primary-50/30' : 'hover:border-border/80'}`}
+            className={`p-4 min-w-0 transition-colors ${clickable ? 'cursor-pointer hover:border-primary-400 hover:bg-primary-50/30' : 'hover:border-border/80'}`}
           >
-            <div className="flex items-start justify-between mb-2">
-              <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide">
+            <div className="flex items-start justify-between gap-2 mb-2 min-w-0">
+              <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide min-w-0">
                 {label}
               </p>
-              <Icon className={`w-4 h-4 ${tone}`} />
+              <Icon className={`w-4 h-4 shrink-0 ${tone}`} />
             </div>
-            <p className="text-xl font-bold text-foreground">{value}</p>
+            <MetricValue value={value} size="md" className="text-foreground" />
             {subtitle && <p className="text-xs text-muted-foreground mt-1">{subtitle}</p>}
           </Card>
         );

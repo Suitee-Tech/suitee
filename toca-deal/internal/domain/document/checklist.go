@@ -43,10 +43,10 @@ func ClassifyChecklistItem(itemName, itemCategory string, requestedFieldLabels .
 	case containsAny(haystack, "cpf", "cnh", "rg", "identidade", "passaporte", "titulo de eleitor", "documento com foto", "selfie"):
 		category = CategoryIdentidade
 	// Comprovação de renda/residência e extratos.
-	case containsAny(haystack, "comprovante de renda", "comprovante de residencia", "comprovante", "holerite", "contracheque", "extrato", "irpf", "imposto de renda", "declaracao de renda", "fatura"):
+	case containsAny(haystack, "comprovante de renda", "comprovante de residencia", "comprovante", "holerite", "contracheque", "extrato", "irpf", "imposto de renda", "declaracao de renda", "declaracao de ir", "carteira de trabalho", "ctps", "balanco", "faturamento", "fatura"):
 		category = CategoryComprovante
 	// Documentos do imóvel com peso jurídico.
-	case containsAny(haystack, "matricula", "escritura", "certidao de onus", "onus e gravames", "registro do imovel", "contrato social", "procuracao", "certidao"):
+	case containsAny(haystack, "matricula", "escritura", "certidao de onus", "onus e gravames", "registro do imovel", "contrato social", "procuracao", "certidao", "certidoes", "cnd"):
 		category = CategoryJuridico
 	case containsAny(haystack, "iptu", "itbi", "tributo", "tributario", "fiscal"):
 		category = CategoryFiscal

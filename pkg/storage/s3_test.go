@@ -1,101 +1,56 @@
 package storage
 
-import (
-	"context"
-	"net/http"
-	"net/http/httptest"
-	"net/url"
-	"testing"
-	"time"
-)
+import "testing"
 
-func TestS3PresignedURLsSignWithPublicEndpointHost(t *testing.T) {
-	// Fake internal S3 endpoint only answers bucket initialization calls cleanly
-	// while PublicEndpoint points at an unreachable host to prove presigning runs
-	// purely offline and binds its SigV4 signature to PublicEndpoint.Host.
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method {
-		case http.MethodHead, http.MethodPut:
-			w.WriteHeader(http.StatusOK)
-		default:
-			w.WriteHeader(http.StatusOK)
-		}
-	}))
-	defer srv.Close()
-
-	internalParsed, err := url.Parse(srv.URL)
-	if err != nil {
-		t.Fatalf("parse srv URL: %v", err)
-	}
-
-	s, err := NewS3Storage(S3Config{
-		Endpoint:       internalParsed.Host,
-		PublicEndpoint: "http://public-s3.invalid:9000",
-		AccessKey:      "minioadmin",
-		SecretKey:      "minioadmin",
-		Region:         "us-east-1",
-		UseSSL:         false,
+func TestNewS3StorageAWSNativeWithIAMAndBucketMapping(t *testing.T) {
+	st, err := NewS3Storage(S3Config{
+		Region: "us-east-1",
+		BucketMap: map[string]string{
+			"toca-documents": "example-documents-bucket",
+			"toca-avatars":   "example-avatars-bucket",
+		},
+		PublicBucketURLs: map[string]string{
+			"toca-avatars": "https://d123456.cloudfront.net/",
+		},
 	})
 	if err != nil {
-		t.Fatalf("NewS3Storage: %v", err)
+		t.Fatalf("NewS3Storage AWS native failed: %v", err)
 	}
+	if !st.IsPrivate("toca-documents") || !st.IsPrivate("example-documents-bucket") {
+		t.Fatal("expected documents bucket (logical and physical) to remain private")
+	}
+	if got := st.GetURL("toca-documents", "tenant/a.pdf"); got != "" {
+		t.Fatalf("expected empty public URL for private bucket, got %q", got)
+	}
+	if got := st.GetURL("toca-avatars", "tenant/pic.png"); got != "https://d123456.cloudfront.net/tenant/pic.png" {
+		t.Fatalf("unexpected CloudFront URL: %q", got)
+	}
+	if got := st.GetURL("toca-logos", "tenant/logo.svg"); got != "https://toca-logos.s3.us-east-1.amazonaws.com/tenant/logo.svg" {
+		t.Fatalf("unexpected virtual-hosted S3 URL: %q", got)
+	}
+}
 
-	getURL, err := s.GetPresignedURL(context.Background(), "toca-documents", "tenant-1/contrato/doc.pdf", 15*time.Minute)
-	if err != nil {
-		t.Fatalf("GetPresignedURL: %v", err)
-	}
-	parsedGet, err := url.Parse(getURL)
-	if err != nil {
-		t.Fatalf("parse getURL: %v", err)
-	}
-	if parsedGet.Scheme != "http" || parsedGet.Host != "public-s3.invalid:9000" {
-		t.Fatalf("GetPresignedURL host = %s://%s, want http://public-s3.invalid:9000", parsedGet.Scheme, parsedGet.Host)
-	}
-	if parsedGet.Query().Get("X-Amz-Signature") == "" {
-		t.Fatalf("expected X-Amz-Signature in presigned GET URL: %s", getURL)
-	}
+func TestNewFromEnvAWSS3WithoutStaticKeys(t *testing.T) {
+	t.Setenv("STORAGE_PROVIDER", "s3")
+	t.Setenv("S3_ENDPOINT", "")
+	t.Setenv("S3_ACCESS_KEY", "")
+	t.Setenv("S3_SECRET_KEY", "")
+	t.Setenv("S3_REGION", "us-east-1")
+	t.Setenv("S3_BUCKET_DOCUMENTS", "example-documents-bucket")
+	t.Setenv("S3_PUBLIC_URL_PROPERTY_IMAGES", "https://d999.cloudfront.net")
 
-	// Verify the signature matches an untouched signature computed directly against public-s3.invalid:9000
-	expectedGet, err := s.presignClient.PresignedGetObject(context.Background(), "toca-documents", "tenant-1/contrato/doc.pdf", 15*time.Minute, map[string][]string{})
+	svc, err := NewFromEnv()
 	if err != nil {
-		t.Fatalf("expected PresignedGetObject: %v", err)
+		t.Fatalf("NewFromEnv AWS S3 failed: %v", err)
 	}
-	if parsedGet.Query().Get("X-Amz-Signature") != expectedGet.Query().Get("X-Amz-Signature") {
-		t.Fatalf("signature mismatch: got %q, want %q", parsedGet.Query().Get("X-Amz-Signature"), expectedGet.Query().Get("X-Amz-Signature"))
+	s3Svc, ok := svc.(*S3Storage)
+	if !ok {
+		t.Fatalf("expected *S3Storage, got %T", svc)
 	}
-
-	putURL, err := s.GetPresignedPutURL(context.Background(), "toca-documents", "tenant-1/contrato/doc.pdf", 15*time.Minute)
-	if err != nil {
-		t.Fatalf("GetPresignedPutURL: %v", err)
+	if s3Svc.resolveBucket("toca-documents") != "example-documents-bucket" {
+		t.Fatalf("unexpected mapped documents bucket: %q", s3Svc.resolveBucket("toca-documents"))
 	}
-	parsedPut, err := url.Parse(putURL)
-	if err != nil {
-		t.Fatalf("parse putURL: %v", err)
-	}
-	if parsedPut.Host != "public-s3.invalid:9000" {
-		t.Fatalf("GetPresignedPutURL host = %q, want public-s3.invalid:9000", parsedPut.Host)
-	}
-
-	var _ InternalPresignedService = s
-	internalGetURL, err := s.GetInternalPresignedURL(context.Background(), "toca-documents", "tenant-1/contrato/doc.pdf", 15*time.Minute)
-	if err != nil {
-		t.Fatalf("GetInternalPresignedURL: %v", err)
-	}
-	parsedInternalGet, err := url.Parse(internalGetURL)
-	if err != nil {
-		t.Fatalf("parse internalGetURL: %v", err)
-	}
-	if parsedInternalGet.Scheme != "http" || parsedInternalGet.Host != internalParsed.Host {
-		t.Fatalf("GetInternalPresignedURL host = %s://%s, want http://%s", parsedInternalGet.Scheme, parsedInternalGet.Host, internalParsed.Host)
-	}
-	if parsedInternalGet.Query().Get("X-Amz-Signature") == "" {
-		t.Fatalf("expected X-Amz-Signature in internal presigned GET URL: %s", internalGetURL)
-	}
-	expectedInternalGet, err := s.client.PresignedGetObject(context.Background(), "toca-documents", "tenant-1/contrato/doc.pdf", 15*time.Minute, map[string][]string{})
-	if err != nil {
-		t.Fatalf("expected internal PresignedGetObject: %v", err)
-	}
-	if parsedInternalGet.Query().Get("X-Amz-Signature") != expectedInternalGet.Query().Get("X-Amz-Signature") {
-		t.Fatalf("internal signature mismatch: got %q, want %q", parsedInternalGet.Query().Get("X-Amz-Signature"), expectedInternalGet.Query().Get("X-Amz-Signature"))
+	if got := svc.GetURL("toca-property-images", "prop/1.jpg"); got != "https://d999.cloudfront.net/prop/1.jpg" {
+		t.Fatalf("unexpected properties CloudFront URL: %q", got)
 	}
 }

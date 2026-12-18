@@ -23,7 +23,7 @@ func (s *ChatService) llmRouteTool(ctx context.Context, userMessage string, scre
 	}
 
 	var sysB strings.Builder
-	sysB.WriteString("Você é um roteador de ferramentas para a Suitee Intelligence.\n")
+	sysB.WriteString("Você é um roteador de ferramentas para a Suitee IA.\n")
 	sysB.WriteString("Tarefa: decidir se deve chamar uma ferramenta read-only do MCP ou perguntar algo ao usuário.\n")
 	sysB.WriteString("Responda SOMENTE com JSON válido (sem Markdown, sem texto extra).\n")
 	sysB.WriteString("Schema:\n")
@@ -84,7 +84,7 @@ func (s *ChatService) llmRouteTool(ctx context.Context, userMessage string, scre
 func (s *ChatService) llmInterpretToolResult(ctx context.Context, userMessage string, toolName string, toolOutput string) (string, bool) {
 	listWanted := userExplicitlyRequestsList(userMessage)
 
-	sys := "Você é a Suitee Intelligence.\n" +
+	sys := "Você é a Suitee IA.\n" +
 		"Você recebeu dados do sistema (MCP) em JSON.\n" +
 		"Use somente esses dados para responder. Não invente números.\n" +
 		"Responda em pt-BR e use Markdown estruturado.\n" +

@@ -106,7 +106,8 @@ func Run() {
 		WithPermissionProvider(permProvider)
 	suggestionsHandler := handlers.NewSuggestionsHandler(deepseek, mcpClient).
 		WithChatService(chatSvc)
-	extractionHandler := handlers.NewExtractionHandler(extractionSvc)
+	extractionHandler := handlers.NewExtractionHandler(extractionSvc).
+		WithFinancialClient(clients.NewFinancialClient())
 	r := handlers.SetupRouter(cfg, chatHandler, convHandler, suggestionsHandler, extractionHandler)
 
 	readiness := health.NewReadinessChecker(health.NewPostgresChecker(pgDB.DB.DB))

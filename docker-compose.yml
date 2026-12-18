@@ -219,6 +219,7 @@ services:
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - CORE_SERVICE_URL=http://toca-core:8082
       - PORT=8081
+      - FINANCIAL_SERVICE_URL=http://toca-financial:8083
       - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@host.docker.internal:54322/postgres?sslmode=disable}
       - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:-postgresql://postgres:postgres@host.docker.internal:54322/postgres?sslmode=disable}
       - DATABASE_NAME=toca_auth
@@ -265,6 +266,7 @@ services:
     environment:
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - PORT=8082
+      - FINANCIAL_SERVICE_URL=http://toca-financial:8083
       - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@host.docker.internal:54322/postgres?sslmode=disable}
       - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:-postgresql://postgres:postgres@host.docker.internal:54322/postgres?sslmode=disable}
       - DATABASE_NAME=toca_core
@@ -345,6 +347,7 @@ services:
       - STORAGE_DIR=/uploads
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
       - INTERNAL_SERVICE_KEYS=${INTERNAL_SERVICE_KEYS:-}
+      - ABACATEPAY_API_KEY=${ABACATEPAY_API_KEY:-}
       - PAYMENT_GATEWAY_API_KEY=${PAYMENT_GATEWAY_API_KEY}
       - PLATFORM_SUBSCRIPTIONS_ENABLED=${PLATFORM_SUBSCRIPTIONS_ENABLED:-false}
       - PLATFORM_ACCESS_CONTROL_ENABLED=${PLATFORM_ACCESS_CONTROL_ENABLED:-false}
@@ -385,6 +388,7 @@ services:
     environment:
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - PORT=8084
+      - FINANCIAL_SERVICE_URL=http://toca-financial:8083
       - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@host.docker.internal:54322/postgres?sslmode=disable}
       - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:-postgresql://postgres:postgres@host.docker.internal:54322/postgres?sslmode=disable}
       - DATABASE_NAME=toca_crm
@@ -630,6 +634,7 @@ services:
       - REDIS_URI=${REDIS_URI:-redis://redis:6379/}
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - CORE_SERVICE_URL=http://toca-core:8082
+      - FINANCIAL_SERVICE_URL=http://toca-financial:8083
       - PORT=8086
       - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@host.docker.internal:54322/postgres?sslmode=disable}
       - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:-postgresql://postgres:postgres@host.docker.internal:54322/postgres?sslmode=disable}
@@ -798,6 +803,7 @@ services:
       - RABBITMQ_URI=${RABBITMQ_URI:?RABBITMQ_URI_required}
       - CORE_SERVICE_URL=http://toca-core:8082
       - CRM_SERVICE_URL=http://toca-crm:8084
+      - FINANCIAL_SERVICE_URL=http://toca-financial:8083
       - FEED_BASE_URL=${FEED_BASE_URL:-http://localhost:8080}
       - PORTAL_CREDENTIALS_KEY=${PORTAL_CREDENTIALS_KEY:-}
       - PORTAL_WEBHOOK_RATE_LIMIT_PER_MIN=${PORTAL_WEBHOOK_RATE_LIMIT_PER_MIN:-60}
@@ -843,6 +849,7 @@ services:
       - RABBITMQ_URI=${RABBITMQ_URI:?RABBITMQ_URI_required}
       - CORE_SERVICE_URL=http://toca-core:8082
       - CRM_SERVICE_URL=http://toca-crm:8084
+      - FINANCIAL_SERVICE_URL=http://toca-financial:8083
       - PAYLOAD_API_URL=http://toca-web:3000
       - PUBLIC_SITE_HOST_SUFFIX=${PUBLIC_SITE_HOST_SUFFIX:-imoveis.localhost}
       - SITE_PUBLIC_SCHEME=${SITE_PUBLIC_SCHEME:-http}
@@ -1013,6 +1020,7 @@ services:
     environment:
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - PORT=8090
+      - FINANCIAL_SERVICE_URL=http://toca-financial:8083
       - GATEWAY_URL=http://gateway:8080
       - CORE_SERVICE_URL=http://toca-core:8082
       # As rotas /mcp/* passaram a validar o JWT do usuário com o mesmo
@@ -1084,6 +1092,7 @@ services:
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - CORE_SERVICE_URL=http://toca-core:8082
       - PORT=8092
+      - FINANCIAL_SERVICE_URL=http://toca-financial:8083
       - DATABASE_URI=${DATABASE_URI:?required}
       - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:?required}
       - SUPABASE_JWKS_URL=${SUPABASE_JWKS_URL:?required}

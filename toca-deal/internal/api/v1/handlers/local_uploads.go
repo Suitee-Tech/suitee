@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"net/http"
+
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/storage"
 )
@@ -23,4 +25,31 @@ func serveLocalUploadIfPresent(c *gin.Context, fileURL string) bool {
 	}
 	c.File(localPath)
 	return true
+}
+
+// streamDownloadedFile entrega bytes autenticados direto pela API, evitando
+// redirecionamentos 302 cross-origin (bloqueados pelo S3 CORS com Origin: null
+// em chamadas fetch() do navegador).
+func streamDownloadedFile(c *gin.Context, downloaded *storage.DownloadedFile) {
+	if downloaded == nil || downloaded.Body == nil {
+		return
+	}
+	requestedDisp := c.Query("disposition")
+	if c.Query("download") == "1" {
+		requestedDisp = "attachment"
+	}
+	stream, contentType, contentDisposition, _ := storage.PrepareDownloadStream(
+		downloaded.Body,
+		downloaded.ContentType,
+		downloaded.HintContentType,
+		downloaded.Filename,
+		requestedDisp,
+	)
+	defer stream.Close()
+
+	c.Header("Cache-Control", "private, no-store")
+	c.Header("Content-Disposition", contentDisposition)
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Header("Referrer-Policy", "no-referrer")
+	c.DataFromReader(http.StatusOK, downloaded.Size, contentType, stream, nil)
 }

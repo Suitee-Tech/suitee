@@ -1,7 +1,10 @@
 package handlers
 
 import (
+	"strings"
+
 	gwconfig "github.com/oginoino/toca/gateway/internal/config"
+	gwmiddleware "github.com/oginoino/toca/gateway/internal/middleware"
 	"github.com/oginoino/toca/gateway/internal/services/proxy"
 
 	"github.com/gin-gonic/gin"
@@ -23,6 +26,20 @@ import (
 // @Failure     502 {object} map[string]interface{} "Serviço de sites indisponível"
 // @Router      /api/v1/sites [get]
 func RegisterSites(r *gin.Engine, cfg gwconfig.Config, pxy *proxy.Service) {
-	r.Any("/api/v1/sites", pxy.ReverseProxy(cfg.SitesServiceURL))
-	r.Any("/api/v1/sites/*path", pxy.ReverseProxy(cfg.SitesServiceURL))
+	sitesProxy := pxy.ReverseProxy(cfg.SitesServiceURL)
+	sitesAccess := gwmiddleware.RequirePlanFeature(cfg.FinancialServiceURL, "sites", cfg.PlanAccessEnabled, false)
+	siteGate := func(c *gin.Context) {
+		p := strings.TrimRight(c.Request.URL.Path, "/")
+		if strings.HasPrefix(p, "/api/v1/sites/public") || strings.HasPrefix(p, "/api/v1/sites/portal") {
+			sitesProxy(c)
+			return
+		}
+		sitesAccess(c)
+		if c.IsAborted() {
+			return
+		}
+		sitesProxy(c)
+	}
+	r.Any("/api/v1/sites", siteGate)
+	r.Any("/api/v1/sites/*path", siteGate)
 }

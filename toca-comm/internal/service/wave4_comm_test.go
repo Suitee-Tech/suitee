@@ -324,3 +324,37 @@ func TestWave4HubIsUserOnlinePortalAndReminderLink(t *testing.T) {
 	var _ = storage.Service(nil)
 	_ = time.Second
 }
+
+type commStreamStorage struct {
+	storage.Service
+	data []byte
+	ct   string
+}
+
+func (s *commStreamStorage) Download(_ context.Context, _ string, _ string) (io.ReadCloser, string, int64, error) {
+	return io.NopCloser(bytes.NewReader(s.data)), s.ct, int64(len(s.data)), nil
+}
+
+func TestWave4DownloadAttachment_StreamsFromDownloadService(t *testing.T) {
+	ch := &message.Channel{ID: "ch-1", TenantID: "t1", Participants: []string{"user-1"}}
+	repo := &wave4MsgRepo{dealCh: ch}
+	payload := []byte("pdf-attachment")
+	svc := NewMessageService(repo, nil, &commStreamStorage{data: payload, ct: "application/pdf"}, nil)
+
+	ctx := pkgcontext.WithTenantID(context.Background(), "t1")
+	ctx = pkgcontext.WithAccountID(ctx, "user-1")
+	ctx = pkgcontext.WithFunctionalRole(ctx, "corretor")
+
+	file, fallback, err := svc.DownloadAttachment(ctx, "ch-1", "doc.pdf")
+	if err != nil {
+		t.Fatalf("DownloadAttachment: %v", err)
+	}
+	if fallback != "" || file == nil {
+		t.Fatalf("expected streamed DownloadedFile, got file=%v fallback=%q", file, fallback)
+	}
+	defer file.Body.Close()
+	got, err := io.ReadAll(file.Body)
+	if err != nil || !bytes.Equal(got, payload) {
+		t.Fatalf("stream mismatch: got=%q err=%v", got, err)
+	}
+}

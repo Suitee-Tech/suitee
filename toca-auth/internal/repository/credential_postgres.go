@@ -26,12 +26,24 @@ func NewCredentialServicePostgresRepository(db *database.PostgresDB) auth.Servic
 	return &credentialPostgresRepository{db: db}
 }
 
+func normalizeCredentialForPersist(cred *auth.Credential) {
+	if cred == nil {
+		return
+	}
+	// Como PasswordHash usa json:"-", garantimos que PasswordConfigured seja explícito antes do marshal.
+	if cred.PasswordConfigured == nil && cred.PasswordHash == "passwordless" {
+		configured := false
+		cred.PasswordConfigured = &configured
+	}
+}
+
 func (r *credentialPostgresRepository) Create(ctx context.Context, cred *auth.Credential) error {
 	if cred.ID == "" {
 		cred.ID = uuid.NewString()
 	}
 	cred.CreatedAt = time.Now()
 	cred.UpdatedAt = time.Now()
+	normalizeCredentialForPersist(cred)
 
 	existing, _ := r.GetByEmail(ctx, cred.Email)
 	if existing != nil {
@@ -98,6 +110,7 @@ func (r *credentialPostgresRepository) CreateService(ctx context.Context, cred *
 	}
 	cred.CreatedAt = time.Now()
 	cred.UpdatedAt = time.Now()
+	normalizeCredentialForPersist(cred)
 
 	metadata, _ := json.Marshal(cred)
 	query := `INSERT INTO toca_auth.credentials (id, email, account_id, metadata) VALUES ($1, $2, $3, $4)`
@@ -149,4 +162,40 @@ func (r *credentialPostgresRepository) GetByAccountIDsService(ctx context.Contex
 		out[accountID] = &cred
 	}
 	return out, rows.Err()
+}
+
+// VerifyEmailService marca is_verified=true no registro de credencial usando o
+// pool com BYPASSRLS (necessário em fluxos pré-autenticação como verificação
+// de código e recuperação de senha).
+func (r *credentialPostgresRepository) VerifyEmailService(ctx context.Context, email string) error {
+	cred, err := r.GetByEmailService(ctx, email)
+	if err != nil || cred == nil {
+		return fmt.Errorf("credential not found")
+	}
+	cred.IsVerified = true
+	cred.UpdatedAt = time.Now()
+	metadata, _ := json.Marshal(cred)
+	return r.db.ExecService(ctx, "UPDATE toca_auth.credentials SET metadata = $1 WHERE email = $2", string(metadata), email)
+}
+
+// UpdateCredentialService persiste alterações de estado de segurança/2FA/password_configured no registro de credencial.
+func (r *credentialPostgresRepository) UpdateCredentialService(ctx context.Context, cred *auth.Credential) error {
+	if cred == nil || cred.Email == "" {
+		return fmt.Errorf("credential is required")
+	}
+	cred.UpdatedAt = time.Now()
+	normalizeCredentialForPersist(cred)
+	metadata, err := json.Marshal(cred)
+	if err != nil {
+		return err
+	}
+	return r.db.ExecService(ctx, "UPDATE toca_auth.credentials SET metadata = $1, updated_at = NOW() WHERE email = $2", string(metadata), cred.Email)
+}
+
+// DeleteByAccountIDService remove o registro de credencial de uma conta órfã/descartada (via BYPASSRLS).
+func (r *credentialPostgresRepository) DeleteByAccountIDService(ctx context.Context, accountID string) error {
+	if accountID == "" {
+		return nil
+	}
+	return r.db.ExecService(ctx, "DELETE FROM toca_auth.credentials WHERE account_id = $1", accountID)
 }

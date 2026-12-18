@@ -14,6 +14,7 @@ import { clsx } from "clsx";
 import { ExpandableSidePanel } from "../ExpandableSidePanel";
 import { DocumentViewerDialog } from "../DocumentViewerDialog";
 import { Button } from "../../ui/button";
+import { MetricValue } from "../../ui/metric-value";
 import { LAYER } from "../../ui/layers";
 import { inspectionService, type Inspection, type Finding } from "../../services/inspection.service";
 import { MediaImage } from "../MediaImage";
@@ -209,12 +210,12 @@ function SummaryCard({ label, count, icon, tone, hint }: SummaryCardProps) {
   }[tone];
 
   return (
-    <div className={clsx("rounded-xl border p-3", palette)} title={hint}>
-      <div className="flex items-center gap-1.5 text-micro font-bold uppercase tracking-wide">
+    <div className={clsx("min-w-0 rounded-xl border p-3", palette)} title={hint}>
+      <div className="flex items-center gap-1.5 text-micro font-bold uppercase tracking-wide min-w-0">
         {icon}
-        {label}
+        <span className="truncate">{label}</span>
       </div>
-      <div className="text-2xl font-bold tabular-nums mt-1">{count}</div>
+      <MetricValue as="div" value={count} size="lg" wrapperClassName="mt-1" className="text-current" />
     </div>
   );
 }

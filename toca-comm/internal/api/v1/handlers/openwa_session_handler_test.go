@@ -8,6 +8,7 @@ package handlers_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -131,22 +132,29 @@ func TestOpenWASession_Unauthenticated(t *testing.T) {
 	}
 }
 
-// TestOpenWASession_UpstreamUnauthorized_Returns503 — quando o OpenWA responde
-// 401 (API key inválida/desatualizada), o handler retorna 503 NOT_CONFIGURED em
-// vez de 500 Internal Server Error.
-func TestOpenWASession_UpstreamUnauthorized_Returns503(t *testing.T) {
+func doOpenWASessionRequestWithUpstreamStub(t *testing.T, upstreamStatus int, upstreamBody string) *httptest.ResponseRecorder {
+	t.Helper()
+	core := &chatPermissionsServer{}
+	coreSrv := core.start(t)
+	defer coreSrv.Close()
+	t.Setenv("CORE_SERVICE_URL", coreSrv.URL)
+	t.Setenv("REDIS_URI", "")
+	core.set("settings:manage_integrations")
+
 	jwks := newCommTestJWKS(t)
 	defer jwks.server.Close()
 
+	var hitOpenWA atomic.Bool
 	openwaStub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hitOpenWA.Store(true)
 		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusUnauthorized)
-		_, _ = w.Write([]byte(`{"message":"Invalid API key","error":"Unauthorized","statusCode":401}`))
+		w.WriteHeader(upstreamStatus)
+		_, _ = w.Write([]byte(upstreamBody))
 	}))
 	defer openwaStub.Close()
 
 	client, err := clients.NewOpenWAClient(clients.OpenWAConfig{
-		APIKey:  "stale-key",
+		APIKey:  "test-key",
 		BaseURL: openwaStub.URL,
 	})
 	if err != nil {
@@ -177,7 +185,47 @@ func TestOpenWASession_UpstreamUnauthorized_Returns503(t *testing.T) {
 		"/api/v1/comm/whatsapp/session", "",
 		map[string]string{"Authorization": "Bearer " + token})
 
+	if !hitOpenWA.Load() {
+		t.Fatalf("esperado que o handler tenha consultado o OpenWA")
+	}
+	return w
+}
+
+// TestOpenWASession_UpstreamUnauthorized_Returns503 — quando o OpenWA responde
+// 401 (API key inválida/desatualizada), o handler retorna 503 NOT_CONFIGURED em
+// vez de 500 Internal Server Error.
+func TestOpenWASession_UpstreamUnauthorized_Returns503(t *testing.T) {
+	w := doOpenWASessionRequestWithUpstreamStub(
+		t,
+		http.StatusUnauthorized,
+		`{"message":"Invalid API key","error":"Unauthorized","statusCode":401}`,
+	)
 	if w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("GET session com OpenWA 401: esperado 503, veio %d: %s", w.Code, w.Body.String())
 	}
+	if !containsRaw(w.Body.String(), `"NOT_CONFIGURED"`) {
+		t.Fatalf("esperado status NOT_CONFIGURED, veio: %s", w.Body.String())
+	}
+}
+
+func TestOpenWASession_Upstream503_ReturnsUnavailableStatus(t *testing.T) {
+	w := doOpenWASessionRequestWithUpstreamStub(t, http.StatusServiceUnavailable, `no healthy upstream`)
+	if w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("GET session com OpenWA 503: esperado 503, veio %d: %s", w.Code, w.Body.String())
+	}
+	if !containsRaw(w.Body.String(), `"UNAVAILABLE"`) {
+		t.Fatalf("esperado status UNAVAILABLE, veio: %s", w.Body.String())
+	}
+	if containsRaw(w.Body.String(), `"NOT_CONFIGURED"`) {
+		t.Fatalf("não deveria reportar NOT_CONFIGURED quando erro é upstream 503: %s", w.Body.String())
+	}
+}
+
+func containsRaw(s, sub string) bool {
+	for i := 0; i <= len(s)-len(sub); i++ {
+		if s[i:i+len(sub)] == sub {
+			return true
+		}
+	}
+	return false
 }

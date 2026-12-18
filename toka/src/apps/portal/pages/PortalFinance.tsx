@@ -13,6 +13,7 @@ import { EmptyState } from "../../../shared/ui/EmptyState";
 import { PortalError, PortalLoading } from "../components/PortalState";
 import { RelationshipSwitcher } from "../components/RelationshipSwitcher";
 import { Button } from "../../../shared/ui/button";
+import { MetricValue } from "../../../shared/ui/metric-value";
 import { PortalRepassesView } from "../components/PortalRepassesView";
 import { PortalChargeBreakdown, shouldShowChargeBreakdown } from "../components/PortalChargeBreakdown";
 import { PortalPage } from "../shell/PortalPage";
@@ -102,11 +103,15 @@ export function PortalFinance() {
 
       {nextDue ? (
         <section className="px-5 mt-4">
-          <div className="bg-foreground rounded-3xl p-6 shadow-md text-white">
+          <div className="min-w-0 bg-foreground rounded-3xl p-6 shadow-md text-white">
             <p className="text-label text-muted-foreground/70 font-medium mb-1">Próximo vencimento</p>
-            <h2 className="text-[36px] font-bold tracking-tight leading-tight mb-1">
-              {formatCurrencyBRL(nextDue.total_amount || nextDue.amount)}
-            </h2>
+            <MetricValue
+              as="h2"
+              value={formatCurrencyBRL(nextDue.total_amount || nextDue.amount)}
+              size="hero"
+              wrapperClassName="mb-1"
+              className="text-white"
+            />
             <p className="text-sm text-muted-foreground/70 mb-4">
               {nextDueLabel} —{" "}
               {format(new Date(nextDue.due_date), "dd/MM/yyyy")}

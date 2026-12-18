@@ -1,8 +1,8 @@
-# Plano: Expansão de Search-by-Field via MCP para Suitee Intelligence
+# Plano: Expansão de Search-by-Field via MCP para Suitee IA
 
 ## Context
 
-Hoje o MCP (`toca-mcp/main.go`) expõe 44 tools, mas só `search_leads` e `search_properties` permitem busca por campos. Brokers, deals, financeiro, calendário e outros domínios oferecem apenas `list` (sem filtros) ou `get_by_id`. Isso impede a Suitee Intelligence de responder pedidos como “buscar corretor João Silva”, “negócio com valor entre 500k e 1M”, “imóvel na Av. Paulista, bairro Pinheiros”, “cobranças em atraso do cliente X”, “agendamentos da próxima semana com o corretor Y”.
+Hoje o MCP (`toca-mcp/main.go`) expõe 44 tools, mas só `search_leads` e `search_properties` permitem busca por campos. Brokers, deals, financeiro, calendário e outros domínios oferecem apenas `list` (sem filtros) ou `get_by_id`. Isso impede a Suitee IA de responder pedidos como “buscar corretor João Silva”, “negócio com valor entre 500k e 1M”, “imóvel na Av. Paulista, bairro Pinheiros”, “cobranças em atraso do cliente X”, “agendamentos da próxima semana com o corretor Y”.
 
 O backend já segue padrão consistente (Postgres + JSONB + ILIKE + dynamic WHERE), com RBAC via `pkg/auth/permission_catalog.go` e tenant scoping por `tenant_id`. Faltam endpoints de busca rica e tools MCP especializadas. O objetivo é fechar essas lacunas em todos os microsserviços, criar índices funcionais para acelerar as queries e atualizar o prompt da Suitee para que ela use as ferramentas corretas.
 
@@ -228,7 +228,7 @@ Reutilizar helpers existentes: `makeGatewayRequest`, `applyDryRun`, `requireMinR
 
 ---
 
-## Phase 4 — Suitee Intelligence: Atualização de Prompt
+## Phase 4 — Suitee IA: Atualização de Prompt
 
 **Arquivo:** [toca-ai/internal/service/prompt_builder.go](toca-ai/internal/service/prompt_builder.go) — função `SystemPrompt` (linha 31)
 

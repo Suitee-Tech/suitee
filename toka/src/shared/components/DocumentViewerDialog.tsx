@@ -253,10 +253,22 @@ function usePrivateContent(
     let objectUrl: string | null = null;
     setState({ url: "", contentType: null, loading: true, error: false });
     fetchContent(url)
-      .then(({ blob, contentType }) => {
+      .then(async ({ blob, contentType }) => {
         if (cancelled) return;
+        let effectiveContentType = contentType;
+        if (!effectiveContentType || /octet-stream/i.test(effectiveContentType)) {
+          try {
+            const slice = typeof blob.slice === "function" ? blob.slice(0, 64) : blob;
+            const buf = await slice.arrayBuffer();
+            const sniffed = inferFromMagicBytes(new Uint8Array(buf));
+            if (sniffed === "pdf") effectiveContentType = "application/pdf";
+            else if (sniffed === "image") effectiveContentType = "image/*";
+          } catch {
+            // Segue com o header original se o ambiente não expuser arrayBuffer no Blob.
+          }
+        }
         objectUrl = URL.createObjectURL(blob);
-        setState({ url: objectUrl, contentType, loading: false, error: false });
+        setState({ url: objectUrl, contentType: effectiveContentType, loading: false, error: false });
       })
       .catch(() => {
         if (!cancelled) setState({ url: "", contentType: null, loading: false, error: true });

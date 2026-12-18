@@ -1,12 +1,42 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { motion } from 'motion/react';
-import { Mail, User, Lock, Building2, ChevronRight, AlertCircle, CheckCircle } from 'lucide-react';
-import { getInvitation, acceptPublicInvitation } from '../services/auth.service';
-import { setAccessToken } from '../services/api';
+import { Mail, User, Lock, Building2, ChevronRight, AlertCircle, CheckCircle, RefreshCw } from 'lucide-react';
+import {
+  getInvitation,
+  acceptPublicInvitation,
+  sendInvitationVerificationCode,
+  send2FAChallengeEmailCode,
+  verifyLogin2FA,
+  type LoginResponse,
+} from '../services/auth.service';
+import { setAccessToken, clearAuthRestoreFailure } from '../services/api';
 import suiteeLogo from "../../assets/logo.png";
 import { Button } from '../ui/button';
 import { Spinner } from '../ui/spinner';
+import { InputOTP, InputOTPGroup, InputOTPSlot } from '../ui/input-otp';
+import { passwordSchema } from '../lib/passwordPolicy';
+import { PasswordRequirementsList } from '../components/security/PasswordRequirementsList';
+import { PasswordInput } from '../components/security/PasswordInput';
+import { TwoFactorChallengeStep } from '../components/security/TwoFactorChallengeStep';
+import { TwoFactorSetupWizard } from '../components/security/TwoFactorSetupWizard';
+
+const INVITE_ROLE_LABELS: Record<string, string> = {
+  owner: 'Proprietário',
+  admin: 'Administrador',
+  manager: 'Gerente',
+  gerente: 'Gerente',
+  broker: 'Corretor',
+  corretor: 'Corretor',
+  secretary: 'Secretário',
+  secretario: 'Secretário',
+  financeiro: 'Financeiro',
+  juridico: 'Jurídico',
+  cliente: 'Cliente',
+  client: 'Cliente',
+  member: 'Membro',
+  user: 'Usuário',
+};
 
 export const AcceptInvite = () => {
   const [searchParams] = useSearchParams();
@@ -22,7 +52,19 @@ export const AcceptInvite = () => {
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [verificationCode, setVerificationCode] = useState('');
+  const [codeSent, setCodeSent] = useState(false);
+  const [sendingCode, setSendingCode] = useState(false);
+  const [codeCooldown, setCodeCooldown] = useState(0);
+  const [mfaChallenge, setMfaChallenge] = useState<LoginResponse | null>(null);
   const [accepting, setAccepting] = useState(false);
+
+  useEffect(() => {
+    if (codeCooldown <= 0) return;
+    const id = window.setTimeout(() => setCodeCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => window.clearTimeout(id);
+  }, [codeCooldown]);
 
   useEffect(() => {
     if (!token) {
@@ -46,23 +88,66 @@ export const AcceptInvite = () => {
       });
   }, [token]);
 
+  const handleSendInviteCode = async () => {
+    if (!token || sendingCode || codeCooldown > 0) return;
+    setFormError('');
+    setSendingCode(true);
+    try {
+      await sendInvitationVerificationCode(token);
+      setCodeSent(true);
+      setCodeCooldown(60);
+    } catch (err: any) {
+      setFormError(err?.response?.data?.message || 'Não foi possível enviar o código de verificação.');
+    } finally {
+      setSendingCode(false);
+    }
+  };
+
   const handleAccept = async (e: React.FormEvent) => {
     e.preventDefault();
-    setAccepting(true);
     setFormError('');
 
+    if (!isRegistered) {
+      const pwdCheck = passwordSchema.safeParse(password);
+      if (!pwdCheck.success) {
+        setFormError(pwdCheck.error.issues[0]?.message || 'A senha não atende aos requisitos mínimos de segurança.');
+        return;
+      }
+      if (password !== confirmPassword) {
+        setFormError('As senhas não coincidem.');
+        return;
+      }
+    }
+
+    setAccepting(true);
     try {
       if (token) {
+        const cleanCode = verificationCode.replace(/\D/g, '').slice(0, 6);
         const data = await acceptPublicInvitation(token, {
           firstname: firstName,
           lastname: lastName,
           password: password,
+          confirm_password: isRegistered ? password : confirmPassword,
+          ...(cleanCode ? { verification_code: cleanCode } : {}),
         });
 
-        setAccessToken(data.access_token);
+        if (data?.status === 'mfa_required' || data?.mfa_required || data?.status === 'mfa_setup_required' || data?.mfa_setup_required) {
+          setMfaChallenge(data);
+          return;
+        }
+
+        if (data?.access_token) {
+          setAccessToken(data.access_token);
+          clearAuthRestoreFailure();
+        }
         window.location.href = '/';
       }
     } catch (err: any) {
+      const code = err?.response?.data?.data?.code;
+      if (err?.response?.status === 403 && code === 'EMAIL_NOT_VERIFIED') {
+        setFormError('Envie e informe o código de 6 dígitos enviado para o e-mail do convite.');
+        return;
+      }
       let errorMessage = err.response?.data?.message || 'Falha ao aceitar convite. Tente novamente mais tarde.';
       
       const lowerError = errorMessage.toLowerCase();
@@ -139,7 +224,9 @@ export const AcceptInvite = () => {
               {isRegistered 
                 ? `Aceite o convite para acessar a empresa como ` 
                 : `Crie sua conta para acessar como `}
-              <span className="font-bold text-primary-600 capitalize">{invite.role}</span>.
+              <span className="font-bold text-primary-600">
+                {INVITE_ROLE_LABELS[String(invite.role || '').toLowerCase()] || invite.role}
+              </span>.
             </p>
           </motion.div>
 
@@ -150,18 +237,59 @@ export const AcceptInvite = () => {
             className="mt-8"
           >
             {formError && (
-              <div className="mb-4 p-3 bg-destructive/10 border border-destructive/20 text-destructive text-sm rounded-lg flex items-center gap-2">
+              <div role="alert" className="mb-4 p-3 bg-status-critical-soft border border-status-critical/30 text-status-critical text-sm rounded-lg flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0" />
                 <p className="font-medium">{formError}</p>
               </div>
             )}
 
+            {mfaChallenge ? (
+              mfaChallenge.status === 'mfa_setup_required' || mfaChallenge.mfa_setup_required ? (
+                <TwoFactorSetupWizard
+                  setupToken={mfaChallenge.setup_token}
+                  reason={mfaChallenge.reason}
+                  onCompleted={(res) => {
+                    if (res.access_token) {
+                      setAccessToken(res.access_token);
+                      clearAuthRestoreFailure();
+                    }
+                    window.location.href = '/';
+                  }}
+                  onCancel={() => {
+                    setMfaChallenge(null);
+                    setFormError('');
+                  }}
+                />
+              ) : (
+                <TwoFactorChallengeStep
+                  preferredMethod={mfaChallenge.preferred_method || 'totp'}
+                  availableMethods={mfaChallenge.available_methods || ['totp', 'email', 'recovery']}
+                  maskedEmail={mfaChallenge.masked_email}
+                  onVerify={async (method, code) => {
+                    const res = await verifyLogin2FA(mfaChallenge.challenge_token || '', method, code);
+                    if (res.access_token) {
+                      setAccessToken(res.access_token);
+                      clearAuthRestoreFailure();
+                    }
+                    window.location.href = '/';
+                  }}
+                  onSendEmailCode={async () => {
+                    await send2FAChallengeEmailCode(mfaChallenge.challenge_token || '', false);
+                  }}
+                  onBack={() => {
+                    setMfaChallenge(null);
+                    setFormError('');
+                  }}
+                />
+              )
+            ) : (
             <form onSubmit={handleAccept} className="space-y-5">
               <div>
-                <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">E-mail (Convite)</label>
+                <label htmlFor="invite-email" className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">E-mail (Convite)</label>
                 <div className="relative">
                   <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
                   <input
+                    id="invite-email"
                     disabled
                     value={invite.email}
                     className="w-full pl-10 pr-4 py-3 bg-muted border border-border rounded-xl text-sm outline-none cursor-not-allowed font-medium text-muted-foreground"
@@ -169,63 +297,131 @@ export const AcceptInvite = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
-                {!isRegistered && (
-                  <>
-                    <div>
-                      <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Nome</label>
-                      <div className="relative">
-                        <User className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
-                        <input
-                          name="firstName"
-                          type="text"
-                          required={!isRegistered}
-                          placeholder="Ex: João"
-                          className="w-full pl-10 pr-4 py-3 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all placeholder:text-muted-foreground font-medium"
-                          value={firstName}
-                          onChange={(e) => setFirstName(e.target.value)}
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Sobrenome</label>
+              {!isRegistered && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="invite-firstname" className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Nome</label>
+                    <div className="relative">
+                      <User className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
                       <input
-                        name="lastName"
+                        id="invite-firstname"
+                        name="firstName"
                         type="text"
-                        required={!isRegistered}
-                        placeholder="Ex: Silva"
-                        className="w-full px-4 py-3 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all placeholder:text-muted-foreground font-medium"
-                        value={lastName}
-                        onChange={(e) => setLastName(e.target.value)}
+                        autoComplete="given-name"
+                        required
+                        placeholder="Ex: João"
+                        className="w-full pl-10 pr-4 py-3 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all placeholder:text-muted-foreground font-medium"
+                        value={firstName}
+                        onChange={(e) => setFirstName(e.target.value)}
                       />
                     </div>
-                  </>
-                )}
-              </div>
+                  </div>
+
+                  <div>
+                    <label htmlFor="invite-lastname" className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Sobrenome</label>
+                    <input
+                      id="invite-lastname"
+                      name="lastName"
+                      type="text"
+                      autoComplete="family-name"
+                      required
+                      placeholder="Ex: Silva"
+                      className="w-full px-4 py-3 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all placeholder:text-muted-foreground font-medium"
+                      value={lastName}
+                      onChange={(e) => setLastName(e.target.value)}
+                    />
+                  </div>
+                </div>
+              )}
 
               <div>
-                <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">
+                <label htmlFor="invite-password" className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">
                   {isRegistered ? 'Sua Senha' : 'Crie uma Senha'}
                 </label>
-                <div className="relative">
-                  <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
-                  <input
-                    name="password"
-                    type="password"
-                    required
-                    placeholder={isRegistered ? 'Sua senha atual' : 'Mínimo de 8 caracteres'}
-                    className="w-full pl-10 pr-4 py-3 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all placeholder:text-muted-foreground font-medium"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                  />
-                </div>
-                {isRegistered && (
+                <PasswordInput
+                  id="invite-password"
+                  name="password"
+                  autoComplete={isRegistered ? "current-password" : "new-password"}
+                  required
+                  leftIcon={<Lock className="w-5 h-5" />}
+                  placeholder={isRegistered ? 'Sua senha atual' : 'Mínimo de 8 caracteres'}
+                  className="py-3 font-medium"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+                {isRegistered ? (
                   <p className="mt-2 text-xs text-muted-foreground">
                     Como você já possui uma conta, insira sua senha para confirmar sua identidade e ingressar na empresa.
                   </p>
+                ) : (
+                  <PasswordRequirementsList password={password} />
                 )}
               </div>
+
+              {!isRegistered && (
+                <>
+                  <div>
+                    <label htmlFor="invite-confirm-password" className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Confirmar Senha</label>
+                    <PasswordInput
+                      id="invite-confirm-password"
+                      name="confirmPassword"
+                      autoComplete="new-password"
+                      required
+                      leftIcon={<Lock className="w-5 h-5" />}
+                      placeholder="Repita a senha escolhida"
+                      className="py-3 font-medium"
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="rounded-xl border border-border bg-muted/40 p-4 space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                      <div>
+                        <p id="invite-otp-label" className="text-xs font-bold text-foreground uppercase tracking-wider">Verificação de E-mail</p>
+                        <p className="text-xs text-muted-foreground mt-0.5">
+                          Confirme seu e-mail com o código de 6 dígitos para concluir o cadastro.
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => void handleSendInviteCode()}
+                        disabled={sendingCode || codeCooldown > 0}
+                        className="shrink-0"
+                      >
+                        {sendingCode ? <RefreshCw className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
+                        {codeCooldown > 0
+                          ? `Reenviar (${codeCooldown}s)`
+                          : codeSent
+                            ? 'Reenviar'
+                            : 'Enviar código'}
+                      </Button>
+                    </div>
+                    <div className="flex justify-center">
+                      <InputOTP
+                        aria-labelledby="invite-otp-label"
+                        maxLength={6}
+                        value={verificationCode.replace(/\D/g, '').slice(0, 6)}
+                        onChange={(val) => {
+                          setVerificationCode(val);
+                          if (formError) setFormError('');
+                        }}
+                      >
+                        <InputOTPGroup>
+                          <InputOTPSlot index={0} />
+                          <InputOTPSlot index={1} />
+                          <InputOTPSlot index={2} />
+                          <InputOTPSlot index={3} />
+                          <InputOTPSlot index={4} />
+                          <InputOTPSlot index={5} />
+                        </InputOTPGroup>
+                      </InputOTP>
+                    </div>
+                  </div>
+                </>
+              )}
 
               <Button
                 type="submit"
@@ -238,6 +434,7 @@ export const AcceptInvite = () => {
                 <ChevronRight className="h-4 w-4" />
               </Button>
             </form>
+            )}
           </motion.div>
         </div>
       </div>

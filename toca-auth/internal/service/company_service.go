@@ -14,6 +14,7 @@ import (
 	"github.com/oginoino/toca-auth/internal/domain/group"
 	"github.com/oginoino/toca/pkg/audit"
 	pkgAuth "github.com/oginoino/toca/pkg/auth"
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/logger"
 )
@@ -33,6 +34,13 @@ type CompanyService struct {
 	// membershipRevoker grava a marca de revogação do vínculo (P1/A15). Nil cai
 	// para o Redis do ambiente.
 	membershipRevoker pkgAuth.MembershipRevoker
+	financialClient   *clients.FinancialClient
+}
+
+// WithFinancialClient configures plan seat quota checks for member additions and reactivations.
+func (s *CompanyService) WithFinancialClient(c *clients.FinancialClient) *CompanyService {
+	s.financialClient = c
+	return s
 }
 
 type accountForUpdateRepository interface {
@@ -681,6 +689,11 @@ func (s *CompanyService) UpdateCompanyMember(ctx context.Context, requestorID, c
 			return nil
 		}
 		changed = true
+		if reactivating && s.financialClient != nil {
+			if qErr := s.financialClient.EnsureQuota(txCtx, companyID, "users"); qErr != nil {
+				return qErr
+			}
+		}
 		return s.accountRepo.Update(txCtx, compAcc)
 	}); err != nil {
 		return nil, err
@@ -825,6 +838,11 @@ func (s *CompanyService) AddUserToCompany(ctx context.Context, companyID string,
 		for _, m := range compAcc.Company.Members {
 			if m.AccountID == req.AccountID {
 				return errors.New("user is already a member")
+			}
+		}
+		if s.financialClient != nil {
+			if qErr := s.financialClient.EnsureQuota(txCtx, companyID, "users"); qErr != nil {
+				return qErr
 			}
 		}
 

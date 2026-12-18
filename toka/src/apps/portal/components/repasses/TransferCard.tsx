@@ -1,6 +1,7 @@
 import { Download, Loader2 } from "lucide-react";
 import { clsx } from "clsx";
 import { type PortalTransfer } from "../../services/portal.service";
+import { MetricValue } from "../../../../shared/ui/metric-value";
 import { PDFDownloadButton } from "../PDFDownloadButton";
 import {
   formatCurrencyBRL,
@@ -37,9 +38,9 @@ export function TransferCard({ transfer, downloading, onDownload }: TransferCard
   }[statusCfg.tone];
 
   return (
-    <div className="bg-card border border-border rounded-3xl p-5 shadow-sm">
-      <div className="flex items-start justify-between mb-3">
-        <div>
+    <div className="min-w-0 bg-card border border-border rounded-3xl p-5 shadow-sm">
+      <div className="flex items-start justify-between gap-2 mb-3">
+        <div className="min-w-0">
           <h3 className="text-title font-bold text-foreground">{formatReferenceMonth(transfer.reference_month)}</h3>
           {transfer.processed_at && (
             <p className="text-label text-muted-foreground mt-0.5">
@@ -47,12 +48,12 @@ export function TransferCard({ transfer, downloading, onDownload }: TransferCard
             </p>
           )}
         </div>
-        <span className={clsx("px-2.5 py-1 rounded-full text-caption font-semibold tracking-wide", statusClass)}>
+        <span className={clsx("shrink-0 px-2.5 py-1 rounded-full text-caption font-semibold tracking-wide", statusClass)}>
           {statusCfg.label}
         </span>
       </div>
 
-      <p className="text-2xl font-bold text-foreground">{formatCurrencyBRL(transfer.net_amount)}</p>
+      <MetricValue value={formatCurrencyBRL(transfer.net_amount)} size="lg" className="text-foreground" />
       <p className="text-caption text-muted-foreground mb-3">Valor líquido</p>
 
       <dl className="grid grid-cols-2 gap-2 text-caption mb-4">

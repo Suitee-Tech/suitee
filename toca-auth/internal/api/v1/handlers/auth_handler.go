@@ -104,6 +104,13 @@ func (h *AuthHandler) VerifyOTP(c *gin.Context) {
 
 	tokens, err := h.authService.VerifyOTP(c.Request.Context(), req.Contact, req.Code)
 	if err != nil {
+		if h.respondAuthChallengeOrRateLimit(c, err) {
+			return
+		}
+		if isAuthUpstreamUnavailable(err) {
+			response.Error(c, http.StatusServiceUnavailable, "Serviço de autenticação temporariamente indisponível")
+			return
+		}
 		if errors.Is(err, service.ErrAccountInactive) {
 			response.Forbidden(c, err.Error())
 			return
@@ -113,6 +120,67 @@ func (h *AuthHandler) VerifyOTP(c *gin.Context) {
 	}
 
 	h.respondWithTokens(c, "OTP verified successfully", tokens, http.StatusOK, true)
+}
+
+type portalActivationRequestDTO struct {
+	Email string `json:"email" binding:"required,email"`
+}
+
+type portalActivationConfirmDTO struct {
+	Email    string `json:"email" binding:"required,email"`
+	Code     string `json:"code" binding:"required"`
+	Password string `json:"password" binding:"required"`
+}
+
+// PortalLogin authenticates a client account on the Portal using password (with optional 2FA challenge).
+func (h *AuthHandler) PortalLogin(c *gin.Context) {
+	h.handlePasswordLogin(c, true)
+}
+
+// RequestPortalActivation sends a 6-digit activation code to pre-registered portal clients without a configured password.
+func (h *AuthHandler) RequestPortalActivation(c *gin.Context) {
+	var req portalActivationRequestDTO
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+	err := h.authService.RequestPortalActivation(c.Request.Context(), req.Email)
+	if err != nil {
+		if h.respondAuthChallengeOrRateLimit(c, err) {
+			return
+		}
+		if isAuthUpstreamUnavailable(err) {
+			response.Error(c, http.StatusServiceUnavailable, "Serviço de autenticação temporariamente indisponível")
+			return
+		}
+		// Never leak internal enumeration clues on DB/unknown lookup; log server-side only.
+		logger.FromContext(c.Request.Context()).Warn("portal activation request warning", "error", err)
+	}
+	response.Success(c, "Se houver um cadastro elegível para ativação, enviaremos um código de 6 dígitos por e-mail.", nil)
+}
+
+// ConfirmPortalActivation validates the email activation code, configures the password, and issues portal tokens.
+func (h *AuthHandler) ConfirmPortalActivation(c *gin.Context) {
+	var req portalActivationConfirmDTO
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+	tokens, err := h.authService.ConfirmPortalActivation(c.Request.Context(), req.Email, req.Code, req.Password)
+	if err != nil {
+		if h.respondAuthChallengeOrRateLimit(c, err) {
+			return
+		}
+		if errors.Is(err, auth.ErrInvalidVerificationCode) {
+			response.Error(c, http.StatusBadRequest, "Código de ativação inválido ou expirado.")
+			return
+		}
+		if errors.Is(err, service.ErrAccountInactive) {
+			response.Forbidden(c, "Conta desativada: fale com a imobiliária.")
+			return
+		}
+		response.Error(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	h.respondWithTokens(c, "Conta ativada com sucesso", tokens, http.StatusOK, true)
 }
 
 func (h *AuthHandler) EnsureClientAccount(c *gin.Context) {
@@ -395,7 +463,7 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		return
 	}
 
-	tokens, err := h.regService.Register(c.Request.Context(), &req)
+	outcome, err := h.regService.RegisterFlow(c.Request.Context(), &req)
 	if err != nil {
 		errMsg := err.Error()
 
@@ -404,6 +472,13 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		// igual, para não transformar o cadastro em oráculo de enumeração.
 		if isDuplicateRegistrationError(err) {
 			response.Error(c, http.StatusConflict, registrationConflictMessage)
+			return
+		}
+		if h.respondAuthChallengeOrRateLimit(c, err) {
+			return
+		}
+		if isAuthUpstreamUnavailable(err) {
+			response.Error(c, http.StatusServiceUnavailable, "Serviço de autenticação temporariamente indisponível")
 			return
 		}
 		if errMsg == "password must be at least 8 characters" ||
@@ -423,7 +498,75 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		return
 	}
 
-	h.respondWithTokens(c, "User registered successfully", tokens, http.StatusCreated)
+	if outcome != nil && outcome.RequiresVerification {
+		response.Created(c, "Verification code sent to email", gin.H{
+			"requires_verification": true,
+			"email":                 outcome.Email,
+		})
+		return
+	}
+
+	h.respondWithTokens(c, "User registered successfully", outcome.Tokens, http.StatusCreated)
+}
+
+// VerifyEmail confirma o endereço de e-mail através do código de 6 dígitos
+// enviado pelo Resend. Quando password é informada na mesma sessão de cadastro
+// ou login, já autentica e devolve os tokens; caso contrário retorna verified=true.
+func (h *AuthHandler) VerifyEmail(c *gin.Context) {
+	var req auth.VerifyEmailRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+	if validation.RespondIfValidationError(c, req.Validate()) {
+		return
+	}
+
+	tokens, err := h.regService.VerifyEmailCode(c.Request.Context(), &req)
+	if err != nil {
+		logger.FromContext(c.Request.Context()).Warn("VerifyEmail failed", "error", err)
+		if h.respondAuthChallengeOrRateLimit(c, err) {
+			return
+		}
+		if isAuthUpstreamUnavailable(err) {
+			response.Error(c, http.StatusServiceUnavailable, "Serviço de autenticação temporariamente indisponível")
+			return
+		}
+		response.Unauthorized(c, "Código inválido ou expirado")
+		return
+	}
+
+	if tokens != nil {
+		h.respondWithTokens(c, "Email verified and logged in successfully", tokens, http.StatusOK)
+		return
+	}
+	response.Success(c, "Email verified successfully", gin.H{
+		"verified": true,
+		"email":    req.Email,
+	})
+}
+
+// ResendEmailVerification reenvia o código de confirmação para e-mails não
+// verificados respeitando cota por contato. Responde sempre 200 (exceto 429)
+// para evitar enumeração de contas.
+func (h *AuthHandler) ResendEmailVerification(c *gin.Context) {
+	var req auth.ResendEmailVerificationRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+	if validation.RespondIfValidationError(c, req.Validate()) {
+		return
+	}
+
+	if err := h.regService.ResendVerificationCode(c.Request.Context(), req.Email); err != nil {
+		if errors.Is(err, service.ErrOTPRateLimited) {
+			c.Header("Retry-After", strconv.Itoa(int(otpRetryAfterSeconds())))
+			response.Error(c, http.StatusTooManyRequests, "Muitas solicitações para este e-mail. Aguarde alguns minutos e tente novamente.")
+			return
+		}
+		logger.FromContext(c.Request.Context()).Warn("ResendEmailVerification failed", "error", err)
+	}
+
+	response.Success(c, "Se o endereço existir e estiver pendente, enviaremos um novo código.", nil)
 }
 
 const registrationConflictMessage = "Não foi possível concluir o cadastro com os dados informados."
@@ -467,6 +610,10 @@ func isDuplicateRegistrationError(err error) bool {
 // @Failure      401  {object}  response.Response
 // @Router       /auth/login [post]
 func (h *AuthHandler) Login(c *gin.Context) {
+	h.handlePasswordLogin(c, false)
+}
+
+func (h *AuthHandler) handlePasswordLogin(c *gin.Context, isPortal bool) {
 	var req auth.LoginRequest
 	if !validation.BindJSON(c, &req) {
 		return
@@ -476,26 +623,78 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		return
 	}
 
-	tokens, err := h.authService.Login(c.Request.Context(), &req)
+	var (
+		tokens *auth.TokenPair
+		err    error
+	)
+	if isPortal {
+		tokens, err = h.authService.PortalLogin(c.Request.Context(), &req)
+	} else {
+		tokens, err = h.authService.Login(c.Request.Context(), &req)
+	}
 	if err != nil {
 		logger.FromContext(c.Request.Context()).Warn("login failed", "error", err)
-		// P2/M7: a conta desativada é recusada DEPOIS de a senha conferir no
-		// Supabase, então responder 403 explícito não revela existência de conta
-		// para quem não tem a credencial — e evita o "senha inválida" eterno de
-		// quem foi bloqueado.
-		if errors.Is(err, service.ErrAccountInactive) {
-			response.Error(c, http.StatusForbidden, "Conta desativada: fale com o administrador da empresa")
+		if h.respondAuthChallengeOrRateLimit(c, err) {
+			return
+		}
+		var verErr *service.EmailVerificationRequiredError
+		if errors.As(err, &verErr) || errors.Is(err, service.ErrEmailNotVerified) {
+			c.JSON(http.StatusForbidden, response.Response{
+				Success:    false,
+				Message:    "Confirme seu e-mail com o código enviado antes de acessar a plataforma.",
+				StatusCode: http.StatusForbidden,
+				Data: gin.H{
+					"code":                  "EMAIL_NOT_VERIFIED",
+					"requires_verification": true,
+					"email":                 strings.ToLower(strings.TrimSpace(req.Email)),
+				},
+			})
 			return
 		}
 		if isAuthUpstreamUnavailable(err) {
 			response.Error(c, http.StatusServiceUnavailable, "Serviço de autenticação temporariamente indisponível")
 			return
 		}
+		if errors.Is(err, service.ErrAccountInactive) {
+			response.Error(c, http.StatusForbidden, "Conta desativada: fale com o administrador da empresa")
+			return
+		}
 		response.Unauthorized(c, "Credenciais inválidas")
 		return
 	}
 
-	h.respondWithTokens(c, "Login successful", tokens, http.StatusOK)
+	h.respondWithTokens(c, "Login successful", tokens, http.StatusOK, isPortal)
+}
+
+func (h *AuthHandler) respondAuthChallengeOrRateLimit(c *gin.Context, err error) bool {
+	var mfaErr *service.MFAChallengeError
+	if errors.As(err, &mfaErr) && mfaErr.Result != nil {
+		res := mfaErr.Result
+		payload := gin.H{
+			"status":            res.Status,
+			"challenge_token":   res.ChallengeToken,
+			"setup_token":       res.SetupToken,
+			"preferred_method":  res.PreferredMethod,
+			"available_methods": res.AvailableMethods,
+			"masked_email":      res.MaskedEmail,
+			"reason":            res.Reason,
+			"company_id":        res.CompanyID,
+			"expires_in":        res.ExpiresIn,
+		}
+		if res.Status == "mfa_setup_required" {
+			payload["mfa_setup_required"] = true
+			response.Success(c, "Configuração de autenticação em duas etapas obrigatória", payload)
+		} else {
+			payload["mfa_required"] = true
+			response.Success(c, "Verificação em duas etapas necessária", payload)
+		}
+		return true
+	}
+	if errors.Is(err, auth.ErrTooManyAttempts) || errors.Is(err, service.ErrOTPRateLimited) {
+		response.Error(c, http.StatusTooManyRequests, "Muitas tentativas. Aguarde alguns minutos antes de tentar novamente.")
+		return true
+	}
+	return false
 }
 
 func (h *AuthHandler) OAuthLogin(c *gin.Context) {
@@ -511,12 +710,15 @@ func (h *AuthHandler) OAuthLogin(c *gin.Context) {
 	tokens, err := h.authService.OAuthLogin(c.Request.Context(), &req)
 	if err != nil {
 		logger.FromContext(c.Request.Context()).Warn("oauth login failed", "error", err)
-		if errors.Is(err, service.ErrAccountInactive) {
-			response.Error(c, http.StatusForbidden, "Conta desativada: fale com o administrador da empresa")
+		if h.respondAuthChallengeOrRateLimit(c, err) {
 			return
 		}
 		if isAuthUpstreamUnavailable(err) {
 			response.Error(c, http.StatusServiceUnavailable, "Serviço de autenticação temporariamente indisponível")
+			return
+		}
+		if errors.Is(err, service.ErrAccountInactive) {
+			response.Error(c, http.StatusForbidden, "Conta desativada: fale com o administrador da empresa")
 			return
 		}
 		response.Unauthorized(c, "Falha ao autenticar")
@@ -567,6 +769,18 @@ func (h *AuthHandler) handleRefreshToken(c *gin.Context, isPortal bool) {
 			return
 		}
 		h.clearRefreshTokenCookie(c, isPortal)
+		if errors.Is(err, service.ErrAccountInactive) {
+			response.Error(c, http.StatusForbidden, "Conta inativa")
+			return
+		}
+		if err.Error() == "user not found" || err.Error() == "company not found" {
+			response.NotFound(c, err.Error())
+			return
+		}
+		if err.Error() == "user is not a member of this company" {
+			response.Forbidden(c, err.Error())
+			return
+		}
 		response.Unauthorized(c, err.Error())
 		return
 	}
@@ -608,11 +822,15 @@ func (h *AuthHandler) Me(c *gin.Context) {
 	// admin and portal auth contexts isolated.
 	functionalRole, _ := c.Get("functional_role")
 	accountType, _ := c.Get("type")
+	hasPassword, twoFactorEnabled, twoFactorMethod := h.authService.GetAccountSecurityFlags(c.Request.Context(), userID)
 
 	body := gin.H{
-		"id":              userAcc.ID,
-		"functional_role": functionalRole,
-		"account_type":    accountType,
+		"id":                 userAcc.ID,
+		"functional_role":    functionalRole,
+		"account_type":       accountType,
+		"has_password":       hasPassword,
+		"two_factor_enabled": twoFactorEnabled,
+		"two_factor_method":  twoFactorMethod,
 	}
 
 	// Individual accounts (including portal clients) have a user profile; company
@@ -901,6 +1119,9 @@ func (h *AuthHandler) AddUserToCompany(c *gin.Context) {
 
 	userAcc, err := h.companyService.AddUserToCompany(c.Request.Context(), companyID, userID.(string), &req)
 	if err != nil {
+		if response.RespondIfPlanDenied(c, err) {
+			return
+		}
 		switch err.Error() {
 		case "unauthorized":
 			response.Unauthorized(c, err.Error())
@@ -991,9 +1212,27 @@ func (h *AuthHandler) SwitchContext(c *gin.Context) {
 
 	tokens, err := h.authService.SwitchContext(c.Request.Context(), userID.(string), req.CompanyID, refreshToken)
 	if err != nil {
+		logger.FromContext(c.Request.Context()).Warn("switch context failed",
+			"user_id", userID,
+			"company_id", req.CompanyID,
+			"error", err,
+		)
 		// P2/M7: vínculo suspenso é 403 com motivo — o chamador já está
 		// autenticado, então não há o que esconder, e a UI precisa distinguir
 		// "suspenso" de "erro".
+		if errors.Is(err, auth.ErrCompanyRequires2FA) {
+			c.JSON(http.StatusForbidden, response.Response{
+				Success:    false,
+				Message:    "Esta empresa exige autenticação em duas etapas (2FA) ativa.",
+				StatusCode: http.StatusForbidden,
+				Data: gin.H{
+					"code":               "MFA_SETUP_REQUIRED",
+					"requires_2fa_setup": true,
+					"company_id":         req.CompanyID,
+				},
+			})
+			return
+		}
 		if errors.Is(err, service.ErrMembershipInactive) {
 			response.Error(c, http.StatusForbidden, "Vínculo suspenso nesta empresa")
 			return
@@ -1004,7 +1243,19 @@ func (h *AuthHandler) SwitchContext(c *gin.Context) {
 			response.Error(c, http.StatusServiceUnavailable, "Serviço de autenticação temporariamente indisponível")
 			return
 		}
-		response.Unauthorized(c, err.Error())
+		if errors.Is(err, service.ErrAccountInactive) {
+			response.Error(c, http.StatusForbidden, "Conta inativa")
+			return
+		}
+		if err.Error() == "user not found" || err.Error() == "company not found" {
+			response.NotFound(c, err.Error())
+			return
+		}
+		if err.Error() == "user is not a member of this company" {
+			response.Forbidden(c, err.Error())
+			return
+		}
+		response.InternalError(c, err)
 		return
 	}
 
@@ -1044,6 +1295,9 @@ func (h *AuthHandler) CreateInvitation(c *gin.Context) {
 
 	invite, err := h.invitationService.CreateInvitation(c.Request.Context(), userID.(string), companyID, &req)
 	if err != nil {
+		if response.RespondIfPlanDenied(c, err) {
+			return
+		}
 		switch err.Error() {
 		case "company not found", "user is already a member", "invitation already pending":
 			response.Error(c, http.StatusBadRequest, err.Error())
@@ -1174,6 +1428,9 @@ func (h *AuthHandler) UpdateCompanyMember(c *gin.Context) {
 // 400, indistinguível de corpo inválido —, alvo inexistente é 404 e regra de
 // negócio é 400.
 func respondCompanyMemberError(c *gin.Context, err error) {
+	if response.RespondIfPlanDenied(c, err) {
+		return
+	}
 	msg := err.Error()
 	switch {
 	case msg == "unauthorized":
@@ -1336,6 +1593,13 @@ func (h *AuthHandler) AcceptInvitation(c *gin.Context) {
 
 	err := h.invitationService.AcceptInvitation(c.Request.Context(), userID.(string), &req)
 	if err != nil {
+		if response.RespondIfPlanDenied(c, err) {
+			return
+		}
+		if err.Error() == "user not found" || err.Error() == "company not found" {
+			response.NotFound(c, err.Error())
+			return
+		}
 		if err.Error() == "invalid invitation token" || err.Error() == "invitation is not pending" || err.Error() == "invitation expired" || err.Error() == "already a member" || err.Error() == "email mismatch" {
 			response.Error(c, http.StatusBadRequest, err.Error())
 		} else {
@@ -1375,6 +1639,27 @@ func (h *AuthHandler) GetInvitation(c *gin.Context) {
 	response.Success(c, "Invitation found", res)
 }
 
+// SendInvitationVerificationCode dispatches a 6-digit verification code to the invited email.
+func (h *AuthHandler) SendInvitationVerificationCode(c *gin.Context) {
+	token := c.Param("token")
+	if strings.TrimSpace(token) == "" {
+		response.ValidationError(c, "token is required")
+		return
+	}
+	if err := h.invitationService.SendInvitationVerificationCode(c.Request.Context(), token); err != nil {
+		if h.respondAuthChallengeOrRateLimit(c, err) {
+			return
+		}
+		if isAuthUpstreamUnavailable(err) {
+			response.Error(c, http.StatusServiceUnavailable, "Serviço de autenticação temporariamente indisponível")
+			return
+		}
+		response.Error(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	response.Success(c, "Código de verificação enviado para o e-mail do convite.", nil)
+}
+
 // AcceptPublicInvitation accepts an invitation from public link and registers if needed
 func (h *AuthHandler) AcceptPublicInvitation(c *gin.Context) {
 	token := c.Param("token")
@@ -1389,10 +1674,39 @@ func (h *AuthHandler) AcceptPublicInvitation(c *gin.Context) {
 
 	pair, err := h.invitationService.AcceptPublicInvitation(c.Request.Context(), token, &req)
 	if err != nil {
+		if response.RespondIfPlanDenied(c, err) {
+			return
+		}
+		if h.respondAuthChallengeOrRateLimit(c, err) {
+			return
+		}
+		if errors.Is(err, auth.ErrInvalidVerificationCode) || errors.Is(err, auth.ErrInvalidMFACode) {
+			response.Error(c, http.StatusBadRequest, "Código de verificação ou segurança inválido ou expirado.")
+			return
+		}
+		if errors.Is(err, auth.ErrEmailNotVerified) {
+			c.JSON(http.StatusForbidden, response.Response{
+				Success:    false,
+				Message:    "Confirme o código de verificação enviado para o e-mail do convite.",
+				StatusCode: http.StatusForbidden,
+				Data: gin.H{
+					"code":                  "EMAIL_NOT_VERIFIED",
+					"requires_verification": true,
+				},
+			})
+			return
+		}
 		// Mesmo conflito genérico do cadastro: não devolver a mensagem interna
 		// do serviço/provedor, que poderia confirmar a existência da conta.
 		if isDuplicateRegistrationError(err) {
 			response.Error(c, http.StatusConflict, registrationConflictMessage)
+			return
+		}
+		if h.respondAuthChallengeOrRateLimit(c, err) {
+			return
+		}
+		if isAuthUpstreamUnavailable(err) {
+			response.Error(c, http.StatusServiceUnavailable, "Serviço de autenticação temporariamente indisponível")
 			return
 		}
 		response.Error(c, http.StatusBadRequest, err.Error())
@@ -1534,8 +1848,11 @@ func (h *AuthHandler) LogoutAll(c *gin.Context) {
 	roleStr, _ := functionalRole.(string)
 	accessToken, _ := c.Get("auth_token")
 	tokenStr, _ := accessToken.(string)
-	if tokenStr != "" {
-		_ = h.authService.LogoutAll(c.Request.Context(), tokenStr)
+	accountID := c.GetString("user_id")
+	if tokenStr != "" || accountID != "" {
+		if err := h.authService.LogoutAllForAccount(c.Request.Context(), tokenStr, accountID); err != nil {
+			logger.Warn("auth.logout_all_failed", "account_id", accountID, "error", err.Error())
+		}
 	}
 
 	if roleStr == "cliente" {

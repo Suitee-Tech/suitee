@@ -1,13 +1,17 @@
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
-import { useLocation } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { toast } from "sonner";
 import { parseCep, parsePhoneBR } from "../../../shared/utils/masks";
 import { usePortalAuth } from "../context/PortalAuthContext";
 import portalApi from "../services/portal-api";
+import { portalService } from "../services/portal.service";
 import { extractPortalErrorMessage } from "../lib/portalErrors";
+import { passwordSchema } from "../../../shared/lib/passwordPolicy";
+import { requestStepUpSecurityCode, type MFAStatus } from "../../../shared/services/auth.service";
+import { usePortalMFAStatus } from "./usePortalMFAStatus";
 
 const PIX_KEY_TYPES = [
   { value: "cpf", label: "CPF" },
@@ -76,6 +80,8 @@ export function usePortalProfile() {
   const { user, refreshUserData } = usePortalAuth();
   const [isEditing, setIsEditing] = useState(false);
   const location = useLocation();
+  const navigate = useNavigate();
+  const { status: mfaStatus, refresh: refreshMFAStatus, setStatus: setMFAStatus } = usePortalMFAStatus();
 
   const isSecurityTab = useMemo(() => {
     try {
@@ -85,16 +91,82 @@ export function usePortalProfile() {
     }
   }, [location.search]);
 
-  const [passwordForm, setPasswordForm] = useState({ current: "", next: "", confirm: "" });
+  const setSecurityTab = (nextSecurity: boolean) => {
+    setIsEditing(false);
+    navigate(nextSecurity ? "/portal/perfil?tab=seguranca" : "/portal/perfil", { replace: true });
+  };
+
+  const hasPassword = useMemo<boolean | null>(() => {
+    if (typeof mfaStatus?.has_password === "boolean") return mfaStatus.has_password;
+    if (typeof user?.has_password === "boolean") return user.has_password;
+    return null;
+  }, [mfaStatus?.has_password, user?.has_password]);
+
+  const [passwordForm, setPasswordForm] = useState({ current: "", next: "", confirm: "", securityCode: "" });
   const [passwordSaving, setPasswordSaving] = useState(false);
+  const [sendingSecurityCode, setSendingSecurityCode] = useState(false);
+  const [securityCodeCooldown, setSecurityCodeCooldown] = useState(0);
+  const [sendingResetLink, setSendingResetLink] = useState(false);
+  const [resetLinkCooldown, setResetLinkCooldown] = useState(0);
+
+  useEffect(() => {
+    if (securityCodeCooldown <= 0) return;
+    const id = window.setTimeout(() => setSecurityCodeCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => window.clearTimeout(id);
+  }, [securityCodeCooldown]);
+
+  useEffect(() => {
+    if (resetLinkCooldown <= 0) return;
+    const id = window.setTimeout(() => setResetLinkCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => window.clearTimeout(id);
+  }, [resetLinkCooldown]);
+
+  const handleSendPasswordResetLink = async () => {
+    const targetEmail = user?.email?.trim();
+    if (!targetEmail || sendingResetLink || resetLinkCooldown > 0) return;
+    setSendingResetLink(true);
+    try {
+      await portalService.forgotPassword(targetEmail);
+      setResetLinkCooldown(60);
+      toast.success("Enviamos um link para o seu e-mail para cadastrar ou redefinir sua senha.");
+    } catch (error: unknown) {
+      toast.error(extractPortalErrorMessage(error, "Não foi possível enviar o link de redefinição."));
+    } finally {
+      setSendingResetLink(false);
+    }
+  };
+
+  const handleSendPasswordSecurityCode = async () => {
+    if (sendingSecurityCode || securityCodeCooldown > 0) return;
+    setSendingSecurityCode(true);
+    try {
+      await requestStepUpSecurityCode(portalApi);
+      setSecurityCodeCooldown(60);
+      toast.success("Código de segurança enviado para seu e-mail.");
+    } catch (error: unknown) {
+      toast.error(extractPortalErrorMessage(error, "Não foi possível enviar o código de segurança."));
+    } finally {
+      setSendingSecurityCode(false);
+    }
+  };
 
   const handleChangePassword = async () => {
-    if (!passwordForm.current || !passwordForm.next) {
+    if (hasPassword === null) return;
+    if (hasPassword && !passwordForm.current) {
       toast.error("Preencha a senha atual e a nova senha.");
       return;
     }
-    if (passwordForm.next.length < 8) {
-      toast.error("A nova senha deve ter pelo menos 8 caracteres.");
+    if (!hasPassword && !passwordForm.securityCode.trim()) {
+      toast.error("Informe o código do aplicativo autenticador ou solicite um código por e-mail.");
+      return;
+    }
+    if (!passwordForm.next) {
+      toast.error("Preencha a nova senha.");
+      return;
+    }
+    const pwdCheck = passwordSchema.safeParse(passwordForm.next);
+    if (!pwdCheck.success) {
+      toast.error(pwdCheck.error.issues[0]?.message || "A nova senha não atende aos requisitos mínimos.");
       return;
     }
     if (passwordForm.next !== passwordForm.confirm) {
@@ -103,25 +175,44 @@ export function usePortalProfile() {
     }
     setPasswordSaving(true);
     try {
-      await portalApi.post("/settings/change-password", {
-        current_password: passwordForm.current,
-        new_password: passwordForm.next,
-      });
-      toast.success("Senha alterada com sucesso!");
-      setPasswordForm({ current: "", next: "", confirm: "" });
+      await portalApi.post("/settings/change-password", hasPassword
+        ? {
+            current_password: passwordForm.current,
+            new_password: passwordForm.next,
+          }
+        : {
+            new_password: passwordForm.next,
+            security_code: passwordForm.securityCode.trim(),
+          });
+      toast.success(hasPassword ? "Senha alterada com sucesso!" : "Senha definida com sucesso!");
+      setPasswordForm({ current: "", next: "", confirm: "", securityCode: "" });
+      if (!hasPassword) {
+        if (mfaStatus) {
+          setMFAStatus({ ...mfaStatus, has_password: true });
+        }
+        void refreshMFAStatus();
+        void refreshUserData?.().catch(() => {});
+      }
     } catch (error: unknown) {
       const msg = extractPortalErrorMessage(error, "");
       if (/credential not found/i.test(msg)) {
-        toast.error(
-          "Sua conta entrou por código de verificação e ainda não tem senha. Use \"Esqueci minha senha\" no login para definir uma.",
-        );
+        toast.error("Use o código enviado por e-mail para definir sua senha inicial.");
       } else {
-        toast.error(msg || "Não foi possível alterar a senha. Confira a senha atual.");
+        toast.error(
+          msg || (hasPassword ? "Não foi possível alterar a senha. Confira a senha atual." : "Não foi possível definir a senha."),
+        );
       }
     } finally {
       setPasswordSaving(false);
     }
   };
+
+  const handleMFAStatusChange = useCallback(
+    (nextStatus: MFAStatus) => {
+      setMFAStatus(nextStatus);
+    },
+    [setMFAStatus],
+  );
 
   const defaultValues: ProfileFormValues = {
     firstname: user?.firstname || "",
@@ -197,9 +288,19 @@ export function usePortalProfile() {
     isEditing,
     setIsEditing,
     isSecurityTab,
+    setSecurityTab,
+    mfaStatus,
+    handleMFAStatusChange,
+    hasPassword,
     passwordForm,
     setPasswordForm,
     passwordSaving,
+    sendingSecurityCode,
+    securityCodeCooldown,
+    sendingResetLink,
+    resetLinkCooldown,
+    handleSendPasswordSecurityCode,
+    handleSendPasswordResetLink,
     handleChangePassword,
     defaultValues,
     form,

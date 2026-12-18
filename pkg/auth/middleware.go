@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -60,12 +61,75 @@ type Claims struct {
 	// Vem no token (emitido por toca-auth a partir de core.role_permissions).
 	BaseRole         string       `json:"base_role,omitempty"`
 	Type             string       `json:"type"`                         // individual or company
-	TenantID         string       `json:"tenant_id,omitempty"`          // Legacy
+	TenantID         string       `json:"tenant_id,omitempty"`          // Legacy ou Cognito Pre-Token claim
 	PartnerTenantIDs []string     `json:"partner_tenant_ids,omitempty"` // Legacy
 	TokenType        string       `json:"token_type,omitempty"`         // "access" or "refresh"
+	TokenUse         string       `json:"token_use,omitempty"`          // Cognito: "access" or "id"
+	EmailVerified    *bool        `json:"email_verified,omitempty"`     // OIDC / Cognito Pre-Token claim
 	SessionID        string       `json:"session_id,omitempty"`
 	FamilyID         string       `json:"family_id,omitempty"`
 	AppMetadata      *AppMetadata `json:"app_metadata,omitempty"` // Supabase custom claims
+
+	// Cognito custom attributes (presentes diretamente no ID Token ou via Pre-Token Lambda)
+	CustomAccountID        string `json:"custom:account_id,omitempty"`
+	CustomTenantID         string `json:"custom:tenant_id,omitempty"`
+	CustomRole             string `json:"custom:role,omitempty"`
+	CustomPermission       string `json:"custom:permission,omitempty"`
+	CustomFunctionalRole   string `json:"custom:functional_role,omitempty"`
+	CustomBaseRole         string `json:"custom:base_role,omitempty"`
+	CustomType             string `json:"custom:type,omitempty"`
+	CustomPartnerTenantIDs string `json:"custom:partner_tenant_ids,omitempty"`
+	CustomName             string `json:"custom:name,omitempty"`
+	CustomAvatarURL        string `json:"custom:avatar_url,omitempty"`
+}
+
+func applyCognitoClaims(claims *Claims) {
+	if claims == nil {
+		return
+	}
+	if claims.AccountID == "" && claims.CustomAccountID != "" {
+		claims.AccountID = claims.CustomAccountID
+	}
+	if claims.TenantID == "" && claims.CustomTenantID != "" {
+		claims.TenantID = claims.CustomTenantID
+	}
+	if claims.Role == "" && claims.CustomRole != "" {
+		claims.Role = claims.CustomRole
+	}
+	if claims.Permission == "" && claims.CustomPermission != "" {
+		claims.Permission = claims.CustomPermission
+	}
+	if claims.FunctionalRole == "" && claims.CustomFunctionalRole != "" {
+		claims.FunctionalRole = claims.CustomFunctionalRole
+	}
+	if claims.BaseRole == "" && claims.CustomBaseRole != "" {
+		claims.BaseRole = claims.CustomBaseRole
+	}
+	if claims.Type == "" && claims.CustomType != "" {
+		claims.Type = claims.CustomType
+	}
+	if claims.Name == "" && claims.CustomName != "" {
+		claims.Name = claims.CustomName
+	}
+	if claims.AvatarURL == "" && claims.CustomAvatarURL != "" {
+		claims.AvatarURL = claims.CustomAvatarURL
+	}
+	if len(claims.PartnerTenantIDs) == 0 && strings.TrimSpace(claims.CustomPartnerTenantIDs) != "" {
+		raw := strings.TrimSpace(claims.CustomPartnerTenantIDs)
+		var parsed []string
+		if strings.HasPrefix(raw, "[") {
+			_ = json.Unmarshal([]byte(raw), &parsed)
+		} else {
+			for _, part := range strings.Split(raw, ",") {
+				if p := strings.TrimSpace(part); p != "" {
+					parsed = append(parsed, p)
+				}
+			}
+		}
+		if len(parsed) > 0 {
+			claims.PartnerTenantIDs = parsed
+		}
+	}
 }
 
 // Config defines the configuration for the auth middleware
@@ -202,7 +266,7 @@ func Middleware(cfg Config) gin.HandlerFunc {
 		}
 
 		if claims, ok := token.Claims.(*Claims); ok && token.Valid {
-			if claims.TokenType == TokenTypeRefresh {
+			if claims.TokenType == TokenTypeRefresh || strings.EqualFold(claims.TokenUse, TokenTypeRefresh) {
 				logger.Warn("Refresh token used as access token",
 					"ip", c.ClientIP(),
 					"path", path,
@@ -218,6 +282,18 @@ func Middleware(cfg Config) gin.HandlerFunc {
 				c.Abort()
 				return
 			}
+			if claims.TokenUse != "" && !strings.EqualFold(claims.TokenUse, "access") {
+				response.Unauthorized(c, "only access tokens are accepted for API access")
+				c.Abort()
+				return
+			}
+			if claims.EmailVerified != nil && !*claims.EmailVerified {
+				response.Unauthorized(c, "email verification required")
+				c.Abort()
+				return
+			}
+
+			applyCognitoClaims(claims)
 
 			// Check expiration for refresh warning (e.g., if < 5 minutes remaining)
 			if claims.ExpiresAt != nil {
@@ -303,34 +379,55 @@ func Middleware(cfg Config) gin.HandlerFunc {
 			// e derrubar todo o tráfego autenticado por indisponibilidade de cache
 			// seria pior que a janela de até 1h que o mecanismo cobre. A falha fica
 			// registrada para alarme.
-			if checker := RevocationCheckerFromEnv(); checker != nil && tenantID != "" && accountID != "" {
-				// A decisão olha QUANDO ESTE token foi emitido quando o checker
-				// sabe fazer isso (`RevocationSinceChecker`): papel/perfil trocado
-				// grava um timestamp de corte, e um login feito DEPOIS da troca
-				// precisa passar — senão o usuário legítimo fica preso no /login
-				// até a marca expirar (incidente de 2026-09-21).
+			if checker := RevocationCheckerFromEnv(); checker != nil && accountID != "" {
 				var issuedAt time.Time
 				if claims.IssuedAt != nil {
 					issuedAt = claims.IssuedAt.Time
 				}
-				revoked, rerr := isRevokedForToken(c.Request.Context(), checker, tenantID, accountID, issuedAt)
-				if rerr != nil {
-					logger.Warn("auth.revocation_check_failed",
-						"event", "auth.revocation_check_failed",
-						"tenant_id", tenantID,
-						"account_id", accountID,
-						"error", rerr.Error(),
-					)
-				} else if revoked {
-					logger.Warn("auth.membership_revoked",
-						"event", "auth.membership_revoked",
-						"tenant_id", tenantID,
-						"account_id", accountID,
-						"path", path,
-					)
-					response.Unauthorized(c, "membership revoked: sign in again")
-					c.Abort()
-					return
+				if userChecker, ok := checker.(UserSessionRevocationChecker); ok {
+					revokedUser, uerr := userChecker.IsUserSessionRevoked(c.Request.Context(), accountID, HashToken(tokenString), issuedAt)
+					if uerr != nil {
+						logger.Warn("auth.user_revocation_check_failed",
+							"event", "auth.user_revocation_check_failed",
+							"account_id", accountID,
+							"error", uerr.Error(),
+						)
+					} else if revokedUser {
+						logger.Warn("auth.session_revoked",
+							"event", "auth.session_revoked",
+							"account_id", accountID,
+							"path", path,
+						)
+						response.Unauthorized(c, "session revoked: sign in again")
+						c.Abort()
+						return
+					}
+				}
+				if tenantID != "" {
+					// A decisão olha QUANDO ESTE token foi emitido quando o checker
+					// sabe fazer isso (`RevocationSinceChecker`): papel/perfil trocado
+					// grava um timestamp de corte, e um login feito DEPOIS da troca
+					// precisa passar — senão o usuário legítimo fica preso no /login
+					// até a marca expirar (incidente de 2026-09-21).
+					revoked, rerr := isRevokedForToken(c.Request.Context(), checker, tenantID, accountID, issuedAt)
+					if rerr != nil {
+						logger.Warn("auth.revocation_check_failed",
+							"event", "auth.revocation_check_failed",
+							"tenant_id", tenantID,
+							"account_id", accountID,
+							"error", rerr.Error(),
+						)
+					} else if revoked {
+						logger.Warn("auth.membership_revoked",
+							"event", "auth.membership_revoked",
+							"tenant_id", tenantID,
+							"account_id", accountID,
+							"path", path,
+						)
+						response.Unauthorized(c, "membership revoked: sign in again")
+						c.Abort()
+						return
+					}
 				}
 			}
 

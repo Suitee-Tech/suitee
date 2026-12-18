@@ -2,9 +2,11 @@ package handlers
 
 import (
 	"fmt"
+	"net/http"
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
@@ -276,6 +278,15 @@ func (h *DealHandler) ApplyExtraction(c *gin.Context) {
 	if err != nil {
 		response.Unauthorized(c, "unauthorized")
 		return
+	}
+	if err := h.service.EnsureFeature(c.Request.Context(), tenantID, "intelligence"); err != nil {
+		if response.RespondIfPlanDenied(c, err) {
+			return
+		}
+		if _, ok := clients.AsPlanDeniedError(err); !ok {
+			response.PlanDenied(c, http.StatusServiceUnavailable, "plan_access_unavailable", "Não foi possível confirmar o plano.", nil)
+			return
+		}
 	}
 	fields := make([]service.ExtractedFieldApply, 0, len(req.Fields))
 	for _, f := range req.Fields {

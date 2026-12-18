@@ -43,7 +43,7 @@ func TestPlatformSubscriptionPostgresCheckoutPaymentAndRLS(t *testing.T) {
 		var data any
 		switch r.URL.Path {
 		case "/products/list":
-			data = []map[string]any{{"id": "prod_test", "externalId": "suitee-starter-monthly-49700", "price": 49700, "cycle": "MONTHLY", "status": "ACTIVE", "currency": "BRL", "devMode": true}}
+			data = []map[string]any{{"id": "prod_test", "externalId": "suitee-starter-monthly-4900", "price": 4900, "cycle": "MONTHLY", "status": "ACTIVE", "currency": "BRL", "devMode": true}}
 		case "/subscriptions/checkouts/get":
 			if remote.ID == "" {
 				w.WriteHeader(404)
@@ -59,7 +59,7 @@ func TestPlatformSubscriptionPostgresCheckoutPaymentAndRLS(t *testing.T) {
 				} `json:"items"`
 			}
 			require.NoError(t, json.NewDecoder(r.Body).Decode(&request))
-			remote = ps.RemoteCheckout{ID: "bill_" + uuid.NewString(), ExternalID: request.ExternalID, Amount: 49700, DevMode: true, Status: "PENDING", URL: "https://app.abacatepay.com/pay/test", Items: request.Items}
+			remote = ps.RemoteCheckout{ID: "bill_" + uuid.NewString(), ExternalID: request.ExternalID, Amount: 4900, DevMode: true, Status: "PENDING", URL: "https://app.abacatepay.com/pay/test", Items: request.Items}
 			remoteSub.CheckoutID = remote.ID
 			data = remote
 		case "/subscriptions/get":
@@ -100,14 +100,14 @@ func TestPlatformSubscriptionPostgresCheckoutPaymentAndRLS(t *testing.T) {
 	event.DevMode = true
 	event.Data.Subscription.ID = remoteSub.ID
 	event.Data.Subscription.Status = "ACTIVE"
-	event.Data.Subscription.Amount = 49700
+	event.Data.Subscription.Amount = 4900
 	event.Data.Subscription.Frequency = "MONTHLY"
 	event.Data.Subscription.UpdatedAt = at
 	event.Data.Checkout.ID = x.Checkout.ID
 	event.Data.Payment.ID = "char_" + uuid.NewString()
 	event.Data.Payment.Status = "PAID"
-	event.Data.Payment.Amount = 49700
-	event.Data.Payment.PaidAmount = 49700
+	event.Data.Payment.Amount = 4900
+	event.Data.Payment.PaidAmount = 4900
 	event.Data.Payment.UpdatedAt = at
 	require.NoError(t, svc.HandleEvent(ctx, event))
 	require.NoError(t, svc.HandleEvent(ctx, event))

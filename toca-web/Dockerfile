@@ -1,10 +1,12 @@
 # syntax=docker/dockerfile:1.7
 
 FROM node:24.22.1-alpine AS base
-RUN apk add --no-cache libc6-compat
+RUN apk add --no-cache libc6-compat ca-certificates curl \
+  && curl -fsSL https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem -o /etc/ssl/certs/rds-global-bundle.pem
 RUN npm install --global pnpm@10.33.0
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
+ENV NODE_EXTRA_CA_CERTS=/etc/ssl/certs/rds-global-bundle.pem
 
 # ---------------------------------------------------------------------------
 # Dependencies
@@ -64,10 +66,12 @@ CMD ["pnpm", "payload", "migrate"]
 # Runtime
 # ---------------------------------------------------------------------------
 FROM node:24.22.1-alpine AS runner
-RUN apk add --no-cache libc6-compat
+RUN apk add --no-cache libc6-compat ca-certificates
+COPY --from=base /etc/ssl/certs/rds-global-bundle.pem /etc/ssl/certs/rds-global-bundle.pem
 WORKDIR /app
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
+ENV NODE_EXTRA_CA_CERTS=/etc/ssl/certs/rds-global-bundle.pem
 ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
 ENV MEDIA_DIR=/app/media

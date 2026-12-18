@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"io"
 	"strings"
 	"testing"
 
@@ -109,4 +110,47 @@ type staticPolicyProvider struct {
 
 func (p *staticPolicyProvider) GetApprovalPolicy(_ context.Context, _ string) (clients.ApprovalPolicy, error) {
 	return p.policy, nil
+}
+
+func TestDownloadChecklistItem_StreamsFromDownloadService(t *testing.T) {
+	pdfBytes := []byte("%PDF-1.4 checklist stream")
+	stored := &deal.Deal{
+		ID:       "deal-stream-1",
+		TenantID: "tenant-1",
+		Checklist: []deal.ChecklistItem{
+			{
+				ID:          "item-1",
+				Name:        "RG/CNH",
+				Status:      deal.ChecklistUploaded,
+				StorageKey:  "tenant-1/checklist/deal-stream-1/rg.pdf",
+				FileName:    "rg.pdf",
+				ContentType: "application/pdf",
+			},
+		},
+	}
+	mem := newInMemoryDealRepo(stored)
+	portalRepo := &portalTestRepo{inMemoryDealRepo: mem, portalDeals: []*deal.Deal{stored}}
+	st := &downloadableStorage{
+		objects: map[string][]byte{
+			"toca-documents/tenant-1/checklist/deal-stream-1/rg.pdf": pdfBytes,
+		},
+	}
+	svc := NewDealService(mem, nil, nil, nil, st)
+	svc.WithPortalRepository(portalRepo)
+
+	opFile, opFallback, err := svc.DownloadChecklistItem(context.Background(), "tenant-1", "deal-stream-1", "", "item-1")
+	require.NoError(t, err)
+	require.Empty(t, opFallback)
+	require.NotNil(t, opFile)
+	got, err := io.ReadAll(opFile.Body)
+	_ = opFile.Body.Close()
+	require.NoError(t, err)
+	require.Equal(t, pdfBytes, got)
+	require.Equal(t, "rg.pdf", opFile.Filename)
+
+	portalFile, portalFallback, err := svc.DownloadPortalChecklistItem(context.Background(), "tenant-1", "deal-stream-1", "item-1")
+	require.NoError(t, err)
+	require.Empty(t, portalFallback)
+	require.NotNil(t, portalFile)
+	_ = portalFile.Body.Close()
 }

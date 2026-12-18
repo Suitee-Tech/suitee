@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	appctx "github.com/oginoino/toca/pkg/context"
 	ps "github.com/oginoino/toca/toca-financial/internal/domain/platform_subscription"
 	"github.com/oginoino/toca/toca-financial/internal/providers"
 )
@@ -25,6 +27,16 @@ type PlatformSubscriptionService struct {
 // repository serializes the grant, so simultaneous first requests cannot
 // extend or duplicate it.
 func (s *PlatformSubscriptionService) Access(ctx context.Context, tenant string) (*ps.Access, error) {
+	return s.accessForTenant(ctx, tenant, true)
+}
+
+// ReadAccess evaluates entitlement and usage quotas without triggering an
+// initial trial write when no subscription record exists yet.
+func (s *PlatformSubscriptionService) ReadAccess(ctx context.Context, tenant string) (*ps.Access, error) {
+	return s.accessForTenant(ctx, tenant, false)
+}
+
+func (s *PlatformSubscriptionService) accessForTenant(ctx context.Context, tenant string, allowInitialTrial bool) (*ps.Access, error) {
 	state, err := s.Repo.Get(ctx, tenant)
 	if err != nil {
 		return nil, err
@@ -35,13 +47,14 @@ func (s *PlatformSubscriptionService) Access(ctx context.Context, tenant string)
 	if !s.AccessControlEnabled {
 		access := resolvedAccess(state, time.Now(), false)
 		access.SubscriptionEnabled = s.Enabled
+		s.populateUsageAndLimits(ctx, tenant, access)
 		return access, nil
 	}
 
 	now := time.Now().UTC()
-	if needsAccessUpdate(state, now) {
+	if needsAccessUpdate(state, now, allowInitialTrial) {
 		state, err = s.Repo.Update(ctx, tenant, func(_ context.Context, current *ps.State) error {
-			if shouldGrantInitialTrial(current) {
+			if allowInitialTrial && shouldGrantInitialTrial(current) {
 				plan, ok := FindPlatformPlanCycle("pro", "MONTHLY")
 				if !ok || plan.TrialDays <= 0 {
 					return ps.ErrInvalidPlan
@@ -54,9 +67,7 @@ func (s *PlatformSubscriptionService) Access(ctx context.Context, tenant string)
 				current.Status = "TRIALING"
 				current.DevMode = s.DevMode
 			}
-			if current.TrialPlan != nil && current.SubscriptionID == "" && current.TrialEndsAt != nil && !current.TrialEndsAt.After(now) && (current.Status == "TRIALING" || current.Status == "PENDING") {
-				current.Status = "EXPIRED"
-			}
+			expireElapsedState(current, now)
 			return nil
 		})
 		if err != nil {
@@ -66,6 +77,7 @@ func (s *PlatformSubscriptionService) Access(ctx context.Context, tenant string)
 	}
 	access := resolvedAccess(state, now, true)
 	access.SubscriptionEnabled = s.Enabled
+	s.populateUsageAndLimits(ctx, tenant, access)
 	return access, nil
 }
 
@@ -73,11 +85,34 @@ func shouldGrantInitialTrial(state *ps.State) bool {
 	return state != nil && (state.Status == "" || state.Status == "NONE") && state.SubscriptionID == "" && state.Checkout == nil && state.Plan == nil && state.TrialPlan == nil && state.TrialGrantedAt == nil && state.TrialEndsAt == nil
 }
 
-func needsAccessUpdate(state *ps.State, now time.Time) bool {
+func isSubscriptionExpired(state *ps.State, now time.Time) bool {
 	if state == nil {
 		return false
 	}
-	return shouldGrantInitialTrial(state) || (state.TrialPlan != nil && state.SubscriptionID == "" && state.TrialEndsAt != nil && !state.TrialEndsAt.After(now) && (state.Status == "TRIALING" || state.Status == "PENDING"))
+	if state.TrialEndsAt != nil && !state.TrialEndsAt.After(now) && (state.PaidThrough == nil || !state.PaidThrough.After(now)) {
+		if state.Status == "TRIALING" || state.Status == "PENDING" || state.Status == "CANCELLED" {
+			return true
+		}
+	}
+	if state.PaidThrough != nil && !state.PaidThrough.After(now) && (state.TrialEndsAt == nil || !state.TrialEndsAt.After(now)) {
+		if state.Status == "ACTIVE" || state.Status == "CANCELLED" || state.Status == "PENDING" {
+			return true
+		}
+	}
+	return false
+}
+
+func expireElapsedState(state *ps.State, now time.Time) {
+	if isSubscriptionExpired(state, now) {
+		state.Status = "EXPIRED"
+	}
+}
+
+func needsAccessUpdate(state *ps.State, now time.Time, allowInitialTrial bool) bool {
+	if state == nil {
+		return false
+	}
+	return (allowInitialTrial && shouldGrantInitialTrial(state)) || isSubscriptionExpired(state, now)
 }
 
 func resolvedAccess(state *ps.State, now time.Time, controlEnabled bool) *ps.Access {
@@ -90,11 +125,13 @@ func resolvedAccess(state *ps.State, now time.Time, controlEnabled bool) *ps.Acc
 		if !controlEnabled {
 			access.Entitled = true
 			access.Status = "UNRESTRICTED"
-			access.Features = append([]string(nil), proFeatures...)
+			access.Features = append([]string(nil), enterpriseFeatures...)
 		}
 		return access
 	}
 	access.Status = state.Status
+	access.PendingChange = state.PendingChange
+	access.TrialGrantedAt = state.TrialGrantedAt
 	access.TrialEndsAt = state.TrialEndsAt
 	access.PaidThrough = state.PaidThrough
 	plan := state.Plan
@@ -108,8 +145,13 @@ func resolvedAccess(state *ps.State, now time.Time, controlEnabled bool) *ps.Acc
 			access.Entitled = plan != nil && (state.PaidThrough == nil || state.PaidThrough.After(now))
 		case "TRIALING":
 			access.Entitled = plan != nil && state.TrialEndsAt != nil && state.TrialEndsAt.After(now)
+		case "PENDING":
+			access.Entitled = plan != nil && ((state.PaidThrough != nil && state.PaidThrough.After(now)) || (state.TrialEndsAt != nil && state.TrialEndsAt.After(now)))
 		case "CANCELLED", "PAST_DUE":
-			access.Entitled = plan != nil && state.PaidThrough != nil && state.PaidThrough.After(now)
+			access.Entitled = plan != nil && ((state.PaidThrough != nil && state.PaidThrough.After(now)) || (state.Status == "CANCELLED" && state.TrialEndsAt != nil && state.TrialEndsAt.After(now)))
+		}
+		if !access.Entitled && state.Status != "PAST_DUE" && isSubscriptionExpired(state, now) {
+			access.Status = "EXPIRED"
 		}
 	}
 	if plan != nil {
@@ -134,14 +176,15 @@ func resolvedAccess(state *ps.State, now time.Time, controlEnabled bool) *ps.Acc
 		if access.Status == "NONE" {
 			access.Status = "UNRESTRICTED"
 		}
-		access.Features = append([]string(nil), proFeatures...)
+		access.Features = append([]string(nil), enterpriseFeatures...)
 		return access
 	}
 	if !access.Entitled {
 		switch {
 		case state.Status == "PAST_DUE":
+			access.Status = "PAST_DUE"
 			access.Reason = "payment_required"
-		case state.TrialGrantedAt != nil || state.Status == "EXPIRED" || state.Status == "CANCELLED":
+		case state.TrialGrantedAt != nil || state.Status == "EXPIRED" || state.Status == "CANCELLED" || isSubscriptionExpired(state, now):
 			access.Status = "EXPIRED"
 			access.Reason = "trial_or_paid_period_ended"
 		default:
@@ -229,6 +272,114 @@ func CatalogOffer(state *ps.State) *ps.State {
 	return &projected
 }
 
+func computeOverLimit(limits, usage ps.Limits) []string {
+	var over []string
+	if limits.Leads > 0 && usage.Leads > limits.Leads {
+		over = append(over, "leads")
+	}
+	if limits.Properties > 0 && usage.Properties > limits.Properties {
+		over = append(over, "properties")
+	}
+	if limits.Users > 0 && usage.Users > limits.Users {
+		over = append(over, "users")
+	}
+	return over
+}
+
+func (s *PlatformSubscriptionService) populateUsageAndLimits(ctx context.Context, tenant string, access *ps.Access) {
+	if s.Repo == nil || access == nil {
+		return
+	}
+	usage, err := s.Repo.Usage(ctx, tenant)
+	if err != nil {
+		return
+	}
+	access.Usage = usage
+	if access.ControlEnabled && access.Plan != nil && access.Entitled {
+		access.OverLimit = computeOverLimit(access.Plan.Limits, usage)
+	}
+}
+
+func quotaForResource(limits, usage ps.Limits, resource string) (used, limit int, ok bool) {
+	switch strings.ToLower(strings.TrimSpace(resource)) {
+	case "leads", "lead":
+		return usage.Leads, limits.Leads, true
+	case "properties", "property", "imoveis":
+		return usage.Properties, limits.Properties, true
+	case "users", "user", "usuarios":
+		return usage.Users, limits.Users, true
+	default:
+		return 0, 0, false
+	}
+}
+
+// CheckQuota reports whether creating one more unit of resource fits within the
+// tenant's active plan allowance.
+func (s *PlatformSubscriptionService) CheckQuota(ctx context.Context, tenant, resource string) (*ps.QuotaCheck, error) {
+	canonical := strings.ToLower(strings.TrimSpace(resource))
+	if _, _, ok := quotaForResource(ps.Limits{}, ps.Limits{}, canonical); !ok {
+		return nil, fmt.Errorf("%w: recurso de cota desconhecido", ps.ErrInvalidPlan)
+	}
+	access, err := s.ReadAccess(ctx, tenant)
+	if err != nil {
+		return nil, err
+	}
+	check := &ps.QuotaCheck{
+		Allowed:  true,
+		Resource: canonical,
+		Status:   access.Status,
+	}
+	if !access.ControlEnabled {
+		return check, nil
+	}
+	if !access.Entitled || access.Plan == nil {
+		check.Allowed = false
+		check.Reason = "plan_inactive"
+		return check, nil
+	}
+	check.PlanTier = access.Plan.Tier
+	used, limit, _ := quotaForResource(access.Plan.Limits, access.Usage, canonical)
+	check.Used = used
+	check.Limit = limit
+	if limit > 0 && used >= limit {
+		check.Allowed = false
+		check.Reason = "limit_reached"
+	}
+	return check, nil
+}
+
+type expiredTenantsFinder interface {
+	ExpiredTenants(ctx context.Context, now time.Time, limit int) ([]string, error)
+}
+
+// SweepExpired transitions tenants whose trial or paid window has elapsed to EXPIRED.
+func (s *PlatformSubscriptionService) SweepExpired(ctx context.Context) (int, error) {
+	finder, ok := s.Repo.(expiredTenantsFinder)
+	if !ok {
+		return 0, nil
+	}
+	now := time.Now().UTC()
+	tenants, err := finder.ExpiredTenants(ctx, now, 200)
+	if err != nil {
+		return 0, err
+	}
+	swept := 0
+	for _, tenantID := range tenants {
+		tCtx := appctx.WithTenantID(ctx, tenantID)
+		if _, err := s.Repo.Update(tCtx, tenantID, func(_ context.Context, current *ps.State) error {
+			if !isSubscriptionExpired(current, now) {
+				return nil
+			}
+			expireElapsedState(current, now)
+			swept++
+			return nil
+		}); err != nil {
+			return swept, err
+		}
+	}
+	return swept, nil
+}
+
 func (s *PlatformSubscriptionService) Select(ctx context.Context, tenant, tier, cycle string) (*ps.State, error) {
 	if !s.Enabled || s.Provider == nil {
 		return nil, ps.ErrUnavailable
@@ -256,28 +407,31 @@ func (s *PlatformSubscriptionService) Select(ctx context.Context, tenant, tier, 
 	// response can be recovered by externalId without creating a second checkout.
 	adjusted := false
 	state, err := s.Repo.Update(ctx, tenant, func(txCtx context.Context, x *ps.State) error {
+		now := time.Now().UTC()
+		if x.SubscriptionID != "" && x.Status == "EXPIRED" {
+			if err := s.Provider.Cancel(txCtx, x.SubscriptionID); err != nil {
+				return err
+			}
+			x.SubscriptionID = ""
+		}
 		if x.SubscriptionID != "" && (x.Status == "ACTIVE" || x.Status == "TRIALING" || x.Status == "PAST_DUE") {
 			return nil
 		}
 		// Returning before the paid period ends is welcome: the checkout defers
 		// the first charge to its end, so the customer never pays twice for the
 		// same days. Only a period too long to defer has to wait.
-		if x.PaidThrough != nil && x.PaidThrough.After(time.Now()) && x.Status == "CANCELLED" {
-			if owed := remainingTrialDays(x.PaidThrough, time.Now()); owed > maxDeferralDays {
+		if x.PaidThrough != nil && x.PaidThrough.After(now) && x.Status == "CANCELLED" {
+			if owed := remainingTrialDays(x.PaidThrough, now); owed > maxDeferralDays {
 				return fmt.Errorf("%w: faltam %d dias do período já pago; a nova contratação fica disponível em %s", ps.ErrConflict,
 					owed, x.PaidThrough.Format("02/01/2006"))
 			}
 		}
+		expectedPlan := nextCheckoutPlan(x, plan, now)
 		if x.Checkout != nil {
-			if x.Checkout.Plan.Tier == tier && x.Checkout.Plan.Cycle == cycle {
-				// Mesmo plano: reusa o checkout apenas se o provedor ainda
+			if x.Checkout.Plan.Tier == tier && x.Checkout.Plan.Cycle == cycle && x.Checkout.Plan.AmountCents == expectedPlan.AmountCents && x.Checkout.Plan.TrialDays == expectedPlan.TrialDays {
+				// Mesmo plano, preço e teste: reusa o checkout apenas se o provedor ainda
 				// aceita o link. Um checkout expirado/cancelado ou removido do
-				// provedor não pode voltar para a tela: "Continuar pagamento"
-				// abriria uma página morta e o cliente ficaria sem saída. Ao
-				// tratar o checkout como ausente, o caminho normal abaixo
-				// recalcula o período de teste/pago restante com
-				// nextCheckoutPlan — recriar com o plano antigo poderia
-				// conceder de novo os dias grátis.
+				// provedor não pode voltar para a tela.
 				usable, err := s.checkoutUsable(txCtx, x.Checkout)
 				if err != nil {
 					return err
@@ -287,11 +441,7 @@ func (s *PlatformSubscriptionService) Select(ctx context.Context, tenant, tier, 
 				}
 				x.Checkout = nil
 			} else {
-				// Trocar de plano com um checkout em aberto era um beco sem saída: a
-				// tela mandava "encerre o checkout pendente" e o cliente ficava preso
-				// (em trial, o clique seguinte devolvia 409 sem dizer o motivo). Quem
-				// muda de ideia quer o outro plano: o checkout antigo é substituído,
-				// nunca cobrado duas vezes.
+				// Trocar de plano ou reajustar oferta com checkout aberto substitui o link anterior.
 				if err := s.discardCheckout(txCtx, *x.Checkout); err != nil {
 					return err
 				}
@@ -299,16 +449,18 @@ func (s *PlatformSubscriptionService) Select(ctx context.Context, tenant, tier, 
 		}
 		// Decide the free period before clearing anything: what the customer
 		// already owns is exactly what this checkout must respect.
-		// PaidThrough and TrialEndsAt also stay, so the days already paid for
-		// keep showing while the new subscription waits to start charging.
-		checkoutPlan = nextCheckoutPlan(x, plan, time.Now())
+		// PaidThrough, TrialEndsAt, and active entitlements stay until the new
+		// checkout completes or expires.
+		checkoutPlan = expectedPlan
 		x.SubscriptionID = ""
-		x.Plan = nil
+		if !((x.PaidThrough != nil && x.PaidThrough.After(now)) || (x.TrialEndsAt != nil && x.TrialEndsAt.After(now))) {
+			x.Plan = nil
+		}
 		x.LastEventAt = nil
 		x.CancelledAt = nil
 		x.CancellationReason = ""
 		adjusted = checkoutPlan.TrialDays != plan.TrialDays
-		x.Checkout = &ps.Checkout{ExternalID: "suitee-" + uuid.NewString(), Plan: checkoutPlan, ProductID: product, CreatedAt: time.Now().UTC()}
+		x.Checkout = &ps.Checkout{ExternalID: "suitee-" + uuid.NewString(), Plan: checkoutPlan, ProductID: product, CreatedAt: now}
 		x.Status = "PENDING"
 		x.DevMode = s.DevMode
 		fresh = true
@@ -335,6 +487,7 @@ func (s *PlatformSubscriptionService) Select(ctx context.Context, tenant, tier, 
 		}
 	}
 	if state.SubscriptionID != "" && (state.Status == "ACTIVE" || state.Status == "TRIALING" || state.Status == "PAST_DUE") {
+		revertToCurrent := false
 		_, reserveErr := s.Repo.Update(ctx, tenant, func(txCtx context.Context, x *ps.State) error {
 			usage, err := s.Repo.Usage(txCtx, tenant)
 			if err != nil {
@@ -347,8 +500,8 @@ func (s *PlatformSubscriptionService) Select(ctx context.Context, tenant, tier, 
 				return fmt.Errorf("%w: regularize o pagamento antes de alterar o plano", ps.ErrConflict)
 			}
 			if x.Plan != nil && x.Plan.Tier == tier && x.Plan.Cycle == cycle {
-				// The requested plan is the one in force: this is the way back
-				// from a scheduled change, not a change onto itself.
+				// Requesting the plan already in force reverts any scheduled change.
+				revertToCurrent = x.PendingChange != nil
 				return nil
 			}
 			x.PendingChange = &ps.Change{Plan: plan, ProductID: product, RequestedAt: time.Now().UTC()}
@@ -356,6 +509,9 @@ func (s *PlatformSubscriptionService) Select(ctx context.Context, tenant, tier, 
 		})
 		if reserveErr != nil {
 			return nil, reserveErr
+		}
+		if revertToCurrent {
+			return s.RevertChange(ctx, tenant)
 		}
 		return s.Repo.Update(ctx, tenant, func(txCtx context.Context, x *ps.State) error {
 			if x.PendingChange == nil {
@@ -380,7 +536,7 @@ func (s *PlatformSubscriptionService) Select(ctx context.Context, tenant, tier, 
 		if x.Checkout == nil || x.Checkout.ExternalID != state.Checkout.ExternalID {
 			return ps.ErrConflict
 		}
-		return s.createCheckout(txCtx, x, product, plan, fresh)
+		return s.createCheckout(txCtx, x, state.Checkout.ProductID, state.Checkout.Plan, fresh)
 	})
 }
 
@@ -490,6 +646,9 @@ func (s *PlatformSubscriptionService) checkoutUsable(ctx context.Context, c *ps.
 func (s *PlatformSubscriptionService) discardCheckout(ctx context.Context, atual ps.Checkout) error {
 	remote, err := s.Provider.FindCheckout(ctx, atual.ExternalID)
 	if errors.Is(err, ps.ErrNotFound) {
+		if atual.ID == "" && time.Since(atual.CreatedAt) <= time.Minute {
+			return ps.ErrUnavailable
+		}
 		// O provedor nunca recebeu (ou já removeu) o checkout: nada a descartar.
 		return nil
 	}
@@ -562,34 +721,37 @@ func (s *PlatformSubscriptionService) ChangePaymentMethod(ctx context.Context, t
 		if x.Plan == nil {
 			return fmt.Errorf("%w: contrate um plano antes de cadastrar o cartão", ps.ErrConflict)
 		}
+		now := time.Now().UTC()
 		// A long period already paid (an annual plan, for instance) cannot be
 		// deferred by the provider, so the change has to wait for it.
-		if owed := remainingTrialDays(x.PaidThrough, time.Now()); owed > maxDeferralDays {
+		if owed := remainingTrialDays(x.PaidThrough, now); owed > maxDeferralDays {
 			return fmt.Errorf("%w: faltam %d dias do período já pago; a troca fica disponível em %s", ps.ErrConflict,
 				owed, x.PaidThrough.Format("02/01/2006"))
+		}
+		// Resolve the replacement offer BEFORE cancelling the active subscription so a
+		// provider/product error cannot leave the tenant cancelled locally.
+		plan := nextCheckoutPlan(x, *x.Plan, now)
+		product, err := s.Provider.EnsureProduct(txCtx, plan)
+		if err != nil {
+			return err
 		}
 		if x.SubscriptionID != "" {
 			if err := s.Provider.Cancel(txCtx, x.SubscriptionID); err != nil {
 				return err
 			}
 		}
-		// The offer is the catalogue plan, but the free period is whatever is
-		// left of the trial this customer already owns.
-		plan := nextCheckoutPlan(x, *x.Plan, time.Now())
-		product, err := s.Provider.EnsureProduct(txCtx, plan)
-		if err != nil {
-			return err
-		}
 		x.SubscriptionID = ""
 		x.PendingChange = nil
 		x.PaymentMethod = nil
-		// PaidThrough stays: the customer keeps using what was already paid for
-		// while the new subscription waits to start charging.
+		// PaidThrough and TrialEndsAt stay so remaining entitled days continue
+		// working while the customer completes the replacement checkout.
+		if !((x.PaidThrough != nil && x.PaidThrough.After(now)) || (x.TrialEndsAt != nil && x.TrialEndsAt.After(now))) {
+			x.Plan = nil
+		}
 		x.CancelledAt = nil
 		x.CancellationReason = ""
 		x.LastEventAt = nil
-		x.Plan = nil
-		x.Checkout = &ps.Checkout{ExternalID: "suitee-" + uuid.NewString(), Plan: plan, ProductID: product, CreatedAt: time.Now().UTC()}
+		x.Checkout = &ps.Checkout{ExternalID: "suitee-" + uuid.NewString(), Plan: plan, ProductID: product, CreatedAt: now}
 		x.Status = "PENDING"
 		x.DevMode = s.DevMode
 		return nil
@@ -616,6 +778,22 @@ func (s *PlatformSubscriptionService) ChangePaymentMethodAndCheckout(ctx context
 		}
 		return s.createCheckout(txCtx, x, x.Checkout.ProductID, plan, true)
 	})
+}
+
+func restoreNonCheckoutStatus(x *ps.State, now time.Time) {
+	if x.PaidThrough != nil && x.PaidThrough.After(now) {
+		x.Status = "CANCELLED"
+		return
+	}
+	if x.TrialEndsAt != nil && x.TrialEndsAt.After(now) && (x.TrialPlan != nil || x.Plan != nil) {
+		x.Status = "TRIALING"
+		return
+	}
+	if trialAlreadyGranted(x) || x.PaidThrough != nil {
+		x.Status = "EXPIRED"
+		return
+	}
+	x.Status = "NONE"
 }
 
 func (s *PlatformSubscriptionService) Cancel(ctx context.Context, tenant, reason string) (*ps.State, error) {
@@ -652,13 +830,9 @@ func (s *PlatformSubscriptionService) Cancel(ctx context.Context, tenant, reason
 					// The create may still be in flight; do not discard it yet.
 					return ps.ErrUnavailable
 				}
-				// The provider no longer knows this checkout. Keeping the local
-				// reference used to return 409 forever when the link expired
-				// (typically a trial checkout opened days earlier), leaving the
-				// customer unable to leave the pending-payment panel. There is
-				// nothing to delete remotely: just clear the local intent.
+				// The provider no longer knows this checkout: clear local intent and restore underlying status.
 				x.Checkout = nil
-				x.Status = "NONE"
+				restoreNonCheckoutStatus(x, time.Now().UTC())
 				return nil
 			}
 			if err != nil {
@@ -672,7 +846,7 @@ func (s *PlatformSubscriptionService) Cancel(ctx context.Context, tenant, reason
 					return ps.ErrUnavailable
 				}
 				x.Checkout = nil
-				x.Status = "NONE"
+				restoreNonCheckoutStatus(x, time.Now().UTC())
 				return nil
 			}
 			id := remote.ID
@@ -685,7 +859,7 @@ func (s *PlatformSubscriptionService) Cancel(ctx context.Context, tenant, reason
 				}
 			}
 			x.Checkout = nil
-			x.Status = "NONE"
+			restoreNonCheckoutStatus(x, time.Now().UTC())
 			return nil
 		}
 		return ps.ErrConflict
@@ -737,14 +911,17 @@ func (s *PlatformSubscriptionService) HandleEvent(ctx context.Context, e ps.Even
 			// trial window; the no-card first-access grant has been converted.
 			x.TrialPlan = nil
 		}
-		// The card used at checkout is what renewals will charge; the event is
-		// the only place the provider tells us which one it was.
-		if info := e.Data.PayerInformation; info.Method != "" || info.CARD.Brand != "" || info.CARD.Number != "" {
-			method := &ps.PaymentMethod{Kind: info.Method, Brand: info.CARD.Brand, Last4: info.CARD.Number, UpdatedAt: time.Now().UTC()}
-			if method.Kind == "" {
-				method.Kind = "CARD"
+		staleEvent := x.LastEventAt != nil && !sub.UpdatedAt.After(*x.LastEventAt)
+		// The card used at checkout is what renewals will charge; only newer events
+		// may update the active payment method.
+		if !staleEvent {
+			if info := e.Data.PayerInformation; info.Method != "" || info.CARD.Brand != "" || info.CARD.Number != "" {
+				method := &ps.PaymentMethod{Kind: info.Method, Brand: info.CARD.Brand, Last4: info.CARD.Number, UpdatedAt: time.Now().UTC()}
+				if method.Kind == "" {
+					method.Kind = "CARD"
+				}
+				x.PaymentMethod = method
 			}
-			x.PaymentMethod = method
 		}
 		paid := e.Event == "subscription.completed" || e.Event == "subscription.renewed"
 		if paid {
@@ -778,12 +955,16 @@ func (s *PlatformSubscriptionService) HandleEvent(ctx context.Context, e ps.Even
 			if x.PaidThrough == nil || end.After(*x.PaidThrough) {
 				x.PaidThrough = &end
 			}
-			if err = s.Repo.SavePayment(txCtx, tenant, ps.Payment{ID: payment.ID, SubscriptionID: sub.ID, AmountCents: payment.PaidAmount, PaidAt: payment.UpdatedAt, ReceiptURL: receipt}); err != nil {
+			if err = s.Repo.SavePayment(txCtx, tenant, ps.Payment{
+				ID: payment.ID, SubscriptionID: sub.ID, AmountCents: payment.PaidAmount,
+				PaidAt: payment.UpdatedAt, ReceiptURL: receipt,
+				PlanTier: paymentPlan.Tier, PlanName: paymentPlan.Name, PlanCycle: paymentPlan.Cycle,
+			}); err != nil {
 				return err
 			}
 		}
 		// Delayed deliveries may add history, but cannot roll status or plan back.
-		if x.LastEventAt != nil && !sub.UpdatedAt.After(*x.LastEventAt) && e.Event != "subscription.cancelled" {
+		if staleEvent && e.Event != "subscription.cancelled" {
 			return nil
 		}
 		if x.Status == "CANCELLED" && e.Event != "subscription.cancelled" {
@@ -842,6 +1023,11 @@ func (s *PlatformSubscriptionService) HandleEvent(ctx context.Context, e ps.Even
 				x.PendingChange = nil
 			}
 			if plan == nil || sub.Amount != plan.AmountCents || sub.Frequency != plan.Cycle {
+				if historical, ok := platformPlanForBillingAmount(sub.Amount, sub.Frequency); ok && (plan == nil || historical.Tier == plan.Tier) {
+					plan = &historical
+				}
+			}
+			if plan == nil || sub.Amount != plan.AmountCents || sub.Frequency != plan.Cycle {
 				return ps.ErrConflict
 			}
 			x.Plan = plan
@@ -880,7 +1066,9 @@ func remainingTrialDays(until *time.Time, now time.Time) int {
 	if until == nil || !until.After(now) {
 		return 0
 	}
-	days := int(until.Sub(now).Hours() / 24)
+	// Preserve a tiny sub-hour grace window so immediate first-visit checkouts keep
+	// their full day count without rounding 10.5 days up to 11.
+	days := int((until.Sub(now) + 5*time.Minute).Hours() / 24)
 	if days < 1 {
 		return 1
 	}

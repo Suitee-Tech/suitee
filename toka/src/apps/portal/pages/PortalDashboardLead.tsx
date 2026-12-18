@@ -17,6 +17,7 @@ import { LeadHeroPropertyCard } from "../components/dashboard/LeadHeroPropertyCa
 import { LeadMatchedPropertiesList } from "../components/dashboard/LeadMatchedPropertiesList";
 import { LeadQuickActionsGrid } from "../components/dashboard/LeadQuickActionsGrid";
 import { LeadMainCard } from "../components/dashboard/LeadMainCard";
+import { PortalSecurityBanner } from "../components/dashboard/PortalSecurityBanner";
 
 export interface PortalDashboardLeadProps {
   greeting: string;
@@ -86,6 +87,8 @@ export function PortalDashboardLead({
       </header>
 
       <div className="space-y-4">
+        <PortalSecurityBanner />
+
         {activeOverviewLead ? (
           <LeadMainCard lead={activeOverviewLead} />
         ) : null}

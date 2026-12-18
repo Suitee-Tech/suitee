@@ -10,6 +10,7 @@ import (
 	service "github.com/oginoino/toca-core/internal/services"
 	"github.com/oginoino/toca/pkg/apidocs"
 	pkgAuth "github.com/oginoino/toca/pkg/auth"
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/logger"
@@ -69,7 +70,8 @@ func SetupRouter(
 	// internas que enviam `?tenant_id=`. Rotas de operador exigem
 	// InternalOrMiddleware + RejectFunctionalRole("cliente").
 	// Dependencies
-	propertyHandler := NewPropertyHandler(propertyService, storageSvc, eventBus)
+	financialClient := clients.NewFinancialClient()
+	propertyHandler := NewPropertyHandler(propertyService, storageSvc, eventBus).WithFinancialClient(financialClient)
 	if clamavAddr := strings.TrimSpace(os.Getenv("CLAMAV_URL")); clamavAddr != "" {
 		propertyHandler.WithVirusScanner(virusscan.NewClamAVScanner(clamavAddr))
 	}
@@ -77,7 +79,7 @@ func SetupRouter(
 	healthHandler := NewHealthHandler()
 	settingsHandler := NewSettingsHandler(settingsService)
 	permissionsHandler := NewPermissionsHandler(settingsService)
-	captacaoHandler := NewCaptacaoHandler(propertyService, eventBus)
+	captacaoHandler := NewCaptacaoHandler(propertyService, eventBus).WithFinancialClient(financialClient)
 
 	permissionAdapter := middleware.NewPermissionAdapter(settingsService)
 

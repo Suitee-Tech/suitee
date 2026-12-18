@@ -33,6 +33,7 @@ import { type Lead, type LeadStatus, type LeadType, type LeadSource } from "../.
 import { useLeadsContext } from "../../shared/context/LeadsContext";
 import { useAgentsContext } from "../../shared/context/AgentsContext";
 import { usePropertiesContext } from "../../shared/context/PropertiesContext";
+import { PlanQuotaBadge } from "../../shared/components/subscription/PlanQuotaBadge";
 import { BoardView } from "../../shared/components/BoardView";
 import { ListView } from "../../shared/components/ListView";
 import { motion, AnimatePresence } from "motion/react";
@@ -308,6 +309,7 @@ export function Leads() {
                   Base completa
                 </Button>
               </Can>
+              <PlanQuotaBadge resource="leads" />
               <Can permission="leads:write">
                 <Button onClick={() => setIsNewLeadModalOpen(true)} className="flex-1 sm:flex-none">
                   <Plus className="w-4 h-4" />

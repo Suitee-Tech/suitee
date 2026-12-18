@@ -14,16 +14,19 @@ import (
 	"github.com/oginoino/toca-core/internal/domain/core/property"
 	repository "github.com/oginoino/toca-core/internal/repositories"
 	service "github.com/oginoino/toca-core/internal/services"
+	"github.com/oginoino/toca/pkg/auth"
+	pkgctx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/events"
 )
 
 // fakePropertyService é um fake da interface PropertyService para uso nos testes.
 type fakePropertyService struct {
 	createErr        error
-	getByIDResult    *property.Property
-	getByIDErr       error
-	getByIDForTenant *property.Property
-	getByIDForTenantErr error
+	getByIDResult         *property.Property
+	getByIDErr            error
+	getByIDForTenant      *property.Property
+	getByIDForTenantErr   error
+	lastTenantCtxOnByID   string
 	getAllResult      []*property.Property
 	getAllTotal       int64
 	getAllErr         error
@@ -47,6 +50,7 @@ func (f *fakePropertyService) GetByID(ctx context.Context, id string) (*property
 	return f.getByIDResult, f.getByIDErr
 }
 func (f *fakePropertyService) GetByIDForTenant(ctx context.Context, tenantID, id string) (*property.Property, error) {
+	f.lastTenantCtxOnByID, _ = pkgctx.GetTenantID(ctx)
 	return f.getByIDForTenant, f.getByIDForTenantErr
 }
 func (f *fakePropertyService) GetAll(ctx context.Context, filter property.PropertyFilter) ([]*property.Property, int64, error) {
@@ -594,5 +598,33 @@ func TestPropertyHandler_GetHistory_SuccessAndNotFound(t *testing.T) {
 	rErr.ServeHTTP(recErr, httptest.NewRequest(http.MethodGet, "/properties/missing/history", nil))
 	if recErr.Code != http.StatusNotFound {
 		t.Fatalf("esperava 404, obteve %d: %s", recErr.Code, recErr.Body.String())
+	}
+}
+
+func TestPropertyHandler_GetByIDInternal_PropagatesTenantInContextForRLS(t *testing.T) {
+	t.Setenv("INTERNAL_API_KEY", "test-internal-key")
+	t.Setenv("INTERNAL_SERVICE_KEYS", "")
+	auth.ReloadServiceKeyRegistry()
+
+	svc := &fakePropertyService{
+		getByIDForTenant: &property.Property{ID: "prop-1", Title: "Casa Modelo Jardins"},
+	}
+	gin.SetMode(gin.TestMode)
+	h := NewPropertyHandler(svc, &storageMock{}, nil)
+	r := gin.New()
+	coreInternal := r.Group("/core/internal")
+	coreInternal.Use(auth.RequireInternalKey())
+	coreInternal.GET("/properties/:id", h.GetByIDInternal)
+
+	req := httptest.NewRequest(http.MethodGet, "/core/internal/properties/prop-1?tenant_id=tenant-rls", nil)
+	req.Header.Set("X-Internal-Key", "test-internal-key")
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("esperava 200, obteve %d: %s", rec.Code, rec.Body.String())
+	}
+	if svc.lastTenantCtxOnByID != "tenant-rls" {
+		t.Fatalf("tenant_id no context deveria ser tenant-rls para RLS, veio %q", svc.lastTenantCtxOnByID)
 	}
 }

@@ -200,3 +200,90 @@ func (r *tenantSettingsPostgresRepository) UpsertApprovalPolicy(
 	}
 	return policy, nil
 }
+
+// GetSecurityPolicy lê a política de segurança versionada em toca_auth.tenant_settings.metadata.
+func (r *tenantSettingsPostgresRepository) GetSecurityPolicy(ctx context.Context, tenantID string) (tenantsettings.SecurityPolicy, bool, error) {
+	var raw []byte
+	err := r.db.QueryServiceRow(ctx, `
+		SELECT metadata -> 'security_policy'
+		FROM toca_auth.tenant_settings
+		WHERE tenant_id = $1::uuid AND deleted_at IS NULL
+	`, tenantID).Scan(&raw)
+	if err != nil {
+		if database.IsNoRows(err) {
+			return tenantsettings.SecurityPolicy{}, false, nil
+		}
+		return tenantsettings.SecurityPolicy{}, false, fmt.Errorf("get security policy: %w", err)
+	}
+	if len(raw) == 0 || string(raw) == "null" {
+		return tenantsettings.SecurityPolicy{}, false, nil
+	}
+
+	var policy tenantsettings.SecurityPolicy
+	if err := json.Unmarshal(raw, &policy); err != nil {
+		return tenantsettings.SecurityPolicy{}, false, fmt.Errorf("decode security policy: %w", err)
+	}
+	policy.Source = "tenant_settings"
+	if err := policy.Validate(); err != nil {
+		return tenantsettings.SecurityPolicy{}, false, fmt.Errorf("invalid persisted security policy: %w", err)
+	}
+	return policy, true, nil
+}
+
+// UpsertSecurityPolicy persiste a política de segurança v1 e incrementa a revisão atomicamente.
+func (r *tenantSettingsPostgresRepository) UpsertSecurityPolicy(
+	ctx context.Context,
+	tenantID string,
+	require2FA bool,
+	updatedBy string,
+) (tenantsettings.SecurityPolicy, error) {
+	var raw []byte
+	err := r.db.QueryServiceRow(ctx, `
+		INSERT INTO toca_auth.tenant_settings (tenant_id, metadata)
+		VALUES (
+			$1::uuid,
+			jsonb_build_object(
+				'security_policy', jsonb_build_object(
+					'schema_version', 1,
+					'revision', 1,
+					'require_2fa', $2::boolean,
+					'updated_at', NOW(),
+					'updated_by', $3::text
+				)
+			)
+		)
+		ON CONFLICT (tenant_id) DO UPDATE SET
+			metadata = jsonb_set(
+				COALESCE(toca_auth.tenant_settings.metadata, '{}'::jsonb),
+				'{security_policy}',
+				jsonb_build_object(
+					'schema_version', 1,
+					'revision', CASE
+						WHEN (toca_auth.tenant_settings.metadata #>> '{security_policy,revision}') ~ '^[0-9]+$'
+						THEN (toca_auth.tenant_settings.metadata #>> '{security_policy,revision}')::bigint + 1
+						ELSE 1
+					END,
+					'require_2fa', EXCLUDED.metadata #> '{security_policy,require_2fa}',
+					'updated_at', NOW(),
+					'updated_by', $3::text
+				),
+				true
+			),
+			updated_at = NOW(),
+			deleted_at = NULL
+		RETURNING metadata -> 'security_policy'
+	`, tenantID, require2FA, updatedBy).Scan(&raw)
+	if err != nil {
+		return tenantsettings.SecurityPolicy{}, fmt.Errorf("upsert security policy: %w", err)
+	}
+
+	var policy tenantsettings.SecurityPolicy
+	if err := json.Unmarshal(raw, &policy); err != nil {
+		return tenantsettings.SecurityPolicy{}, fmt.Errorf("decode updated security policy: %w", err)
+	}
+	policy.Source = "tenant_settings"
+	if err := policy.Validate(); err != nil {
+		return tenantsettings.SecurityPolicy{}, fmt.Errorf("invalid updated security policy: %w", err)
+	}
+	return policy, nil
+}

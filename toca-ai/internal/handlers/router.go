@@ -145,15 +145,18 @@ func SetupRouter(cfg config.BaseConfig, chatHandler *ChatHandler, convHandler *C
 	// domínio — registrado em docs/reviews/evidence/p1/A8-ai-portal.md.
 	permissionProvider := pkgauth.NewCorePermissionProvider(clients.NewCoreClient())
 	requireAIUse := pkgauth.RequirePermission(permissionProvider, "ai:use")
+	finClient := clients.NewFinancialClient()
+	requireIntelligence := pkgmw.RequirePlanFeature(finClient, "intelligence", false, "Não foi possível confirmar o plano.")
+	requireMCP := pkgmw.RequirePlanFeature(finClient, "mcp", false, "Não foi possível confirmar o plano.")
 
 	v1.GET("/ai/health", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"status": "ok", "service": "toca-ai"})
 	})
-	v1.GET("/ai/tools", requireAIUse, chatHandler.Tools)
-	v1.POST("/ai/chat", requireAIUse, chatHandler.Chat)
-	v1.GET("/ai/suggestions", requireAIUse, suggestionsHandler.Suggestions)
+	v1.GET("/ai/tools", requireAIUse, requireMCP, chatHandler.Tools)
+	v1.POST("/ai/chat", requireAIUse, requireIntelligence, chatHandler.Chat)
+	v1.GET("/ai/suggestions", requireAIUse, requireIntelligence, suggestionsHandler.Suggestions)
 
-	ai := v1.Group("/ai")
+	ai := v1.Group("/ai", requireIntelligence)
 	{
 		ai.GET("/conversations", requireAIUse, convHandler.List)
 		ai.DELETE("/conversations", requireAIUse, convHandler.Clear)

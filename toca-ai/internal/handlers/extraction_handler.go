@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/toca-ai/internal/domain"
 	"github.com/oginoino/toca/toca-ai/internal/services"
@@ -14,11 +15,19 @@ import (
 // browser. A resposta sempre traz um ExtractedDocument; falhas de OCR/LLM viram
 // Status "failed"/"empty" no corpo, não erro HTTP.
 type ExtractionHandler struct {
-	svc *services.ExtractionService
+	svc             *services.ExtractionService
+	financialClient *clients.FinancialClient
 }
 
 func NewExtractionHandler(svc *services.ExtractionService) *ExtractionHandler {
 	return &ExtractionHandler{svc: svc}
+}
+
+// WithFinancialClient injeta a validação do recurso "intelligence" (OCR Pro) quando
+// o tenant_id está disponível no payload ou no cabeçalho interno.
+func (h *ExtractionHandler) WithFinancialClient(c *clients.FinancialClient) *ExtractionHandler {
+	h.financialClient = c
+	return h
 }
 
 // Extract godoc
@@ -46,6 +55,17 @@ func (h *ExtractionHandler) Extract(c *gin.Context) {
 	if len(req.TargetFields) == 0 {
 		response.ValidationError(c, "target_fields é obrigatório")
 		return
+	}
+	tenantID := strings.TrimSpace(req.TenantID)
+	if tenantID == "" {
+		tenantID = strings.TrimSpace(c.GetHeader("X-Tenant-Id"))
+	}
+	if tenantID != "" && h.financialClient != nil {
+		if err := h.financialClient.EnsureFeature(c.Request.Context(), tenantID, "intelligence"); err != nil {
+			if response.RespondIfPlanDenied(c, err) {
+				return
+			}
+		}
 	}
 
 	result, err := h.svc.Extract(c.Request.Context(), req)

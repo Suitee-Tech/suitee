@@ -23,6 +23,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { EmptyState } from "../../ui/EmptyState";
 import { Button } from "../../ui/button";
 import { PageHeader } from "../../ui/page-header";
+import { MetricValue } from "../../ui/metric-value";
 import { SignatureStatusBadge } from "../../components/signature/SignatureStatusBadge";
 import { ContractStatus, type Contract } from "../../contracts/types";
 import { isRentalContractType } from "../../contracts/contractSelection";
@@ -123,21 +124,21 @@ export function RentalListView({
  className="overflow-hidden"
  >
  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
- <div className="bg-card p-6 rounded-2xl border border-border shadow-sm flex items-center gap-5 hover:border-primary-200 transition-colors">
- <div className="w-12 h-12 rounded-xl bg-muted flex items-center justify-center border border-border"><Calendar className="w-6 h-6 text-muted-foreground" /></div>
- <div><p className="text-sm font-medium text-muted-foreground mb-1">Contratos Ativos</p><h2 className="text-3xl font-bold text-foreground">{activeContracts.length}</h2></div>
+ <div className="min-w-0 bg-card p-5 rounded-2xl border border-border shadow-sm flex items-center gap-4 hover:border-primary-200 transition-colors">
+ <div className="w-12 h-12 shrink-0 rounded-xl bg-muted flex items-center justify-center border border-border"><Calendar className="w-6 h-6 text-muted-foreground" /></div>
+ <div className="min-w-0 flex-1"><p className="text-sm font-medium text-muted-foreground mb-1 truncate">Contratos Ativos</p><MetricValue as="h2" value={activeContracts.length} size="xl" className="text-foreground" /></div>
  </div>
- <div className="bg-card p-6 rounded-2xl border border-border shadow-sm flex items-center gap-5 hover:border-primary-200 transition-colors">
- <div className="w-12 h-12 rounded-xl bg-muted flex items-center justify-center border border-border"><DollarSign className="w-6 h-6 text-muted-foreground" /></div>
- <div><p className="text-sm font-medium text-muted-foreground mb-1">Aluguel administrado</p><div className="flex items-baseline gap-2"><h2 className="text-2xl font-bold text-foreground">{formatCurrency(managedRentTotal)}</h2></div><p className="mt-1 text-caption text-muted-foreground">Valor bruto sob gestão</p></div>
+ <div className="min-w-0 bg-card p-5 rounded-2xl border border-border shadow-sm flex items-center gap-4 hover:border-primary-200 transition-colors">
+ <div className="w-12 h-12 shrink-0 rounded-xl bg-muted flex items-center justify-center border border-border"><DollarSign className="w-6 h-6 text-muted-foreground" /></div>
+ <div className="min-w-0 flex-1"><p className="text-sm font-medium text-muted-foreground mb-1 truncate">Aluguel administrado</p><MetricValue as="h2" value={formatCurrency(managedRentTotal)} size="lg" className="text-foreground" /><p className="mt-1 text-caption text-muted-foreground">Valor bruto sob gestão</p></div>
  </div>
- <div className="bg-card p-6 rounded-2xl border border-border shadow-sm flex items-center gap-5 hover:border-primary-200 transition-colors">
- <div className="w-12 h-12 rounded-xl bg-primary-50 flex items-center justify-center border border-primary-100"><Wallet className="w-6 h-6 text-primary-700" /></div>
- <div><p className="text-sm font-medium text-muted-foreground mb-1">Receita de administração</p><h2 className="text-2xl font-bold text-foreground">{formatCurrency(agencyAdminRevenue)}</h2><p className="mt-1 text-caption text-muted-foreground">Estimativa mensal da imobiliária</p></div>
+ <div className="min-w-0 bg-card p-5 rounded-2xl border border-border shadow-sm flex items-center gap-4 hover:border-primary-200 transition-colors">
+ <div className="w-12 h-12 shrink-0 rounded-xl bg-primary-50 flex items-center justify-center border border-primary-100"><Wallet className="w-6 h-6 text-primary-700" /></div>
+ <div className="min-w-0 flex-1"><p className="text-sm font-medium text-muted-foreground mb-1 truncate">Receita de administração</p><MetricValue as="h2" value={formatCurrency(agencyAdminRevenue)} size="lg" className="text-foreground" /><p className="mt-1 text-caption text-muted-foreground">Estimativa mensal da imobiliária</p></div>
  </div>
- <div className="bg-card p-6 rounded-2xl border border-border shadow-sm flex items-center gap-5 hover:border-primary-200 transition-colors">
- <div className="w-12 h-12 rounded-xl bg-muted flex items-center justify-center border border-border"><Clock className="w-6 h-6 text-muted-foreground" /></div>
- <div><p className="text-sm font-medium text-muted-foreground mb-1">Renovações Próximas</p><h2 className="text-3xl font-bold text-foreground">{upcomingAdjustments}</h2></div>
+ <div className="min-w-0 bg-card p-5 rounded-2xl border border-border shadow-sm flex items-center gap-4 hover:border-primary-200 transition-colors">
+ <div className="w-12 h-12 shrink-0 rounded-xl bg-muted flex items-center justify-center border border-border"><Clock className="w-6 h-6 text-muted-foreground" /></div>
+ <div className="min-w-0 flex-1"><p className="text-sm font-medium text-muted-foreground mb-1 truncate">Renovações Próximas</p><MetricValue as="h2" value={upcomingAdjustments} size="xl" className="text-foreground" /></div>
  </div>
  </div>
  </motion.div>

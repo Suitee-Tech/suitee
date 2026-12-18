@@ -1,3 +1,0 @@
-COMMAND: node scripts/docs/check-docs.mjs
-EXIT: 1
-docs/architecture/generated/routes-events.md: inventário desatualizado; execute node scripts/docs/check-docs.mjs --write

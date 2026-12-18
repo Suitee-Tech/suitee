@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router';
 
 import type { KPIs } from '../../services/financialReport.service';
 import { Card } from '../../ui/card';
+import { MetricValue } from '../../ui/metric-value';
 import { formatMoneyBR } from '../../utils/format';
 
 const centsToReais = (cents: number) => (Number.isFinite(cents) ? cents / 100 : 0);
@@ -19,7 +20,7 @@ export function FinancialPositionCard({ data, loading }: FinancialPositionCardPr
     return (
       <Card className="p-5 animate-pulse" aria-label="Carregando posição de caixa e obrigações">
         <div className="h-5 w-64 rounded bg-muted" />
-        <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {Array.from({ length: 4 }).map((_, index) => (
             <div key={index} className="h-20 rounded-xl bg-muted" />
           ))}
@@ -46,7 +47,7 @@ export function FinancialPositionCard({ data, loading }: FinancialPositionCardPr
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary-50 text-primary-700">
             <Wallet className="h-5 w-5" aria-hidden="true" />
           </div>
-          <div>
+          <div className="min-w-0">
             <h3 className="text-base font-bold text-foreground">Posição de caixa e obrigações</h3>
             <p className="mt-0.5 text-xs text-muted-foreground">
               Separa o caixa contabilizado entre valores comprometidos e disponibilidade da imobiliária.
@@ -79,7 +80,7 @@ export function FinancialPositionCard({ data, loading }: FinancialPositionCardPr
         </div>
       </div>
 
-      <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <PositionMetric label="Caixa contábil" cents={data.cash_balance_cents} />
         <PositionMetric label="Recursos comprometidos" cents={data.committed_funds_cents} tone={hasCoverageGap ? 'critical' : 'warning'} />
         <PositionMetric label="Livre da imobiliária" cents={data.agency_available_cash_cents} tone="success" emphasis />
@@ -159,9 +160,9 @@ function PositionMetric({
         ? 'text-status-critical'
         : 'text-foreground';
   return (
-    <div className={`rounded-xl border px-3 py-3 ${emphasis ? 'border-status-success/30 bg-status-success-soft/40' : 'border-border bg-card'}`}>
+    <div className={`min-w-0 rounded-xl border px-3 py-3 ${emphasis ? 'border-status-success/30 bg-status-success-soft/40' : 'border-border bg-card'}`}>
       <p className="text-caption font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
-      <p className={`mt-1 text-lg font-bold ${toneClass}`}>{formatMoneyBR(centsToReais(cents))}</p>
+      <MetricValue value={formatMoneyBR(centsToReais(cents))} size="sm" wrapperClassName="mt-1" className={toneClass} />
     </div>
   );
 }
@@ -170,7 +171,7 @@ function Breakdown({ label, cents }: { label: string; cents: number }) {
   return (
     <div className="min-w-0">
       <p className="truncate text-muted-foreground">{label}</p>
-      <p className="mt-0.5 font-semibold text-foreground">{formatMoneyBR(centsToReais(cents))}</p>
+      <MetricValue value={formatMoneyBR(centsToReais(cents))} size="xs" wrapperClassName="mt-0.5" className="font-semibold text-foreground" />
     </div>
   );
 }

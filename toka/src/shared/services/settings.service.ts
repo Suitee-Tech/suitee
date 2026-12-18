@@ -516,6 +516,28 @@ export const settingsService = {
   revokeAPIKey: async (id: string): Promise<void> => {
     await api.delete(`/company-settings/api-keys/${id}`);
   },
+
+  getSecurityPolicy: async (): Promise<{
+    schema_version: number;
+    revision: number;
+    require_2fa: boolean;
+    updated_at?: string;
+    source: string;
+  }> => {
+    const response = await api.get('/settings/security-policy');
+    return unwrapApiData(response);
+  },
+
+  updateSecurityPolicy: async (require2FA: boolean): Promise<{
+    schema_version: number;
+    revision: number;
+    require_2fa: boolean;
+    updated_at?: string;
+    source: string;
+  }> => {
+    const response = await api.put('/settings/security-policy', { require_2fa: require2FA });
+    return unwrapApiData(response);
+  },
 };
 
 export default settingsService;

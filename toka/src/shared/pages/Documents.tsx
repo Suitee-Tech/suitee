@@ -26,6 +26,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "../ui/button";
+import { MetricValue } from "../ui/metric-value";
 import { PageState } from "../ui/page-state";
 import { PageHeader } from "../ui/page-header";
 import type { ContractDocument, DocumentCategory, DocumentStatus } from "../types/contractDocument";
@@ -545,7 +546,7 @@ export function Documents() {
                 exit={{ opacity: 0, height: 0 }}
                 transition={{ duration: 0.25 }}
               >
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                   <StatCard
                     icon={<FolderOpen className="w-4 h-4 text-primary-600" />}
                     label="Documentos"
@@ -883,12 +884,12 @@ function SegmentedControl({
 
 function StatCard({ icon, label, value, hint }: { icon: ReactNode; label: string; value: number; hint?: string }) {
   return (
-    <div className="bg-card p-4 rounded-xl border border-border shadow-sm" title={hint}>
-      <div className="flex items-center gap-2 mb-2">
+    <div className="min-w-0 bg-card p-4 rounded-xl border border-border shadow-sm" title={hint}>
+      <div className="flex items-center gap-2 mb-2 min-w-0">
         {icon}
-        <p className="text-xs font-bold text-muted-foreground uppercase">{label}</p>
+        <p className="text-xs font-bold text-muted-foreground uppercase truncate">{label}</p>
       </div>
-      <p className="text-2xl font-bold text-foreground">{value}</p>
+      <MetricValue value={value} size="lg" className="text-foreground" />
     </div>
   );
 }

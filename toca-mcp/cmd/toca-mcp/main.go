@@ -31,6 +31,7 @@ import (
 	"github.com/oginoino/toca/pkg/health"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/metrics"
+	pkgmw "github.com/oginoino/toca/pkg/middleware"
 	pkgpii "github.com/oginoino/toca/pkg/pii"
 	"github.com/oginoino/toca/pkg/tracing"
 	"toca-mcp/internal/helpcorpus"
@@ -3212,6 +3213,7 @@ func newRouter(sseServer *server.SSEServer, permissionProvider pkgAuth.Permissio
 	mcpGroup.Use(requireVerifiedTenant())
 	mcpGroup.Use(pkgAuth.RejectFunctionalRole("cliente"))
 	mcpGroup.Use(pkgAuth.RequirePermission(permissionProvider, "ai:use"))
+	mcpGroup.Use(pkgmw.RequirePlanFeature(clients.NewFinancialClient(), "mcp", true, "Não foi possível confirmar o plano para automações MCP."))
 
 	// Instrumentação e isolamento do ciclo de sessão SSE: cada sessionId emitido em
 	// GET /mcp/sse fica vinculado ao (tenant_id, account_id) verificado daquele

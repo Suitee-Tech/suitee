@@ -61,11 +61,15 @@ export function PaymentMethodPanel({ state, trialNote, canManage, enabled, busy,
           )}
           {plan && nextCharge && (
             <p className="mt-2 text-sm text-muted-foreground">
-              {state.status === "TRIALING" ? "Primeira cobrança" : "Próxima cobrança"}: {money(plan.amount_cents)} em {date(nextCharge)}.
+              {state.status === "CANCELLED"
+                ? `Acesso vigente até ${date(nextCharge)} (sem próxima cobrança).`
+                : state.status === "EXPIRED"
+                  ? `Período encerrado em ${date(nextCharge)}.`
+                  : `${state.status === "TRIALING" ? "Primeira cobrança" : "Próxima cobrança"}: ${money(plan.amount_cents)} em ${date(nextCharge)}.`}
             </p>
           )}
           {failed && <p className="mt-2 text-sm text-status-critical">A última cobrança falhou. Cadastre um cartão novo para não perder a assinatura.</p>}
-          {!failed && hasCard && <p className="mt-2 text-sm text-muted-foreground">{owedNote}</p>}
+          {!failed && hasCard && !waiting && <p className="mt-2 text-sm text-muted-foreground">{owedNote}</p>}
           {waiting && <p className="mt-2 text-sm text-muted-foreground">Período pago longo: a troca fica disponível em {date(state.paid_through)}.</p>}
           {!hasCard && <p className="mt-2 text-sm text-muted-foreground">O cartão é informado no checkout, ao contratar um plano.</p>}
         </div>

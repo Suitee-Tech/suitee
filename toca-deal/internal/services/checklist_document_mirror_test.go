@@ -34,7 +34,7 @@ func TestEnsureForChecklistItemCreatesClassifiedDocument(t *testing.T) {
 		StorageKey:           tenantID + "/checklist/deal-1/abc_holerite.pdf",
 		FileSize:             12345,
 		ContentType:          "application/pdf",
-		UploadedBy:           "ginaldolaranjeiras+dieggo-abbra@gmail.com",
+		UploadedBy:           "corretor@example.com",
 		UploadedAt:           uploadedAt,
 	})
 	if err != nil {
@@ -108,6 +108,10 @@ func TestEnsureForChecklistItemIsIdempotentOnReupload(t *testing.T) {
 	second.StorageKey = "tenant-1/checklist/deal-1/b_rg.pdf"
 	second.FileSize = 200
 	second.ItemName = "Documento de identidade"
+	// Simula extração anterior concluída: reenvio precisa limpar para o novo OCR rodar.
+	first.ExtractionStatus = document.ExtractionCompleted
+	first.ExtractionError = "stale error"
+	first.Extraction = &document.DocumentExtraction{Status: "completed"}
 	updated, err := svc.EnsureForChecklistItem(ctx, second)
 	if err != nil {
 		t.Fatalf("reenvio: %v", err)
@@ -126,6 +130,39 @@ func TestEnsureForChecklistItemIsIdempotentOnReupload(t *testing.T) {
 	}
 	if updated.Version < 2 {
 		t.Errorf("versão = %d, want >= 2 (o painel mostra o histórico)", updated.Version)
+	}
+	if updated.ExtractionStatus != "" || updated.Extraction != nil || updated.ExtractionError != "" {
+		t.Errorf("extração anterior não foi invalidada no reenvio: status=%q ext=%v err=%q", updated.ExtractionStatus, updated.Extraction, updated.ExtractionError)
+	}
+}
+
+func TestEnsureForChecklistItemResolvesOctetStreamByExtension(t *testing.T) {
+	repo := &fakeDocumentRepo{}
+	svc := service.NewDocumentService(repo, nil)
+
+	doc, err := svc.EnsureForChecklistItem(context.Background(), service.ChecklistDocumentInput{
+		TenantID:     "tenant-1",
+		DealID:       "deal-1",
+		ItemID:       "item-octet",
+		ItemName:     "Comprovante de Renda ou Declaração de IR",
+		ItemCategory: "financeiro",
+		FileName:     "renda.pdf",
+		StorageKey:   "tenant-1/checklist/deal-1/renda.pdf",
+		FileSize:     512,
+		ContentType:  "application/octet-stream",
+		UploadedBy:   "cliente",
+	})
+	if err != nil {
+		t.Fatalf("EnsureForChecklistItem: %v", err)
+	}
+	if doc == nil {
+		t.Fatal("esperava documento espelhado")
+	}
+	if doc.FileType != "application/pdf" {
+		t.Errorf("FileType = %q, want application/pdf para o OCR reconhecer o envio", doc.FileType)
+	}
+	if doc.Category != document.CategoryComprovante {
+		t.Errorf("Category = %q, want comprovante", doc.Category)
 	}
 }
 

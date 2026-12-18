@@ -323,18 +323,20 @@ export function RentalDetails() {
               </p>
             </div>
           </div>
-          <span
-            className={clsx(
-              "px-3 py-1 text-xs font-bold rounded-full shrink-0",
-              rental.status === "ACTIVE"
-                ? "bg-status-ok-soft text-status-ok"
-                : rental.status === "ENDED"
-                  ? "bg-muted text-muted-foreground"
-                  : "bg-status-critical-soft text-status-critical",
-            )}
-          >
-            {rental.status === "ACTIVE" ? "Ativa" : rental.status === "ENDED" ? "Encerrada" : "Rescindida"}
-          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            <span
+              className={clsx(
+                "px-3 py-1 text-xs font-bold rounded-full shrink-0",
+                rental.status === "ACTIVE"
+                  ? "bg-status-ok-soft text-status-ok"
+                  : rental.status === "ENDED"
+                    ? "bg-muted text-muted-foreground"
+                    : "bg-status-critical-soft text-status-critical",
+              )}
+            >
+              {rental.status === "ACTIVE" ? "Ativa" : rental.status === "ENDED" ? "Encerrada" : "Rescindida"}
+            </span>
+          </div>
         </div>
       </div>
 

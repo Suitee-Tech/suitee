@@ -92,4 +92,53 @@ describe("MessageContent links", () => {
     expect(strongs).toEqual(["Composição do repasse (venda):", "R$ 2.538.000,00", "1 repasse"]);
     expect(screen.getByText(/\*\*\*5432/)).toBeInTheDocument();
   });
+
+  it("traduz status técnicos em prose e code inline preservando caminhos internos", () => {
+    const md = [
+      "Etapa atual em NEGOTIATION, PROPOSAL ou ANALYSIS; proposta `ACCEPTED` e etapa `CONTRACT`.",
+      "",
+      "| Indicador | Fonte |",
+      "| --- | --- |",
+      "| Negócio | `data[0]` — status `CONTRACT` |",
+      "",
+      "Veja em [/financeiro/repasses](/financeiro/repasses).",
+    ].join("\n");
+
+    render(
+      <MemoryRouter>
+        <MessageContent content={md} />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText(/em negociação, proposta ou em análise/i)).toBeInTheDocument();
+    expect(screen.getByText("Aceito")).toBeInTheDocument();
+    expect(screen.getAllByText("Contrato").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("data[0]")).toHaveLength(2);
+    expect(screen.getByRole("link", { name: "/financeiro/repasses" })).toHaveAttribute("href", "/financeiro/repasses");
+  });
+
+  it("intercepta JSON estrito do protocolo A2UI em blocos pré-formatados em vez de exibir JsonTable cru", () => {
+    const rawPre = [
+      "```",
+      JSON.stringify([
+        { type: "createSurface", surfaceId: "guard-1", title: "Resumo da esteira" },
+        {
+          type: "updateComponents",
+          surfaceId: "guard-1",
+          components: [{ type: "SuiteeMetricCard", label: "Propostas", value: "1", tone: "ok" }],
+        },
+      ]),
+      "```",
+    ].join("\n");
+
+    render(
+      <MemoryRouter>
+        <MessageContent content={rawPre} />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("Resumo da esteira")).toBeInTheDocument();
+    expect(screen.getByText("Propostas")).toBeInTheDocument();
+    expect(screen.queryByText(/createSurface/i)).not.toBeInTheDocument();
+  });
 });

@@ -15,6 +15,7 @@ import (
 	service "github.com/oginoino/toca-core/internal/services"
 	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/clients"
+	pkgctx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/pkg/validation"
@@ -60,7 +61,8 @@ func (h *SettingsHandler) GetTenantTimezoneInternal(c *gin.Context) {
 		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
 		return
 	}
-	timezone, err := h.settingsService.TenantTimezone(c.Request.Context(), tenantID)
+	ctx := pkgctx.WithTenantID(c.Request.Context(), tenantID)
+	timezone, err := h.settingsService.TenantTimezone(ctx, tenantID)
 	if err != nil {
 		response.InternalError(c, err)
 		return
@@ -78,7 +80,8 @@ func (h *SettingsHandler) GetNotificationSettingsInternal(c *gin.Context) {
 		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
 		return
 	}
-	res, err := h.settingsService.GetNotificationSettings(c.Request.Context(), tenantID)
+	ctx := pkgctx.WithTenantID(c.Request.Context(), tenantID)
+	res, err := h.settingsService.GetNotificationSettings(ctx, tenantID)
 	if err != nil {
 		response.InternalError(c, err)
 		return

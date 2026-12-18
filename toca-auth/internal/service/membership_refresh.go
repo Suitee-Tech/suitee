@@ -66,6 +66,8 @@ func accessTokenContext(accessToken string) (tokenContext, bool) {
 	}
 	var claims struct {
 		Sub         string `json:"sub"`
+		AccountID   string `json:"account_id"`
+		TenantID    string `json:"tenant_id"`
 		Permission  string `json:"permission"`
 		Functional  string `json:"functional_role"`
 		AppMetadata struct {
@@ -80,10 +82,16 @@ func accessTokenContext(accessToken string) (tokenContext, bool) {
 	}
 	accountID := strings.TrimSpace(claims.AppMetadata.AccountID)
 	if accountID == "" {
+		accountID = strings.TrimSpace(claims.AccountID)
+	}
+	if accountID == "" {
 		accountID = strings.TrimSpace(claims.Sub)
 	}
-	// `app_metadata` é a fonte (é o que o middleware lê via claims); as claims
-	// de topo ficam como fallback para tokens emitidos por outra via.
+	tenantID := strings.TrimSpace(claims.AppMetadata.TenantID)
+	if tenantID == "" {
+		tenantID = strings.TrimSpace(claims.TenantID)
+	}
+	// `app_metadata` tem precedência (Supabase); claims de topo cobrem tokens Cognito Pre-Token V2.
 	permission := strings.TrimSpace(claims.AppMetadata.Permission)
 	if permission == "" {
 		permission = strings.TrimSpace(claims.Permission)
@@ -93,7 +101,7 @@ func accessTokenContext(accessToken string) (tokenContext, bool) {
 		role = strings.TrimSpace(claims.Functional)
 	}
 	return tokenContext{
-		TenantID:       strings.TrimSpace(claims.AppMetadata.TenantID),
+		TenantID:       tenantID,
 		AccountID:      accountID,
 		Permission:     permission,
 		FunctionalRole: role,

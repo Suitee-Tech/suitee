@@ -26,13 +26,16 @@ import {
 } from "../../services/whatsapp-session.service";
 import { useWsSubscription } from "../../ws/useWsSubscription";
 import { safeQrCodeSrc } from "../../utils/sanitizeHtmlUrl";
+import { useSubscriptionAccess } from "../../context/SubscriptionAccessContext";
+import { PremiumFeatureBadge } from "../../components/subscription/PremiumFeatureBadge";
+import { CrossSellBanner } from "../../components/subscription/CrossSellBanner";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
 /**
- * Formata número E.164 (sem '+', ex: "5511920897534") para exibição:
- * → "+55 (11) 92089-7534" (celular SP)
- * → "+55 (11) 2089-7534"  (fixo SP)
+ * Formata número E.164 (sem '+', ex: "5511999990000") para exibição:
+ * → "+55 (11) 99999-0000" (celular SP)
+ * → "+55 (11) 3333-0000"  (fixo SP)
  * Fallback: "+{raw}" quando o padrão não casa.
  */
 function formatPhoneE164(raw: string): string {
@@ -46,7 +49,7 @@ function formatPhoneE164(raw: string): string {
 
 /**
  * Mascara o número E.164 para privacidade:
- * "+55 (11) 92089-7534" → "+55 (11) ·····-7534"
+ * "+55 (11) 99999-0000" → "+55 (11) ·····-0000"
  * Revele no hover usando o title/tooltip.
  */
 function maskPhone(formatted: string): string {
@@ -78,6 +81,8 @@ function statusLabel(s: WhatsAppSessionStatus): string {
       return "Aguardando QR Code";
     case "LOADING":
       return "Carregando…";
+    case "UNAVAILABLE":
+      return "Temporariamente indisponível";
     case "DISCONNECTED":
       return "Desconectado";
     case "NOT_CONNECTED":
@@ -103,6 +108,13 @@ function StatusBadge({ status }: { status: WhatsAppSessionStatus }) {
       return (
         <span className={clsx(base, "bg-status-warning/10 text-status-warning")}>
           <Loader2 className="w-3.5 h-3.5 animate-spin" />
+          {statusLabel(status)}
+        </span>
+      );
+    case "UNAVAILABLE":
+      return (
+        <span className={clsx(base, "bg-status-warning/10 text-status-warning")}>
+          <AlertTriangle className="w-3.5 h-3.5" />
           {statusLabel(status)}
         </span>
       );
@@ -225,7 +237,11 @@ function SessionEventHistory({
 // ─── Main component ───────────────────────────────────────────────────────────
 
 export function WhatsAppSessionCard() {
+  const { access, hasFeature } = useSubscriptionAccess();
+  const whatsappLocked = Boolean(access?.access_control_enabled) && !hasFeature("whatsapp");
   const [session, setSession] = useState<WhatsAppSessionState | null>(null);
+  const sessionRef = useRef<WhatsAppSessionState | null>(null);
+  sessionRef.current = session;
   const [loading, setLoading] = useState(true);
   const [connecting, setConnecting] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
@@ -233,13 +249,54 @@ export function WhatsAppSessionCard() {
   const [polling, setPolling] = useState(false);
   // P2-1: revelar número completo no hover
   const [phoneRevealed, setPhoneRevealed] = useState(false);
-  // P2-4: countdown do QR (60s a partir da geração)
+  // P2-4: countdown do QR (1º QR no Baileys dura 60s; rotações seguintes 20s)
   const [qrSecondsLeft, setQrSecondsLeft] = useState<number | null>(null);
+  const [qrDurationSeconds, setQrDurationSeconds] = useState<number>(60);
   const qrGeneratedAt = useRef<number | null>(null);
+  const qrSequenceRef = useRef(0);
+  const lastCountedQrRef = useRef<string | null>(null);
+  const hadQrInAttemptRef = useRef(false);
   // P3-3: aba ativa (session | history)
   const [activeTab, setActiveTab] = useState<"session" | "history">("session");
   const [events, setEvents] = useState<WhatsAppSessionEvent[]>([]);
   const [eventsLoading, setEventsLoading] = useState(false);
+
+  const applySessionUpdate = useCallback((next: WhatsAppSessionState) => {
+    setSession((prev) => {
+      // Preservar QR visível se uma resposta transitória vier sem qr_code
+      const resolvedNext =
+        prev &&
+        next.status === "QR_REQUIRED" &&
+        !next.qr_code &&
+        prev.status === "QR_REQUIRED" &&
+        prev.qr_code
+          ? { ...next, qr_code: prev.qr_code }
+          : next;
+
+      if (resolvedNext.status === "QR_REQUIRED" && resolvedNext.qr_code) {
+        hadQrInAttemptRef.current = true;
+      } else if (
+        resolvedNext.status === "CONNECTED" ||
+        resolvedNext.status === "DISCONNECTED" ||
+        resolvedNext.status === "NOT_CONNECTED" ||
+        resolvedNext.status === "NOT_CONFIGURED"
+      ) {
+        hadQrInAttemptRef.current = false;
+      }
+
+      if (
+        prev &&
+        prev.status === resolvedNext.status &&
+        prev.qr_code === resolvedNext.qr_code &&
+        prev.phone === resolvedNext.phone &&
+        prev.push_name === resolvedNext.push_name &&
+        prev.updated_at === resolvedNext.updated_at
+      ) {
+        return prev;
+      }
+      return resolvedNext;
+    });
+  }, []);
 
   const fetchEvents = useCallback(async () => {
     setEventsLoading(true);
@@ -254,39 +311,63 @@ export function WhatsAppSessionCard() {
   }, []);
 
   const fetchSession = useCallback(async (silent = false) => {
+    if (whatsappLocked) {
+      setLoading(false);
+      return undefined;
+    }
     if (!silent) setLoading(true);
     try {
       const data = await whatsAppSessionService.getSession();
-      setSession(data);
+      applySessionUpdate(data);
       return data;
     } catch (err: any) {
-      // 503 → OpenWA não configurado no servidor (data.status = NOT_CONFIGURED)
-      if (err?.response?.status === 503) {
-        const serverData = err?.response?.data?.data;
-        setSession({ status: "NOT_CONFIGURED", message: serverData?.message });
-      } else if (err?.response?.status === 404) {
-        setSession({ status: "NOT_CONFIGURED" });
+      const httpStatus = err?.response?.status;
+      const serverData = err?.response?.data?.data;
+      if (httpStatus === 503) {
+        if (serverData?.status === "NOT_CONFIGURED") {
+          applySessionUpdate({ status: "NOT_CONFIGURED", message: serverData?.message });
+        } else if (!silent || !sessionRef.current) {
+          applySessionUpdate({
+            status: "UNAVAILABLE",
+            message:
+              serverData?.message ||
+              "O serviço WhatsApp está inicializando ou temporariamente indisponível.",
+          });
+        }
+      } else if (httpStatus === 404) {
+        applySessionUpdate({ status: "NOT_CONFIGURED" });
+      } else if (!silent || !sessionRef.current) {
+        applySessionUpdate({
+          status: "UNAVAILABLE",
+          message:
+            "Não foi possível consultar o status do WhatsApp agora (o serviço pode estar reiniciando).",
+        });
       }
-      // outros erros: mantém estado anterior silenciosamente
+      // Em polling silencioso com estado já carregado (QR ou Conectado), preserva a tela atual
     } finally {
       if (!silent) setLoading(false);
     }
-  }, []);
+  }, [whatsappLocked, applySessionUpdate]);
 
   // Initial load
   useEffect(() => {
+    if (whatsappLocked) {
+      setLoading(false);
+      return;
+    }
     fetchSession();
-  }, [fetchSession]);
+  }, [fetchSession, whatsappLocked]);
 
   // Atualização em tempo real via WebSocket (evento session.status do OpenWA)
   useWsSubscription("whatsapp_session_changed", useCallback((_event: any) => {
+    if (whatsappLocked) return;
     // Re-busca o estado real da sessão quando o backend emite mudança de status
     fetchSession(true);
-  }, [fetchSession]));
+  }, [fetchSession, whatsappLocked]));
 
-  // P2-2: Polling com backoff adaptativo
-  // QR_REQUIRED → 3s (QR expira em 60s, precisa resposta rápida)
-  // LOADING → 5s
+  // Polling adaptativo durante estados transitórios
+  // LOADING → 1.5s (aguardando geração do QR ou confirmação após leitura)
+  // QR_REQUIRED → 3s (acompanha rotação automática do Baileys e leitura)
   // Outros estados: sem poll
   useEffect(() => {
     const needsPoll =
@@ -296,23 +377,34 @@ export function WhatsAppSessionCard() {
       return;
     }
     setPolling(true);
-    const intervalMs = session?.status === "QR_REQUIRED" ? 3000 : 5000;
+    const intervalMs = session?.status === "LOADING" ? 1500 : 3000;
     const interval = setInterval(() => fetchSession(true), intervalMs);
     return () => clearInterval(interval);
   }, [session?.status, fetchSession]);
 
-  // P2-4: countdown do QR (60s a partir da geração; reinicia ao trocar qr_code)
+  // Countdown do QR (60s para o 1º QR do Baileys; 20s nas atualizações seguintes)
   useEffect(() => {
     if (session?.status !== "QR_REQUIRED" || !session.qr_code) {
       setQrSecondsLeft(null);
       qrGeneratedAt.current = null;
+      if (session?.status !== "QR_REQUIRED") {
+        qrSequenceRef.current = 0;
+        lastCountedQrRef.current = null;
+        setQrDurationSeconds(60);
+      }
       return;
     }
+    if (lastCountedQrRef.current !== session.qr_code) {
+      lastCountedQrRef.current = session.qr_code;
+      qrSequenceRef.current += 1;
+    }
+    const ttlSeconds = qrSequenceRef.current <= 1 ? 60 : 20;
+    setQrDurationSeconds(ttlSeconds);
     const generatedAt = Date.now();
     qrGeneratedAt.current = generatedAt;
     const tick = () => {
       const elapsed = Math.floor((Date.now() - generatedAt) / 1000);
-      setQrSecondsLeft(Math.max(0, 60 - elapsed));
+      setQrSecondsLeft(Math.max(0, ttlSeconds - elapsed));
     };
     tick();
     const timer = setInterval(tick, 1000);
@@ -321,13 +413,18 @@ export function WhatsAppSessionCard() {
 
   const handleConnect = async () => {
     setConnecting(true);
+    qrSequenceRef.current = 0;
+    lastCountedQrRef.current = null;
+    hadQrInAttemptRef.current = false;
     try {
       const data = await whatsAppSessionService.createSession();
-      setSession(data);
+      applySessionUpdate(data);
       if (data.status === "QR_REQUIRED") {
-        toast.info("Escaneie o QR Code com seu WhatsApp para conectar.");
+        toast.info("Escaneie o QR Code com seu WhatsApp exclusivo para conectar.");
+      } else if (data.status === "CONNECTED") {
+        toast.success("Sessão WhatsApp conectada!");
       } else {
-        toast.success("Sessão WhatsApp iniciada!");
+        toast.info("Iniciando conexão do WhatsApp…");
       }
     } catch (err: any) {
       toast.error(
@@ -338,8 +435,35 @@ export function WhatsAppSessionCard() {
     }
   };
 
+  const handleRestartQr = async () => {
+    setConnecting(true);
+    qrSequenceRef.current = 0;
+    lastCountedQrRef.current = null;
+    hadQrInAttemptRef.current = false;
+    try {
+      // Remove sessão anterior não pareada para abrir uma janela nova de 60s
+      await whatsAppSessionService.deleteSession().catch(() => undefined);
+      const data = await whatsAppSessionService.createSession();
+      applySessionUpdate(data);
+      if (data.status === "QR_REQUIRED") {
+        toast.info("Novo QR Code gerado — aponte a câmera do WhatsApp.");
+      } else {
+        toast.info("Gerando novo QR Code…");
+      }
+    } catch (err: any) {
+      toast.error(
+        err?.response?.data?.message || "Erro ao gerar novo QR Code."
+      );
+    } finally {
+      setConnecting(false);
+    }
+  };
+
   const handleDisconnect = async () => {
     setDisconnecting(true);
+    qrSequenceRef.current = 0;
+    lastCountedQrRef.current = null;
+    hadQrInAttemptRef.current = false;
     try {
       await whatsAppSessionService.deleteSession();
       setSession({ status: "DISCONNECTED" });
@@ -364,29 +488,43 @@ export function WhatsAppSessionCard() {
 
   // ── Render ───────────────────────────────────────────────────────────────
 
-  const status = session?.status ?? "NOT_CONFIGURED";
+  const isCheckingInitial = loading && !session;
+  const status: WhatsAppSessionStatus = session?.status ?? "LOADING";
   const isConnected = status === "CONNECTED";
   const isQrPending = status === "QR_REQUIRED";
   const isLoading = status === "LOADING";
-  const isNotConfigured = status === "NOT_CONFIGURED";
+  const isUnavailable = !isCheckingInitial && status === "UNAVAILABLE";
+  const isNotConfigured = !isCheckingInitial && status === "NOT_CONFIGURED";
 
   return (
     <SectionCard
       title="WhatsApp (OpenWA)"
       subtitle="Conecte o número de WhatsApp da sua empresa para enviar e receber mensagens"
       actions={
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={handleRefresh}
-          disabled={loading || connecting}
-          aria-label="Atualizar status do WhatsApp"
-          title="Atualizar status"
-        >
-          <RefreshCw className={clsx("w-4 h-4", (loading || polling) && "animate-spin")} />
-        </Button>
+        <div className="flex items-center gap-2">
+          <PremiumFeatureBadge feature="whatsapp" compact />
+          {!whatsappLocked && (
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={handleRefresh}
+              disabled={loading || connecting}
+              aria-label="Atualizar status do WhatsApp"
+              title="Atualizar status"
+            >
+              <RefreshCw className={clsx("w-4 h-4", (loading || polling) && "animate-spin")} />
+            </Button>
+          )}
+        </div>
       }
     >
+      {whatsappLocked ? (
+        <CrossSellBanner
+          feature="whatsapp"
+          title="WhatsApp integrado (OpenWA)"
+          description="Conecte o WhatsApp da sua imobiliária via QR Code, crie leads automáticos no CRM e centralize conversas em Mensagens no plano Pro."
+        />
+      ) : (
       <div className="space-y-5">
         {/* Header row */}
         <div className="flex items-center gap-4">
@@ -437,48 +575,117 @@ export function WhatsAppSessionCard() {
               )}
             </div>
             <p className="text-xs text-muted-foreground mt-0.5">
-              {isConnected
+              {isCheckingInitial
+                ? "Verificando conexão do WhatsApp…"
+                : isConnected
                 ? `Sessão ativa${formatRelativeDate(session?.updated_at) ? ` · atualizado ${formatRelativeDate(session?.updated_at)}` : ""} — mensagens recebidas criam canais automaticamente`
                 : isQrPending
-                ? "Escaneie o QR Code abaixo com o WhatsApp do seu número"
+                ? "Escaneie o QR Code abaixo com o WhatsApp do número exclusivo da imobiliária"
                 : isLoading
-                ? "Aguarde enquanto a sessão é estabelecida…"
+                ? hadQrInAttemptRef.current
+                  ? "QR Code lido! Sincronizando sua conta com o WhatsApp…"
+                  : "Inicializando sessão e preparando o QR Code…"
+                : isUnavailable
+                ? session?.message || "Serviço WhatsApp temporariamente indisponível — tente atualizar"
                 : isNotConfigured
                 ? "O serviço OpenWA não está configurado neste ambiente"
-                : "Clique em Conectar para vincular seu número de WhatsApp"}
+                : "Clique em Conectar para vincular um número exclusivo de WhatsApp"}
             </p>
           </div>
         </div>
+
+        {/* Recomendação de número exclusivo (visível antes e durante pareamento) */}
+        {!isConnected && !isNotConfigured && (
+          <div className="flex items-start gap-2.5 bg-status-warning/5 p-3.5 rounded-xl border border-status-warning/25">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-status-warning" />
+            <div className="space-y-1 text-xs">
+              <p className="font-semibold text-foreground">
+                Recomendamos usar um número exclusivo para a imobiliária
+              </p>
+              <p className="text-muted-foreground leading-relaxed">
+                Evite conectar seu WhatsApp pessoal: todas as mensagens de contatos
+                desconhecidos criam leads e canais automaticamente no CRM, e um chip
+                dedicado reduz riscos de desconexão ou restrição pelo WhatsApp.
+              </p>
+            </div>
+          </div>
+        )}
 
         {/* QR Code */}
         {isQrPending && session?.qr_code && (() => {
           const qrSrc = safeQrCodeSrc(session.qr_code);
           if (!qrSrc) return null;
+          const progressPct =
+            qrSecondsLeft !== null && qrDurationSeconds > 0
+              ? Math.max(0, Math.min(100, (qrSecondsLeft / qrDurationSeconds) * 100))
+              : 100;
           return (
             <div className="flex flex-col items-center gap-3 py-4">
               <div className="p-3 bg-white rounded-2xl border border-border shadow-sm">
-                <img src={qrSrc} alt="QR Code WhatsApp" className="w-48 h-48 object-contain" />
+                <img src={qrSrc} alt="QR Code WhatsApp" className="w-52 h-52 object-contain" />
               </div>
-              <p className="text-xs text-muted-foreground text-center max-w-xs">
-                Abra o WhatsApp → Configurações → Aparelhos conectados → Conectar
-                um aparelho → escaneie o código acima.
+              <div className="w-52 h-1.5 bg-muted rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-primary transition-all duration-1000 ease-linear"
+                  style={{ width: `${progressPct}%` }}
+                />
+              </div>
+              <p className="text-xs text-muted-foreground text-center max-w-sm">
+                No celular com o <strong>número exclusivo</strong>, abra{" "}
+                <strong>WhatsApp → Aparelhos conectados → Conectar aparelho</strong> e
+                aponte a câmera para o código acima.
               </p>
               <p className="text-caption text-muted-foreground">
                 {qrSecondsLeft !== null
                   ? qrSecondsLeft > 0
-                    ? `QR expira em ${qrSecondsLeft}s — atualizando automaticamente`
-                    : "QR expirado — gerando novo código…"
-                  : "Atualizando automaticamente a cada 3 segundos…"}
+                    ? `Válido por ${qrSecondsLeft}s · renova automaticamente ao expirar`
+                    : "Atualizando código automaticamente…"
+                  : "Aguardando leitura do QR Code…"}
               </p>
             </div>
           );
         })()}
 
-        {/* QR pending but no image yet */}
-        {isQrPending && !session?.qr_code && (
-          <div className="flex items-center justify-center py-8 gap-2 text-muted-foreground text-sm">
-            <Loader2 className="w-5 h-5 animate-spin" />
-            Gerando QR Code…
+        {/* QR pending or loading without image yet */}
+        {((isQrPending && !session?.qr_code) || (isLoading && !isCheckingInitial)) && (
+          <div className="flex flex-col items-center justify-center py-8 gap-2 text-muted-foreground text-sm">
+            <Loader2 className="w-6 h-6 animate-spin text-primary" />
+            <span>
+              {hadQrInAttemptRef.current
+                ? "QR Code lido! Finalizando conexão no WhatsApp…"
+                : "Preparando QR Code de conexão…"}
+            </span>
+            <span className="text-caption text-muted-foreground">
+              Isso leva apenas alguns segundos.
+            </span>
+          </div>
+        )}
+
+        {/* Unavailable / restarting notice */}
+        {isUnavailable && (
+          <div className="flex items-start justify-between gap-3 bg-status-warning/5 p-3.5 rounded-xl border border-status-warning/25">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-status-warning" />
+              <div className="space-y-1 text-xs">
+                <p className="font-semibold text-foreground">
+                  Serviço WhatsApp temporariamente indisponível
+                </p>
+                <p className="text-muted-foreground">
+                  {session?.message ||
+                    "Não foi possível responder no momento (o serviço pode estar reiniciando ou sincronizando). Tente atualizar em alguns segundos."}
+                </p>
+              </div>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleRefresh}
+              loading={loading}
+              className="shrink-0 gap-1.5"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Tentar novamente
+            </Button>
           </div>
         )}
 
@@ -516,7 +723,7 @@ export function WhatsAppSessionCard() {
         )}
 
         {/* Actions */}
-        {!isNotConfigured && (
+        {!isNotConfigured && !isCheckingInitial && !isUnavailable && (
           <div className="flex gap-2 pt-1">
             {!isConnected && !isQrPending && !isLoading && (
               <Button
@@ -530,12 +737,12 @@ export function WhatsAppSessionCard() {
               </Button>
             )}
 
-            {(isQrPending || isLoading) && !connecting && (
+            {isQrPending && (
               <Button
                 variant="outline"
-                onClick={handleConnect}
+                onClick={handleRestartQr}
                 loading={connecting}
-                disabled={connecting}
+                disabled={connecting || disconnecting}
                 className="gap-2"
               >
                 <RefreshCw className="w-4 h-4" />
@@ -599,6 +806,7 @@ export function WhatsAppSessionCard() {
           </div>
         )}
       </div>
+      )}
     </SectionCard>
   );
 }

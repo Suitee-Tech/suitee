@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/toca-sites/internal/domain/site"
 )
 
@@ -22,16 +23,18 @@ import (
 // institucionais. Ele monta `public_base_url` — o frontend NUNCA concatena o
 // host comercial — e mantém o tenant Payload em sincronia.
 type SiteService struct {
-	sites      site.SiteRepository
-	listings   site.ListingRepository
-	engagement site.EngagementRepository
-	projection site.Projection
-	reconciler TenantReconciler
+	sites           site.SiteRepository
+	listings        site.ListingRepository
+	engagement      site.EngagementRepository
+	projection      site.Projection
+	reconciler      TenantReconciler
+	financialClient *clients.FinancialClient
 
-	hostSuffix string
-	scheme     string
-	publicPort string
-	now        func() time.Time
+	hostSuffix    string
+	scheme        string
+	publicPort    string
+	now           func() time.Time
+	readinessHTTP *http.Client
 }
 
 func NewSiteService(
@@ -42,13 +45,14 @@ func NewSiteService(
 	hostSuffix, scheme string,
 ) *SiteService {
 	return &SiteService{
-		sites:      sites,
-		listings:   listings,
-		engagement: engagement,
-		projection: projection,
-		hostSuffix: strings.Trim(strings.TrimSpace(hostSuffix), "."),
-		scheme:     scheme,
-		now:        func() time.Time { return time.Now().UTC() },
+		sites:         sites,
+		listings:      listings,
+		engagement:    engagement,
+		projection:    projection,
+		hostSuffix:    strings.Trim(strings.TrimSpace(hostSuffix), "."),
+		scheme:        scheme,
+		now:           func() time.Time { return time.Now().UTC() },
+		readinessHTTP: &http.Client{Timeout: 6 * time.Second},
 	}
 }
 
@@ -70,6 +74,75 @@ func (s *SiteService) WithPublicPort(port string) *SiteService {
 func (s *SiteService) WithReconciler(r TenantReconciler) *SiteService {
 	s.reconciler = r
 	return s
+}
+
+// WithFinancialClient injeta a verificação de plano para SEO personalizado,
+// remoção da marca Suitee, domínio próprio e suspensão da vitrine expirada.
+func (s *SiteService) WithFinancialClient(c *clients.FinancialClient) *SiteService {
+	s.financialClient = c
+	return s
+}
+
+// PublicSiteEntitlement resume os recursos de plano relevantes para a vitrine
+// pública (toca-web SSR): disponibilidade ativa, selo no rodapé, SEO e domínio.
+type PublicSiteEntitlement struct {
+	ControlEnabled bool   `json:"control_enabled"`
+	SiteActive     bool   `json:"site_active"`
+	WhiteLabel     bool   `json:"white_label"`
+	CustomSEO      bool   `json:"custom_seo"`
+	CustomDomain   bool   `json:"custom_domain"`
+	Status         string `json:"status,omitempty"`
+	Degraded       bool   `json:"degraded,omitempty"`
+}
+
+func hasAccessFeature(features []string, target string) bool {
+	for _, f := range features {
+		if f == target {
+			return true
+		}
+	}
+	return false
+}
+
+// GetPublicEntitlement consulta o status de plano do tenant para o SSR da
+// vitrine pública. Falha transitória do serviço financeiro preserva o site ativo
+// com comportamento conservador (Starter: selo Suitee visível, sem SEO custom).
+func (s *SiteService) GetPublicEntitlement(ctx context.Context, tenantID string) PublicSiteEntitlement {
+	if s.financialClient == nil || strings.TrimSpace(tenantID) == "" {
+		return PublicSiteEntitlement{
+			ControlEnabled: false,
+			SiteActive:     true,
+			WhiteLabel:     true,
+			CustomSEO:      true,
+			CustomDomain:   true,
+		}
+	}
+	access, err := s.financialClient.GetPlatformAccess(ctx, tenantID)
+	if err != nil || access == nil {
+		return PublicSiteEntitlement{
+			ControlEnabled: false,
+			SiteActive:     true,
+			Degraded:       true,
+		}
+	}
+	if !access.ControlEnabled {
+		return PublicSiteEntitlement{
+			ControlEnabled: false,
+			SiteActive:     true,
+			WhiteLabel:     true,
+			CustomSEO:      true,
+			CustomDomain:   true,
+			Status:         access.Status,
+		}
+	}
+	return PublicSiteEntitlement{
+		ControlEnabled: true,
+		SiteActive:     access.Entitled && hasAccessFeature(access.Features, "sites"),
+		WhiteLabel:     access.Entitled && hasAccessFeature(access.Features, "site_white_label"),
+		CustomSEO:      access.Entitled && hasAccessFeature(access.Features, "site_seo"),
+		CustomDomain:   access.Entitled && hasAccessFeature(access.Features, "custom_domain"),
+		Status:         access.Status,
+	}
 }
 
 // SaveSiteInput é o corpo do PUT /api/v1/sites/me.
@@ -215,11 +288,18 @@ func (s *SiteService) Readiness(ctx context.Context, tenantID string) (*SiteRead
 	defer cancel()
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, out.PublicURL, nil)
 	if err != nil {
+		log.Printf("[toca-sites] readiness request inválido tenant=%s url=%s: %v", tenantID, out.PublicURL, err)
 		out.Status = "awaiting_publication"
 		return out, nil
 	}
-	resp, err := (&http.Client{Timeout: 6 * time.Second}).Do(req)
+	req.Header.Set("User-Agent", "suitee-readiness/1.0")
+	client := s.readinessHTTP
+	if client == nil {
+		client = &http.Client{Timeout: 6 * time.Second}
+	}
+	resp, err := client.Do(req)
 	if err != nil {
+		log.Printf("[toca-sites] readiness TLS/rede falhou tenant=%s url=%s: %v", tenantID, out.PublicURL, err)
 		out.Status = "awaiting_certificate"
 		return out, nil
 	}
@@ -230,6 +310,7 @@ func (s *SiteService) Readiness(ctx context.Context, tenantID string) (*SiteRead
 		out.Status = "ready"
 		return out, nil
 	}
+	log.Printf("[toca-sites] readiness aguardando publicação tenant=%s url=%s status=%d", tenantID, out.PublicURL, resp.StatusCode)
 	out.Status = "awaiting_publication"
 	return out, nil
 }
@@ -348,6 +429,9 @@ func (s *SiteService) Save(ctx context.Context, tenantID string, in SaveSiteInpu
 		}
 	}
 	s.revalidate(ctx, slug, "/", "/sobre", "/contato", "/imoveis")
+	if existing != nil && existing.Slug != "" && existing.Slug != slug {
+		s.revalidate(ctx, existing.Slug, "/", "/sobre", "/contato", "/imoveis")
+	}
 
 	// Primeiro enable: o estoque já cadastrado não gerou evento enquanto o
 	// site estava desligado. Backfill em background para o painel não esperar
@@ -470,6 +554,7 @@ func (s *SiteService) publishPages(ctx context.Context, siteRec *site.Site, page
 
 func (s *SiteService) savePages(ctx context.Context, tenantID, siteID string, pages []site.Page) error {
 	clean := make([]site.Page, 0, len(pages))
+	hasCustomSEO := false
 	for _, p := range pages {
 		if !site.ValidPageKey(p.Key) {
 			return invalid("pages.key", fmt.Sprintf("página inválida: %q", p.Key))
@@ -482,7 +567,39 @@ func (s *SiteService) savePages(ctx context.Context, tenantID, siteID string, pa
 		if len([]rune(p.Subtitle)) > 320 {
 			return invalid("pages.subtitle", "subtítulo não pode passar de 320 caracteres")
 		}
+		if strings.TrimSpace(p.SEOTitle) != "" || strings.TrimSpace(p.SEODescription) != "" {
+			hasCustomSEO = true
+		}
 		clean = append(clean, p)
+	}
+	if hasCustomSEO && s.financialClient != nil {
+		// Verifica se o usuário está definindo ou alterando SEO personalizado (Pro).
+		existingByKey := map[site.PageKey]site.Page{}
+		if existingPages, err := s.sites.ListPages(ctx, tenantID, siteID); err == nil {
+			for _, ep := range existingPages {
+				existingByKey[ep.Key] = ep
+			}
+		}
+		customSEOChanged := false
+		for _, p := range clean {
+			seoTitle := strings.TrimSpace(p.SEOTitle)
+			seoDesc := strings.TrimSpace(p.SEODescription)
+			if seoTitle == "" && seoDesc == "" {
+				continue
+			}
+			prev, ok := existingByKey[p.Key]
+			if !ok || seoTitle != strings.TrimSpace(prev.SEOTitle) || seoDesc != strings.TrimSpace(prev.SEODescription) {
+				customSEOChanged = true
+				break
+			}
+		}
+		if customSEOChanged {
+			if planErr := s.financialClient.EnsureFeature(ctx, tenantID, "site_seo"); planErr != nil {
+				if _, denied := clients.AsPlanDeniedError(planErr); denied {
+					return planErr
+				}
+			}
+		}
 	}
 	return s.sites.UpsertPages(ctx, tenantID, siteID, clean)
 }

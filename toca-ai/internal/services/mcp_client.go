@@ -29,7 +29,7 @@ type MCPSession struct {
 	// disputarem esse canal, e o transporte morre no meio: em produção, 13 de 28
 	// chamadas (46%) voltaram como "transport error: context canceled" ou
 	// "failed to send request", e o stream do chat fechava sem evento de
-	// conclusão — a Suitee Intelligence ficava em "Analisando..." e a resposta
+	// conclusão — a Suitee IA ficava em "Analisando..." e a resposta
 	// saía incompleta, porque as ferramentas que falharam simplesmente não
 	// entravam no contexto do modelo.
 	//

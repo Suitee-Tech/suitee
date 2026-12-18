@@ -38,7 +38,7 @@ const bootstrapOrSuperAdminCreate: Access = async ({ req }) => {
   return !(await hasAnyUser(req))
 }
 
-const preventAnonymousBootstrapRace: CollectionBeforeChangeHook = async ({
+export const preventAnonymousBootstrapRace: CollectionBeforeChangeHook = async ({
   data,
   operation,
   req,
@@ -51,9 +51,16 @@ const preventAnonymousBootstrapRace: CollectionBeforeChangeHook = async ({
   }
 
   return runSerializedBootstrap(async () => {
-    const dbExecute = (req.payload.db as unknown as { drizzle?: { execute?: (query: string) => Promise<unknown> } } | undefined)?.drizzle?.execute
-    if (typeof dbExecute === 'function') {
-      await dbExecute('SELECT pg_advisory_xact_lock(7842101)')
+    const db = req.payload.db as
+      | {
+          drizzle?: { execute?: (query: string) => Promise<unknown> }
+          sessions?: Record<string, { db?: { execute?: (query: string) => Promise<unknown> } }>
+        }
+      | undefined
+    const txKey = req.transactionID ? String(req.transactionID) : ''
+    const runner = (txKey ? db?.sessions?.[txKey]?.db : undefined) ?? db?.drizzle
+    if (typeof runner?.execute === 'function') {
+      await runner.execute('SELECT pg_advisory_xact_lock(7842101)')
     }
     if (await hasAnyUser(req)) {
       throw new APIError('Initial super-admin bootstrap has already completed.', 403)

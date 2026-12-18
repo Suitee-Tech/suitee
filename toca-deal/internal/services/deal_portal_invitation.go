@@ -202,7 +202,17 @@ func (s *DealService) ProvisionPortalAccounts(ctx context.Context, d *deal.Deal)
 		}
 	}
 
-	for _, contact := range PortalContactsWithoutAccount(d) {
+	contacts := PortalContactsWithoutAccount(d)
+	if len(contacts) == 0 {
+		return changed
+	}
+	if s.financialClient != nil {
+		if err := s.financialClient.EnsureFeature(ctx, d.TenantID, "client_portal"); err != nil {
+			// Auto-provisioning portal access is Pro-only; skip quietly on Starter/expired plans.
+			return changed
+		}
+	}
+	for _, contact := range contacts {
 		accountID, err := s.ensureClientAccount(ctx, d.TenantID, contact.Email, contact.Name, contact.Phone)
 		if err != nil {
 			log.Printf("WARN: failed to provision portal account for deal=%s email=%s: %v", d.ID, contact.Email, err)
@@ -257,6 +267,12 @@ func (s *DealService) InviteSigner(ctx context.Context, tenantID, dealID, broker
 
 	if targetSigner.Email == "" {
 		return errors.New("signer must have an email to be invited")
+	}
+
+	if s.financialClient != nil {
+		if err := s.financialClient.EnsureFeature(ctx, tenantID, "client_portal"); err != nil {
+			return err
+		}
 	}
 
 	accountID, err := s.ensureClientAccount(ctx, tenantID, targetSigner.Email, targetSigner.Name, "")

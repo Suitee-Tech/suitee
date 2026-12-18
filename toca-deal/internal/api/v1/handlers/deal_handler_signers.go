@@ -220,6 +220,9 @@ func (h *DealHandler) InviteSigner(c *gin.Context) {
 	}
 
 	if err := h.service.InviteSigner(c.Request.Context(), tenantID, id, brokerID, signerID); err != nil {
+		if response.RespondIfPlanDenied(c, err) {
+			return
+		}
 		if err.Error() == "deal not found" || err.Error() == "signer not found" {
 			response.NotFound(c, err.Error())
 		} else if err.Error() == "signer must have an email to be invited" {

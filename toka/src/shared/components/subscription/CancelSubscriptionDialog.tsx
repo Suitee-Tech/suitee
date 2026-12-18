@@ -73,7 +73,7 @@ export function CancelSubscriptionDialog({ open, state, retentionPlan, busy, onC
               <p className="font-medium">Quer pagar menos sem perder o que já usa?</p>
               <p className="mt-1 text-sm text-muted-foreground">
                 O plano {retentionPlan.name} custa {money(retentionPlan.amount_cents)}/{retentionPlan.cycle === "ANNUALLY" ? "ano" : "mês"} e cobre o seu uso atual
-                (até {retentionPlan.limits.users} usuários, {retentionPlan.limits.leads} leads e {retentionPlan.limits.properties} imóveis).
+                (até {retentionPlan.limits.users} membros, {retentionPlan.limits.leads} leads e {retentionPlan.limits.properties} imóveis).
               </p>
               <Button className="mt-3" variant="outline" disabled={busy} onClick={() => onDowngrade(retentionPlan)}>
                 Mudar para {retentionPlan.name} e continuar

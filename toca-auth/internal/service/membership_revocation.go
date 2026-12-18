@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 
 	redisclient "github.com/oginoino/toca-auth/internal/infrastructure/redis"
 	pkgAuth "github.com/oginoino/toca/pkg/auth"
@@ -93,6 +94,49 @@ func suspendMembershipMark(ctx context.Context, revoker pkgAuth.MembershipRevoke
 	}
 	logger.Info("auth.membership_suspended",
 		"event", "auth.membership_suspended", "tenant_id", tenantID, "account_id", accountID)
+}
+
+func resolveRevoker(revoker pkgAuth.MembershipRevoker) pkgAuth.MembershipRevoker {
+	if revoker != nil {
+		return revoker
+	}
+	if client := redisClientFromEnv(); client != nil {
+		return client
+	}
+	return nil
+}
+
+func revokeUserSessionsMark(ctx context.Context, revoker pkgAuth.MembershipRevoker, accountID string) {
+	r := resolveRevoker(revoker)
+	if r == nil || strings.TrimSpace(accountID) == "" {
+		return
+	}
+	if err := pkgAuth.RevokeUserSessions(ctx, r, accountID); err != nil {
+		logger.Warn("auth.user_session_revocation_failed",
+			"event", "auth.user_session_revocation_failed", "account_id", accountID, "error", err)
+	}
+}
+
+func suspendUserAccountMark(ctx context.Context, revoker pkgAuth.MembershipRevoker, accountID string) {
+	r := resolveRevoker(revoker)
+	if r == nil || strings.TrimSpace(accountID) == "" {
+		return
+	}
+	if err := pkgAuth.SuspendUserAccount(ctx, r, accountID); err != nil {
+		logger.Warn("auth.user_suspension_failed",
+			"event", "auth.user_suspension_failed", "account_id", accountID, "error", err)
+	}
+}
+
+func revokeAccessTokenMark(ctx context.Context, revoker pkgAuth.MembershipRevoker, accessToken string, ttl time.Duration) {
+	r := resolveRevoker(revoker)
+	if r == nil || strings.TrimSpace(accessToken) == "" {
+		return
+	}
+	if err := pkgAuth.RevokeAccessToken(ctx, r, accessToken, ttl); err != nil {
+		logger.Warn("auth.access_token_revocation_failed",
+			"event", "auth.access_token_revocation_failed", "error", err)
+	}
 }
 
 // clearMembershipMark remove a marca quando o vínculo é reativado (P2/M7).

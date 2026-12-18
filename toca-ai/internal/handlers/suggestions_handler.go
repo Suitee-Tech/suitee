@@ -274,7 +274,7 @@ func (h *SuggestionsHandler) generateSuggestions(
 
 	system := services.DeepseekMessage{
 		Role: "system",
-		Content: "Você gera sugestões curtas e acionáveis para a Suitee Intelligence.\n" +
+		Content: "Você gera sugestões curtas e acionáveis para a Suitee IA.\n" +
 			"Retorne somente um JSON válido no formato:\n" +
 			"{\"suggestions\":[{\"label\":\"...\",\"prompt\":\"...\"}]}\n" +
 			"Regras:\n" +

@@ -16,6 +16,10 @@ import { leadService, type QualField, type QualRoutingConfig } from "../../servi
 import { brokerService, type BrokerDTO, type BusinessHoursDTO } from "../../services/broker.service";
 import { formatPhoneBR, parsePhoneBR } from "../../utils/masks";
 import { SectionCard, SettingsInput, type TabRef } from "./_shared";
+import { TwoFactorSettingsCard } from "../../components/security/TwoFactorSettingsCard";
+import { PasswordRequirementsList } from "../../components/security/PasswordRequirementsList";
+import { PasswordInput } from "../../components/security/PasswordInput";
+import { passwordSchema } from "../../lib/passwordPolicy";
 import { notifyApiError } from "../../services/errorToast";
 
 export const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, ref) => {
@@ -49,6 +53,7 @@ export const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   const [passwordData, setPasswordData] = useState({ current: "", new: "", confirm: "" });
   const [passwordError, setPasswordError] = useState("");
+  const [isSavingPassword, setIsSavingPassword] = useState(false);
   const bioId = useId();
   const nameId = useId();
   const emailId = useId();
@@ -60,11 +65,25 @@ export const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
   const passwordConfirmId = useId();
   const passwordErrorId = useId();
 
+  const closePasswordModal = () => {
+    if (isSavingPassword) return;
+    setShowPasswordModal(false);
+    setPasswordData({ current: "", new: "", confirm: "" });
+    setPasswordError("");
+  };
+
   const handleChangePassword = async () => {
+    if (isSavingPassword) return;
+    const pwdCheck = passwordSchema.safeParse(passwordData.new);
+    if (!pwdCheck.success) {
+      setPasswordError(pwdCheck.error.issues[0]?.message || "A senha não atende aos requisitos mínimos.");
+      return;
+    }
     if (!passwordData.new || passwordData.new !== passwordData.confirm) {
       setPasswordError("As novas senhas não coincidem.");
       return;
     }
+    setIsSavingPassword(true);
     try {
       await settingsService.changePassword({
         current_password: passwordData.current,
@@ -75,7 +94,9 @@ export const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
       setPasswordData({ current: "", new: "", confirm: "" });
       setPasswordError("");
     } catch (e: any) {
-      setPasswordError(e.message || "Erro ao alterar a senha.");
+      setPasswordError(e?.response?.data?.message || e?.message || "Erro ao alterar a senha.");
+    } finally {
+      setIsSavingPassword(false);
     }
   };
 
@@ -429,24 +450,24 @@ export const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
       </SectionCard>
 
       <SectionCard title="Segurança da Conta" subtitle="Gerencie sua senha e métodos de acesso">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 py-2">
-          <div>
-            <p className="text-sm font-bold text-foreground">Senha de Acesso</p>
-            <p className="text-xs text-muted-foreground mt-0.5">Gerencie sua senha e revise os acessos da sua conta</p>
+        <div className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 py-2">
+            <div>
+              <p className="text-sm font-bold text-foreground">Senha de Acesso</p>
+              <p className="text-xs text-muted-foreground mt-0.5">Gerencie sua senha e revise os acessos da sua conta</p>
+            </div>
+            <Button variant="outline" onClick={() => setShowPasswordModal(true)} className="w-full sm:w-auto">
+              <Key className="w-4 h-4" /> Alterar Senha
+            </Button>
           </div>
-          <Button variant="outline" onClick={() => setShowPasswordModal(true)} className="w-full sm:w-auto">
-            <Key className="w-4 h-4" /> Alterar Senha
-          </Button>
+          <TwoFactorSettingsCard />
         </div>
       </SectionCard>
 
       <Dialog
         open={showPasswordModal}
         onOpenChange={(next) => {
-          if (!next) {
-            setShowPasswordModal(false);
-            setPasswordError("");
-          }
+          if (!next) closePasswordModal();
         }}
       >
         <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-md">
@@ -455,73 +476,82 @@ export const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
             <DialogDescription className="text-sm mt-1">Insira sua senha atual e a nova senha</DialogDescription>
           </div>
 
-          <div className="p-6 space-y-4">
-            {passwordError && (
-              <div id={passwordErrorId} role="alert" className="p-3 bg-status-critical-soft text-status-critical text-sm font-medium rounded-xl border border-status-critical/20">
-                {passwordError}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleChangePassword();
+            }}
+          >
+            <div className="p-6 space-y-4">
+              {passwordError && (
+                <div id={passwordErrorId} role="alert" className="p-3 bg-status-critical-soft text-status-critical text-sm font-medium rounded-xl border border-status-critical/20">
+                  {passwordError}
+                </div>
+              )}
+              <div>
+                <label htmlFor={passwordCurrentId} className="block text-sm font-bold text-foreground mb-1.5">Senha Atual</label>
+                <PasswordInput
+                  id={passwordCurrentId}
+                  autoComplete="current-password"
+                  required
+                  aria-required="true"
+                  aria-invalid={passwordError ? true : undefined}
+                  aria-describedby={passwordError ? passwordErrorId : undefined}
+                  value={passwordData.current}
+                  onChange={(e) => setPasswordData((prev) => ({ ...prev, current: e.target.value }))}
+                  className="py-2"
+                />
               </div>
-            )}
-            <div>
-              <label htmlFor={passwordCurrentId} className="block text-sm font-bold text-foreground mb-1.5">Senha Atual</label>
-              <input
-                id={passwordCurrentId}
-                type="password"
-                autoComplete="current-password"
-                required
-                aria-required="true"
-                aria-invalid={passwordError ? true : undefined}
-                aria-describedby={passwordError ? passwordErrorId : undefined}
-                value={passwordData.current}
-                onChange={(e) => setPasswordData((prev) => ({ ...prev, current: e.target.value }))}
-                className="w-full px-3 py-2 bg-card border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all"
-              />
+              <div>
+                <label htmlFor={passwordNewId} className="block text-sm font-bold text-foreground mb-1.5">Nova Senha</label>
+                <PasswordInput
+                  id={passwordNewId}
+                  autoComplete="new-password"
+                  required
+                  aria-required="true"
+                  aria-invalid={passwordError ? true : undefined}
+                  aria-describedby={passwordError ? passwordErrorId : undefined}
+                  value={passwordData.new}
+                  onChange={(e) => setPasswordData((prev) => ({ ...prev, new: e.target.value }))}
+                  className="py-2"
+                />
+                <PasswordRequirementsList password={passwordData.new} />
+              </div>
+              <div>
+                <label htmlFor={passwordConfirmId} className="block text-sm font-bold text-foreground mb-1.5">Confirmar Nova Senha</label>
+                <PasswordInput
+                  id={passwordConfirmId}
+                  autoComplete="new-password"
+                  required
+                  aria-required="true"
+                  aria-invalid={passwordError ? true : undefined}
+                  aria-describedby={passwordError ? passwordErrorId : undefined}
+                  value={passwordData.confirm}
+                  onChange={(e) => setPasswordData((prev) => ({ ...prev, confirm: e.target.value }))}
+                  className="py-2"
+                />
+              </div>
             </div>
-            <div>
-              <label htmlFor={passwordNewId} className="block text-sm font-bold text-foreground mb-1.5">Nova Senha</label>
-              <input
-                id={passwordNewId}
-                type="password"
-                autoComplete="new-password"
-                required
-                aria-required="true"
-                aria-invalid={passwordError ? true : undefined}
-                aria-describedby={passwordError ? passwordErrorId : undefined}
-                value={passwordData.new}
-                onChange={(e) => setPasswordData((prev) => ({ ...prev, new: e.target.value }))}
-                className="w-full px-3 py-2 bg-card border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all"
-              />
-            </div>
-            <div>
-              <label htmlFor={passwordConfirmId} className="block text-sm font-bold text-foreground mb-1.5">Confirmar Nova Senha</label>
-              <input
-                id={passwordConfirmId}
-                type="password"
-                autoComplete="new-password"
-                required
-                aria-required="true"
-                aria-invalid={passwordError ? true : undefined}
-                aria-describedby={passwordError ? passwordErrorId : undefined}
-                value={passwordData.confirm}
-                onChange={(e) => setPasswordData((prev) => ({ ...prev, confirm: e.target.value }))}
-                className="w-full px-3 py-2 bg-card border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all"
-              />
-            </div>
-          </div>
 
-          <div className="p-6 bg-muted border-t border-border flex justify-end gap-3">
-            <Button
-              variant="ghost"
-              onClick={() => {
-                setShowPasswordModal(false);
-                setPasswordError("");
-              }}
-            >
-              Cancelar
-            </Button>
-            <Button onClick={handleChangePassword} disabled={!passwordData.current || !passwordData.new || !passwordData.confirm}>
-              Salvar Nova Senha
-            </Button>
-          </div>
+            <div className="p-6 bg-muted border-t border-border flex flex-col-reverse sm:flex-row sm:justify-end gap-3">
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={isSavingPassword}
+                onClick={closePasswordModal}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                loading={isSavingPassword}
+                loadingText="Salvando..."
+                disabled={isSavingPassword || !passwordData.current || !passwordData.new || !passwordData.confirm}
+              >
+                Salvar Nova Senha
+              </Button>
+            </div>
+          </form>
         </DialogContent>
       </Dialog>
     </div>

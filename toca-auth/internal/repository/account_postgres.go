@@ -108,21 +108,7 @@ func (r *accountPostgresRepository) Delete(ctx context.Context, id string) error
 }
 
 func (r *accountPostgresRepository) GetCompaniesByMemberID(ctx context.Context, memberID string) ([]*account.Account, error) {
-	rows, err := r.db.QueryContext(ctx, `
-		SELECT metadata
-		FROM toca_auth.accounts a
-		WHERE a.metadata->>'Type' = 'company'
-		  AND EXISTS (
-				SELECT 1
-				FROM jsonb_array_elements(
-					CASE
-						WHEN jsonb_typeof(a.metadata->'Company'->'Members') = 'array' THEN a.metadata->'Company'->'Members'
-						ELSE '[]'::jsonb
-					END
-				) m
-				WHERE m->>'account_id' = $1
-		  )
-	`, memberID)
+	rows, err := r.db.QueryContext(ctx, companiesByMemberIDSQL, memberID)
 	if err != nil {
 		return nil, err
 	}
@@ -140,6 +126,47 @@ func (r *accountPostgresRepository) GetCompaniesByMemberID(ctx context.Context, 
 	}
 	return out, rows.Err()
 }
+
+// GetCompaniesByMemberIDService queries company memberships via the service-role pool
+// (BYPASSRLS) during pre-authentication flows before a tenant JWT exists.
+func (r *accountPostgresRepository) GetCompaniesByMemberIDService(ctx context.Context, memberID string) ([]*account.Account, error) {
+	if database.ServiceTxFromCtx(ctx) || (r.db.ServicePool == nil && r.db.GetPool() == nil) {
+		return r.GetCompaniesByMemberID(ctx, memberID)
+	}
+	rows, err := r.db.QueryServiceRows(ctx, companiesByMemberIDSQL, memberID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []*account.Account
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		var acc account.Account
+		_ = json.Unmarshal(metadata, &acc)
+		out = append(out, &acc)
+	}
+	return out, rows.Err()
+}
+
+const companiesByMemberIDSQL = `
+	SELECT metadata
+	FROM toca_auth.accounts a
+	WHERE a.metadata->>'Type' = 'company'
+	  AND EXISTS (
+			SELECT 1
+			FROM jsonb_array_elements(
+				CASE
+					WHEN jsonb_typeof(a.metadata->'Company'->'Members') = 'array' THEN a.metadata->'Company'->'Members'
+					ELSE '[]'::jsonb
+				END
+			) m
+			WHERE m->>'account_id' = $1
+	  )
+`
 
 func (r *accountPostgresRepository) GetCompanyByTaxIDOrEmail(ctx context.Context, taxID, email string) (*account.Account, error) {
 	cleanTaxID := digitsOnly(taxID)

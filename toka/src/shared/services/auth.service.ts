@@ -1,4 +1,5 @@
 import api, { refreshAdminAccessToken, setAccessToken } from './api';
+import type { AxiosInstance } from 'axios';
 import type { RetryableAxiosRequestConfig } from './httpClient';
 import { clearAgentsCache } from '../lib/agentsCache';
 
@@ -88,14 +89,60 @@ export interface User {
  current_company_id?: string;
 }
 
+export type TwoFactorMethod = 'totp' | 'email' | 'recovery';
+
 export interface LoginResponse {
- access_token: string;
+ access_token?: string;
  refresh_token?: string;
+ status?: 'authenticated' | 'mfa_required' | 'mfa_setup_required' | 'verification_required';
+ mfa_required?: boolean;
+ mfa_setup_required?: boolean;
+ challenge_token?: string;
+ setup_token?: string;
+ preferred_method?: 'totp' | 'email';
+ available_methods?: TwoFactorMethod[];
+ masked_email?: string;
+ reason?: string;
+ company_id?: string;
+ expires_in?: number;
+}
+
+export interface MFAStatus {
+ enabled: boolean;
+ method?: 'totp' | 'email' | '';
+ has_totp: boolean;
+ has_password?: boolean;
+ email_verified: boolean;
+ recovery_codes_remaining: number;
+ enforced_by_company: boolean;
+ enforcing_company_names?: string[];
+}
+
+export interface TOTPSetupInit {
+ secret: string;
+ otpauth_uri: string;
+ issuer: string;
+ account_name: string;
+}
+
+export interface Setup2FAConfirmResponse {
+ enabled: boolean;
+ method: 'totp' | 'email';
+ recovery_codes?: string[];
+ access_token?: string;
+ is_portal?: boolean;
 }
 
 export interface RegisterResponse {
- access_token: string;
+ access_token?: string;
  refresh_token?: string;
+ requires_verification?: boolean;
+ email?: string;
+}
+
+export interface VerifyEmailResponse extends Partial<LoginResponse> {
+ verified?: boolean;
+ email?: string;
 }
 
 const extractData = <T>(response: any): T => {
@@ -144,7 +191,9 @@ export const login = async (email: string, password: string): Promise<LoginRespo
     headers: { 'X-Auth-Version': 'legacy' },
   });
   const data = extractData<LoginResponse>(response);
-  setAccessToken(data.access_token);
+  if (data?.access_token) {
+    setAccessToken(data.access_token);
+  }
   return data;
 };
 
@@ -160,15 +209,44 @@ export interface RegisterRequest {
  phone?: string;
  bio?: string;
  role?: string;
+ verification_code?: string;
+ mfa_code?: string;
 }
 
 export const register = async (data: RegisterRequest): Promise<RegisterResponse> => {
   const response = await api.post<any>('/auth/register', data, {
     headers: { 'X-Auth-Version': 'legacy' },
   });
-  const tokens = extractData<RegisterResponse>(response);
-  setAccessToken(tokens.access_token);
-  return tokens;
+  const result = extractData<RegisterResponse>(response);
+  if (result?.access_token) {
+    setAccessToken(result.access_token);
+  }
+  return result;
+};
+
+export const verifyEmailCode = async (
+  email: string,
+  code: string,
+  password?: string,
+): Promise<VerifyEmailResponse> => {
+  const response = await api.post<any>(
+    '/auth/email/verify',
+    {
+      email,
+      code,
+      ...(password ? { password } : {}),
+    },
+    { headers: { 'X-Auth-Version': 'legacy' } },
+  );
+  const result = extractData<VerifyEmailResponse>(response);
+  if (result?.access_token) {
+    setAccessToken(result.access_token);
+  }
+  return result;
+};
+
+export const resendEmailVerification = async (email: string): Promise<void> => {
+  await api.post('/auth/email/verify/resend', { email });
 };
 
 export const logout = async (): Promise<void> => {
@@ -265,11 +343,140 @@ export const getInvitation = async (token: string): Promise<any> => {
   return extractData(response);
 };
 
+export const sendInvitationVerificationCode = async (token: string): Promise<void> => {
+  await api.post(`/auth/invitations/${token}/send-code`, {});
+};
+
 export const acceptPublicInvitation = async (token: string, data?: Partial<RegisterRequest>): Promise<LoginResponse> => {
   const response = await api.post(`/auth/invitations/${token}/accept`, data || {}, {
     headers: { 'X-Auth-Version': 'legacy' },
   });
-  return extractData<LoginResponse>(response);
+  const res = extractData<LoginResponse>(response);
+  if (res?.access_token) {
+    setAccessToken(res.access_token);
+  }
+  return res;
+};
+
+// ─── 2FA & Security Codes (shared across Panel via `api` and Portal via `portalApi`) ─
+
+export const verifyLogin2FA = async (
+  challengeToken: string,
+  method: TwoFactorMethod,
+  code: string,
+  client: AxiosInstance = api,
+): Promise<LoginResponse> => {
+  const response = await client.post<any>(
+    '/auth/2fa/verify',
+    { challenge_token: challengeToken, method, code },
+    { headers: { 'X-Auth-Version': 'legacy' } },
+  );
+  const data = extractData<LoginResponse>(response);
+  if (client === api && data?.access_token) {
+    setAccessToken(data.access_token);
+  }
+  return data;
+};
+
+export const send2FAChallengeEmailCode = async (
+  token: string,
+  isSetup = false,
+  client: AxiosInstance = api,
+): Promise<void> => {
+  await client.post('/auth/2fa/email-code', isSetup ? { setup_token: token } : { challenge_token: token });
+};
+
+export const initSetupTOTPWithToken = async (setupToken: string, client: AxiosInstance = api): Promise<TOTPSetupInit> => {
+  const response = await client.post<any>('/auth/2fa/setup/totp/init', { setup_token: setupToken });
+  return extractData<TOTPSetupInit>(response);
+};
+
+export const confirmSetupTOTPWithToken = async (
+  setupToken: string,
+  code: string,
+  deviceName?: string,
+  client: AxiosInstance = api,
+): Promise<Setup2FAConfirmResponse> => {
+  const response = await client.post<any>('/auth/2fa/setup/totp/confirm', {
+    setup_token: setupToken,
+    code,
+    device_name: deviceName,
+  });
+  const data = extractData<Setup2FAConfirmResponse>(response);
+  if (client === api && data?.access_token) {
+    setAccessToken(data.access_token);
+  }
+  return data;
+};
+
+export const requestSetupEmailWithToken = async (setupToken: string, client: AxiosInstance = api): Promise<void> => {
+  await client.post('/auth/2fa/setup/email/request', { setup_token: setupToken });
+};
+
+export const confirmSetupEmailWithToken = async (
+  setupToken: string,
+  code: string,
+  client: AxiosInstance = api,
+): Promise<Setup2FAConfirmResponse> => {
+  const response = await client.post<any>('/auth/2fa/setup/email/confirm', {
+    setup_token: setupToken,
+    code,
+  });
+  const data = extractData<Setup2FAConfirmResponse>(response);
+  if (client === api && data?.access_token) {
+    setAccessToken(data.access_token);
+  }
+  return data;
+};
+
+export const getMFAStatus = async (client: AxiosInstance = api): Promise<MFAStatus> => {
+  const response = await client.get<any>('/auth/2fa/status');
+  return extractData<MFAStatus>(response);
+};
+
+export const initAuthenticatedTOTPSetup = async (client: AxiosInstance = api): Promise<TOTPSetupInit> => {
+  const response = await client.post<any>('/auth/2fa/totp/init', {});
+  return extractData<TOTPSetupInit>(response);
+};
+
+export const confirmAuthenticatedTOTPSetup = async (
+  code: string,
+  deviceName?: string,
+  client: AxiosInstance = api,
+): Promise<Setup2FAConfirmResponse> => {
+  const response = await client.post<any>('/auth/2fa/totp/confirm', { code, device_name: deviceName });
+  return extractData<Setup2FAConfirmResponse>(response);
+};
+
+export const requestAuthenticatedEmail2FA = async (client: AxiosInstance = api): Promise<void> => {
+  await client.post('/auth/2fa/email/request', {});
+};
+
+export const confirmAuthenticatedEmail2FA = async (
+  code: string,
+  client: AxiosInstance = api,
+): Promise<Setup2FAConfirmResponse> => {
+  const response = await client.post<any>('/auth/2fa/email/confirm', { code });
+  return extractData<Setup2FAConfirmResponse>(response);
+};
+
+export const requestStepUpSecurityCode = async (client: AxiosInstance = api): Promise<void> => {
+  await client.post('/auth/security-code/request', {});
+};
+
+export const regenerateRecoveryCodes = async (
+  payload: { current_password?: string; security_code?: string },
+  client: AxiosInstance = api,
+): Promise<{ recovery_codes: string[] }> => {
+  const response = await client.post<any>('/auth/2fa/recovery-codes/regenerate', payload);
+  return extractData<{ recovery_codes: string[] }>(response);
+};
+
+export const disable2FA = async (
+  payload: { current_password?: string; security_code?: string },
+  client: AxiosInstance = api,
+): Promise<void> => {
+  await client.post('/auth/2fa/disable', payload);
 };
 
 export const getCurrentUser = async (): Promise<User> => {
@@ -349,7 +556,9 @@ export const switchContext = async (companyId: string): Promise<LoginResponse> =
         headers: { 'X-Auth-Version': 'legacy' },
       });
       const tokens = extractData<LoginResponse>(response);
-      setAccessToken(tokens.access_token);
+      if (tokens?.access_token) {
+        setAccessToken(tokens.access_token);
+      }
       return tokens;
     } catch (error: any) {
       lastError = error;

@@ -17,8 +17,10 @@ import (
 
 	"github.com/gin-gonic/gin"
 	pkgAuth "github.com/oginoino/toca/pkg/auth"
+	"github.com/oginoino/toca/pkg/clients"
 	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/logger"
+	pkgmw "github.com/oginoino/toca/pkg/middleware"
 	"github.com/oginoino/toca/pkg/response"
 	pkgvalidation "github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-crm/internal/api/v1/dto"
@@ -31,11 +33,19 @@ import (
 type LeadInternalHandler struct {
 	service         *service.LeadService
 	rouletteService *service.LeadRouletteService
+	financialClient *clients.FinancialClient
 }
 
 // NewLeadInternalHandler — construtor. rouletteService pode ser nil.
 func NewLeadInternalHandler(svc *service.LeadService, rouletteService *service.LeadRouletteService) *LeadInternalHandler {
 	return &LeadInternalHandler{service: svc, rouletteService: rouletteService}
+}
+
+// WithFinancialClient injeta o client de assinatura/planos para validar cota de leads
+// e feature WhatsApp também na criação interna (OpenWA).
+func (h *LeadInternalHandler) WithFinancialClient(c *clients.FinancialClient) *LeadInternalHandler {
+	h.financialClient = c
+	return h
 }
 
 // resolveInternalTenantID resolves tenant_id from ?tenant_id= or X-Tenant-Id
@@ -126,6 +136,16 @@ func (h *LeadInternalHandler) CreateInternal(c *gin.Context) {
 	src := lead.LeadSource(strings.TrimSpace(req.Source))
 	if src == "" {
 		src = lead.LeadSourceWebsite // fallback seguro — evita violação de constraint
+	}
+	if strings.EqualFold(string(src), "whatsapp") && h.financialClient != nil {
+		if err := h.financialClient.EnsureFeature(c.Request.Context(), tenantID, "whatsapp"); err != nil {
+			if response.RespondIfPlanDenied(c, err) {
+				return
+			}
+		}
+	}
+	if !pkgmw.CheckPlanQuota(c, h.financialClient, tenantID, "leads", "Não foi possível confirmar o limite de leads do seu plano.") {
+		return
 	}
 
 	// Email: se o caller não forneceu, geramos um placeholder único baseado

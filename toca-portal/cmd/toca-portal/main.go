@@ -13,6 +13,7 @@ import (
 	"github.com/oginoino/toca/pkg/tracing"
 
 	"github.com/oginoino/toca/pkg/audit"
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
@@ -109,9 +110,11 @@ func main() {
 	cacheRepo := repository.NewFeedCachePostgresRepository(pgDB)
 
 	// Services
+	finClient := clients.NewFinancialClient()
 	integService := service.NewIntegrationService(integRepo, feedBaseURL)
 	feedService := service.NewFeedService(cacheRepo, coreServiceURL, cfg.InternalAPIKey)
-	webhookService := service.NewWebhookService(leadRepo, integRepo, eventBus, crmServiceURL, cfg.InternalAPIKey)
+	webhookService := service.NewWebhookService(leadRepo, integRepo, eventBus, crmServiceURL, cfg.InternalAPIKey).
+		WithFinancialClient(finClient)
 	syncService := service.NewSyncService(syncRepo, integRepo, feedService, eventBus).WithLocker(pgDB)
 	propertyEvents := service.NewPropertyEventConsumer(integRepo, syncService)
 	defer propertyEvents.Close()
@@ -121,7 +124,7 @@ func main() {
 
 	// Handlers
 	integHandler := handlers.NewIntegrationHandler(integService)
-	feedHandler := handlers.NewFeedHandler(integService, feedService)
+	feedHandler := handlers.NewFeedHandler(integService, feedService).WithFinancialClient(finClient)
 	webhookHandler := handlers.NewWebhookHandler(webhookService)
 	syncHandler := handlers.NewSyncHandler(syncService)
 	statsHandler := handlers.NewStatsHandler(integService, leadRepo)

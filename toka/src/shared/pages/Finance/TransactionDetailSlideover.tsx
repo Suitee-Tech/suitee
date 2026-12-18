@@ -159,9 +159,9 @@ export function TransactionDetailSlideover({
                   <span className="font-bold text-foreground">{formatCurrency(transaction.valor ?? transaction.value ?? transaction.aluguel)}</span>
                 </div>
                 <div className="h-px bg-muted w-full" />
-                <div className="flex justify-between items-center">
+                <div className="flex flex-wrap justify-between items-center gap-3">
                   <span className="font-bold text-foreground text-base">Valor Total</span>
-                  <span className="font-bold text-primary-600 text-xl">{formatCurrency(transaction.liquido ?? transaction.valor ?? transaction.value ?? transaction.aluguel)}</span>
+                  <span className="font-bold text-primary-600 text-lg sm:text-xl tabular-nums">{formatCurrency(transaction.liquido ?? transaction.valor ?? transaction.value ?? transaction.aluguel)}</span>
                 </div>
               </div>
 

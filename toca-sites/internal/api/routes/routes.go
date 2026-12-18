@@ -5,8 +5,7 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
-
-	"github.com/oginoino/toca/pkg/auth"
+	pkgauth "github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/logger"
@@ -34,10 +33,10 @@ type Deps struct {
 // grupo autenticado e resolvem tenant só pelo Host; o painel exige JWT +
 // permissões `sites:read`/`sites:write`.
 func SetupRouter(deps Deps) *gin.Engine {
-	if err := auth.InitJWKS(deps.Cfg.JWT.SupabaseJWKSURL); err != nil {
+	if err := pkgauth.InitJWKS(deps.Cfg.JWT.SupabaseJWKSURL); err != nil {
 		logger.Error("Failed to initialize JWKS", "error", err.Error())
 	}
-	auth.LogServiceKeyRollout()
+	pkgauth.LogServiceKeyRollout()
 	_ = validation.InitGin()
 
 	r := gin.New()
@@ -68,6 +67,13 @@ func SetupRouter(deps Deps) *gin.Engine {
 		c.JSON(http.StatusOK, gin.H{"status": "ok", "service": "toca-sites"})
 	})
 
+	// ===== INTERNO (toca-web SSR via X-Internal-Key) =====
+	internalSites := r.Group("/api/v1/sites/internal")
+	internalSites.Use(pkgauth.RequireInternalKey())
+	{
+		internalSites.GET("/public-entitlement", deps.SiteHandler.PublicEntitlement)
+	}
+
 	// ===== PÚBLICO (sem JWT; tenant resolvido pelo Host) =====
 	public := r.Group("/api/v1/sites/public")
 	if deps.PublicGuard != nil {
@@ -80,7 +86,7 @@ func SetupRouter(deps Deps) *gin.Engine {
 
 	// ===== AUTENTICADO =====
 	v1 := r.Group("/api/v1")
-	v1.Use(auth.InternalOrMiddleware(auth.Config{SupabaseJWKSURL: deps.Cfg.JWT.SupabaseJWKSURL}))
+	v1.Use(pkgauth.InternalOrMiddleware(pkgauth.Config{SupabaseJWKSURL: deps.Cfg.JWT.SupabaseJWKSURL}))
 
 	// Portal do cliente: só precisa estar autenticado no tenant; a URL
 	// devolvida é sempre da própria imobiliária (tenant do JWT). Não exige
@@ -95,14 +101,14 @@ func SetupRouter(deps Deps) *gin.Engine {
 	// granular. `service` também é rejeitado pelo RequirePermission — rotas
 	// internas usariam RequireInternalKey, e aqui não há nenhuma.
 	manage := v1.Group("/sites")
-	manage.Use(auth.RejectFunctionalRole("cliente"))
-	permissionProvider := auth.NewCorePermissionProvider(clients.NewCoreClient())
-	requireRead := auth.RequirePermission(permissionProvider, "sites:read")
-	requireWrite := auth.RequirePermission(permissionProvider, "sites:write")
+	manage.Use(pkgauth.RejectFunctionalRole("cliente"))
+	permissionProvider := pkgauth.NewCorePermissionProvider(clients.NewCoreClient())
+	requireRead := pkgauth.RequirePermission(permissionProvider, "sites:read")
+	requireWrite := pkgauth.RequirePermission(permissionProvider, "sites:write")
 	// A URL canônica é informação pública do anúncio e o link aparece no
 	// detalhe do imóvel — exigi-la por `sites:read` esconderia o "Ver no site"
 	// de quem tem `properties:read` mas não administra a vitrine.
-	requirePropertiesRead := auth.RequirePermission(permissionProvider, "properties:read")
+	requirePropertiesRead := pkgauth.RequirePermission(permissionProvider, "properties:read")
 	{
 		manage.GET("/me", requireRead, deps.SiteHandler.GetMe)
 		manage.GET("/me/readiness", requireRead, deps.SiteHandler.Readiness)

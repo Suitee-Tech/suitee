@@ -15,6 +15,7 @@
 package handlers
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strconv"
@@ -47,12 +48,20 @@ func notConfiguredResponse(c *gin.Context) {
 }
 
 func unavailableResponse(c *gin.Context, msg, detail string) {
+	unavailableStatusResponse(c, "NOT_CONFIGURED", msg, detail)
+}
+
+func temporarilyUnavailableResponse(c *gin.Context, msg, detail string) {
+	unavailableStatusResponse(c, "UNAVAILABLE", msg, detail)
+}
+
+func unavailableStatusResponse(c *gin.Context, status, msg, detail string) {
 	c.JSON(http.StatusServiceUnavailable, response.Response{
 		Success:    false,
 		Message:    msg,
 		StatusCode: http.StatusServiceUnavailable,
 		Data: gin.H{
-			"status":  "NOT_CONFIGURED",
+			"status":  status,
 			"message": detail,
 		},
 	})
@@ -67,6 +76,28 @@ func isOpenWAUnavailable(err error) bool {
 	}
 	return errors.Is(err, clients.ErrOpenWAAPIError) &&
 		(strings.Contains(err.Error(), "status=401") || strings.Contains(err.Error(), "status=403"))
+}
+
+func isOpenWATemporarilyUnavailable(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return true
+	}
+	if !errors.Is(err, clients.ErrOpenWAAPIError) {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "status=502") ||
+		strings.Contains(msg, "status=503") ||
+		strings.Contains(msg, "status=504") ||
+		strings.Contains(msg, "no healthy upstream") ||
+		strings.Contains(msg, "connection refused") ||
+		strings.Contains(msg, "deadline exceeded") ||
+		strings.Contains(msg, "context canceled") ||
+		strings.Contains(msg, "client.timeout") ||
+		strings.Contains(msg, "eof")
 }
 
 // GetSession godoc
@@ -104,6 +135,10 @@ func (h *OpenWASessionHandler) GetSession(c *gin.Context) {
 		}
 		if isOpenWAUnavailable(err) {
 			unavailableResponse(c, "OpenWA authentication failed", "Integração WhatsApp (OpenWA) não autenticada ou indisponível neste ambiente")
+			return
+		}
+		if isOpenWATemporarilyUnavailable(err) {
+			temporarilyUnavailableResponse(c, "OpenWA service temporarily unavailable", "O serviço WhatsApp está inicializando ou temporariamente indisponível. Tente novamente em instantes.")
 			return
 		}
 		response.InternalError(c, err)
@@ -144,6 +179,10 @@ func (h *OpenWASessionHandler) CreateSession(c *gin.Context) {
 	if err != nil {
 		if isOpenWAUnavailable(err) {
 			unavailableResponse(c, "OpenWA authentication failed", "Integração WhatsApp (OpenWA) não autenticada ou indisponível neste ambiente")
+			return
+		}
+		if isOpenWATemporarilyUnavailable(err) {
+			temporarilyUnavailableResponse(c, "OpenWA service temporarily unavailable", "O serviço WhatsApp está inicializando ou temporariamente indisponível. Tente novamente em instantes.")
 			return
 		}
 		response.InternalError(c, err)
@@ -191,6 +230,10 @@ func (h *OpenWASessionHandler) DeleteSession(c *gin.Context) {
 		}
 		if isOpenWAUnavailable(err) {
 			unavailableResponse(c, "OpenWA authentication failed", "Integração WhatsApp (OpenWA) não autenticada ou indisponível neste ambiente")
+			return
+		}
+		if isOpenWATemporarilyUnavailable(err) {
+			temporarilyUnavailableResponse(c, "OpenWA service temporarily unavailable", "O serviço WhatsApp está inicializando ou temporariamente indisponível. Tente novamente em instantes.")
 			return
 		}
 		response.InternalError(c, err)

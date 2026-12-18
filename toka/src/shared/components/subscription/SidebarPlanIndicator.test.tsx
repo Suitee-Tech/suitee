@@ -7,7 +7,7 @@ import type { PlatformSubscriptionAccess } from "../../services/platformSubscrip
 const plan = (tier: string, over: Partial<PlatformSubscriptionAccess["plan"]> = {}) => ({
   tier,
   name: tier === "pro" ? "Pro" : tier === "starter" ? "Starter" : "Enterprise",
-  amount_cents: 98700,
+  amount_cents: 9700,
   cycle: "MONTHLY" as const,
   description: "",
   limits: { leads: 1000, properties: 3000, users: 20 },
@@ -65,14 +65,16 @@ describe("planIndicatorView", () => {
     expect(view.detail).not.toContain("Assine o Pro");
   });
 
-  it("usa o singular no último dia do teste e não inventa prazo sem data", () => {
-    expect(planIndicatorView(access({ status: "TRIALING", trial_ends_at: localISO(2026, 10, 7) }), now)!.badge)
-      .toBe("1 dia");
+  it("usa o singular no último dia do teste e destaca urgência nos últimos 3 dias", () => {
+    const oneDay = planIndicatorView(access({ status: "TRIALING", trial_ends_at: localISO(2026, 10, 7) }), now)!;
+    expect(oneDay.badge).toBe("1 dia");
+    expect(oneDay.tone).toBe("warning");
     expect(planIndicatorView(access({ status: "TRIALING", trial_ends_at: localISO(2026, 10, 1) }), now)!.badge)
       .toBe("0 dias");
     const semData = planIndicatorView(access({ status: "TRIALING", trial_ends_at: undefined }), now)!;
     expect(semData.badge).toBe("PRO");
     expect(semData.detail).toContain("no fim do teste");
+    expect(semData.detail).not.toContain("DIMOB");
   });
 
   it("em teste de plano inferior aponta o upgrade", () => {
@@ -93,7 +95,7 @@ describe("planIndicatorView", () => {
     expect(view.label).toBe("Plano Pro");
     expect(view.badge).toBe("PRO");
     expect(view.detail).toContain("Todos os recursos Pro liberados");
-    expect(view.detail).toContain("20 usuários");
+    expect(view.detail).toContain("20 membros");
     expect(view.detail).toContain("1.000 leads");
     expect(view.detail).toContain("3.000 imóveis");
     expect(view.detail).not.toContain("Upgrade");
@@ -104,8 +106,9 @@ describe("planIndicatorView", () => {
     expect(view.kind).toBe("upgrade");
     expect(view.badge).toBe("PRO");
     expect(view.detail).toContain("Starter");
+    expect(view.detail).toContain("WhatsApp");
     expect(view.detail).toContain("portal do cliente");
-    expect(view.detail).toContain("limites 5x maiores");
+    expect(view.detail).toContain("além de limites ampliados");
   });
 
   it("com Enterprise ativo não oferece upgrade (é o topo da escada)", () => {

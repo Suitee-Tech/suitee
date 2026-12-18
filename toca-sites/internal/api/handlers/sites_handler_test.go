@@ -15,6 +15,8 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
+	pkgAuth "github.com/oginoino/toca/pkg/auth"
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-sites/internal/domain/site"
 	"github.com/oginoino/toca/toca-sites/internal/services"
@@ -493,3 +495,51 @@ func newHTTPRecorder() *httptest.ResponseRecorder {
 type badReader struct{}
 
 func (badReader) Read(_ []byte) (int, error) { return 0, http.ErrBodyNotAllowed }
+
+func TestSiteHandler_PublicEntitlementAndCustomSEOGate(t *testing.T) {
+	t.Setenv("INTERNAL_API_KEY", "test-key")
+	s := newSiteSetup()
+	finSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"success": true,
+			"data": map[string]any{
+				"access_control_enabled": true,
+				"entitled":               true,
+				"status":                 "ACTIVE",
+				"features":               []string{"crm", "sites"},
+			},
+		})
+	}))
+	defer finSrv.Close()
+	s.siteSvc.WithFinancialClient(&clients.FinancialClient{BaseClient: clients.NewBaseClient(finSrv.URL)})
+
+	// 1. PublicEntitlement reflete Starter: site_active=true, white_label=false, custom_seo=false, custom_domain=false
+	c, w := newGinContext(http.MethodGet, "/api/v1/sites/internal/public-entitlement?tenant_id="+s.tenantID, nil)
+	c.Set(pkgAuth.CtxInternalAuthKind, pkgAuth.InternalAuthService)
+	c.Set(pkgAuth.CtxInternalAllowedScope, []string{s.tenantID})
+	s.handler.PublicEntitlement(c)
+	if w.Code != http.StatusOK {
+		t.Fatalf("esperado 200, veio %d (%s)", w.Code, w.Body.String())
+	}
+	var env struct {
+		Data services.PublicSiteEntitlement `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &env); err != nil {
+		t.Fatalf("json inválido: %v", err)
+	}
+	if !env.Data.SiteActive || env.Data.WhiteLabel || env.Data.CustomSEO || env.Data.CustomDomain {
+		t.Fatalf("Starter entitlement incorreto: %+v", env.Data)
+	}
+
+	// 2. Starter tentando salvar SEO personalizado deve receber 403 plan_upgrade_required
+	c2, w2 := newGinContext(http.MethodPut, "/api/v1/sites/pages/about", map[string]any{
+		"title":     "Sobre",
+		"seo_title": "Título customizado Pro",
+	})
+	c2.Params = gin.Params{{Key: "key", Value: "about"}}
+	setTenant(c2, s.tenantID)
+	s.handler.UpdatePage(c2)
+	if w2.Code != http.StatusForbidden {
+		t.Fatalf("esperava 403 para SEO custom no Starter, veio %d (%s)", w2.Code, w2.Body.String())
+	}
+}

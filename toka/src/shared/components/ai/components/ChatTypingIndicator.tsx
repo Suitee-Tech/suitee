@@ -12,7 +12,7 @@ export function ChatTypingIndicator({ activeTools }: ChatTypingIndicatorProps) {
 
   return (
     <div className="flex gap-3 sm:gap-4" role="status" aria-label={statusLabel}>
-      <SuiteeIntelligenceMark size="md" live pulse="always" />
+      <SuiteeIntelligenceMark size="md" live pulse="always" fluid />
       <div className="pt-1.5 text-sm space-y-2 min-w-0">
         {activeTools.length > 0 && (
           <div className="flex flex-wrap gap-2 max-w-full overflow-hidden">

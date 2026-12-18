@@ -202,7 +202,9 @@ func main() {
 	// Injeta o CrmClient no MessageService para enriquecimento de channel.info
 	// e atualização de status do lead ao enviar resposta outbound.
 	crmClient := clients.NewCrmClient()
+	finClient := clients.NewFinancialClient()
 	msgService.WithCrmClient(crmClient)
+	msgService.WithFinancialClient(finClient)
 	log.Println("CRM client registered in MessageService")
 
 	// Wiring do OpenWAExternalDispatcher: substitui o NoopExternalDispatcher no
@@ -233,7 +235,8 @@ func main() {
 	}
 
 	openWALeadSvc := service.NewOpenWALeadService(crmClient)
-	openWAWebhookHandler := handlers.NewOpenWAWebhookHandler(msgRepo, msgService, openWALeadSvc, crmClient, inAppService, sessionRepo)
+	openWAWebhookHandler := handlers.NewOpenWAWebhookHandler(msgRepo, msgService, openWALeadSvc, crmClient, inAppService, sessionRepo).
+		WithFinancialClient(finClient)
 	if openWASvc != nil {
 		// Fix S7: injeta openWASvc no webhook handler para que eventos
 		// session.status persistam o novo estado no banco de dados.
@@ -286,6 +289,9 @@ func main() {
 			_ = eventBus.SubscribeWithQueue("toca-comm.auth.password_reset.requested", "auth.password_reset.requested", authEventHandler.HandlePasswordResetRequested)
 			_ = eventBus.SubscribeWithQueue("toca-comm.auth.invitation.created", "auth.invitation.created", authEventHandler.HandleInvitationCreated)
 			_ = eventBus.SubscribeWithQueue("toca-comm.auth.otp.requested", "auth.otp.requested", authEventHandler.HandleOTPRequested)
+			_ = eventBus.SubscribeWithQueue("toca-comm.auth.email_verification.requested", "auth.email_verification.requested", authEventHandler.HandleEmailVerificationRequested)
+			_ = eventBus.SubscribeWithQueue("toca-comm.auth.mfa_code.requested", "auth.mfa_code.requested", authEventHandler.HandleMFACodeRequested)
+			_ = eventBus.SubscribeWithQueue("toca-comm.auth.portal_activation.requested", "auth.portal_activation.requested", authEventHandler.HandlePortalActivationRequested)
 			_ = eventBus.SubscribeWithQueue("toca-comm.auth.client.invited", "auth.client.invited", authEventHandler.HandleClientInvited)
 			_ = eventBus.SubscribeWithQueue("toca-comm.client.visit.requested", "client.visit.requested", authEventHandler.HandleClientVisitRequested)
 

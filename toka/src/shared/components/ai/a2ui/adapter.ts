@@ -3,7 +3,15 @@ import type { SuiteeCardsBlock } from "../ResultCards";
 import { parseA2UIEnvelope, SUITE_CATALOG_ID, A2UI_PROTOCOL_VERSION, type A2UISurfaceState } from "./protocol";
 import { applyEnvelopeToSurfaces } from "./useA2UISurfaces";
 
-const A2UI_FENCE_RE = /```suitee_a2ui\s*([\s\S]*?)```/g;
+const A2UI_FENCE_RE = /```(?:suitee_a2ui|a2ui)\s*([\s\S]*?)```/g;
+const JSON_OR_BARE_FENCE_RE = /```(?:json)?[ \t]*\r?\n([\s\S]*?)```/g;
+const CONTAINER_COMPONENT_TYPES = new Set(["Column", "Row", "Card", "List", "Tabs", "Modal"]);
+const STRICT_CUSTOM_A2UI_COMPONENTS = new Set([
+  "SuiteeMetricCard",
+  "SuiteePropertyCard",
+  "SuiteeChartCard",
+  "SuiteeSensitiveField",
+]);
 
 function normalizeMetricTone(raw: unknown): string | undefined {
   if (typeof raw !== "string") return undefined;
@@ -33,15 +41,18 @@ function normalizeMetricTone(raw: unknown): string | undefined {
 }
 
 function normalizeComponentDef(raw: Record<string, unknown>, idx: number): Record<string, unknown> {
-  const comp: Record<string, unknown> = { ...raw };
-  if (!comp.component && typeof comp.type === "string") {
-    comp.component = comp.type;
-  }
-  if (comp.props && typeof comp.props === "object" && !Array.isArray(comp.props)) {
-    Object.assign(comp, comp.props as Record<string, unknown>);
-    delete comp.props;
+  const propsObj =
+    raw.props && typeof raw.props === "object" && !Array.isArray(raw.props)
+      ? (raw.props as Record<string, unknown>)
+      : null;
+  const comp: Record<string, unknown> = propsObj ? { ...propsObj, ...raw } : { ...raw };
+  delete comp.props;
+  if (!comp.component) {
+    const typeAlias = typeof comp.type === "string" ? comp.type : typeof comp.kind === "string" ? comp.kind : "";
+    if (typeAlias) comp.component = typeAlias;
   }
   delete comp.type;
+  delete comp.kind;
   if (!comp.id || typeof comp.id !== "string") {
     comp.id = `comp_${idx}`;
   }
@@ -51,6 +62,32 @@ function normalizeComponentDef(raw: Record<string, unknown>, idx: number): Recor
     const normTone = normalizeMetricTone(comp.tone);
     if (normTone) comp.tone = normTone;
     if (comp.value === undefined) comp.value = "—";
+  }
+  if (comp.component === "Button") {
+    if (!comp.label && (comp.title || comp.text)) {
+      comp.label = comp.title || comp.text;
+    }
+    if (comp.action && typeof comp.action === "object" && !Array.isArray(comp.action)) {
+      const act = { ...(comp.action as Record<string, unknown>) };
+      if (typeof act.contextPath === "string" && act.contextPath.startsWith("/")) {
+        const ctxObj =
+          act.context && typeof act.context === "object" && !Array.isArray(act.context)
+            ? { ...(act.context as Record<string, unknown>) }
+            : {};
+        if (!ctxObj.openPath && act.name === "open_path") {
+          ctxObj.openPath = act.contextPath;
+          delete act.contextPath;
+        }
+        act.context = ctxObj;
+      }
+      comp.action = act;
+    }
+  }
+  if (comp.component === "Text" && !comp.text) {
+    const txt = comp.content ?? comp.label ?? comp.value;
+    if (typeof txt === "string" || typeof txt === "number") {
+      comp.text = String(txt);
+    }
   }
   if (comp.component === "SuiteePropertyCard") {
     if (!comp.openPath && comp.open_path) comp.openPath = comp.open_path;
@@ -178,6 +215,187 @@ function promoteShorthandEnvelopes(
   return valid;
 }
 
+function ensureRootContainerForComponents(
+  components: Array<Record<string, unknown>>,
+): Array<Record<string, unknown>> {
+  if (components.length <= 1) return components;
+  const hasRootOrContainer = components.some(
+    (c) => c.id === "root" || CONTAINER_COMPONENT_TYPES.has(String(c.component ?? "")),
+  );
+  if (hasRootOrContainer) return components;
+  const childIds = components.map((c) => String(c.id));
+  const allMetrics = components.every((c) => c.component === "SuiteeMetricCard");
+  return [
+    {
+      id: "root",
+      component: allMetrics && childIds.length <= 4 ? "Row" : "Column",
+      children: childIds,
+    },
+    ...components,
+  ];
+}
+
+function normalizeFlatOpName(raw: unknown): "createSurface" | "updateComponents" | "updateDataModel" | "deleteSurface" | null {
+  if (typeof raw !== "string") return null;
+  switch (raw.trim().toLowerCase().replace(/[-_\s]+/g, "")) {
+    case "createsurface":
+      return "createSurface";
+    case "updatecomponents":
+      return "updateComponents";
+    case "updatedatamodel":
+      return "updateDataModel";
+    case "deletesurface":
+      return "deleteSurface";
+    default:
+      return null;
+  }
+}
+
+function promoteFlatOperationEnvelopes(
+  rawList: unknown[],
+  fallbackSurfaceId: string,
+): A2UISurfaceEnvelope[] | null {
+  const hasFlat = rawList.some((item) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return false;
+    const obj = item as Record<string, unknown>;
+    return Boolean(normalizeFlatOpName(obj.type ?? obj.op ?? obj.operation ?? obj.kind));
+  });
+  if (!hasFlat) return null;
+
+  let resolvedSid = fallbackSurfaceId;
+  const valid: A2UISurfaceEnvelope[] = [];
+
+  for (const raw of rawList) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    const obj = raw as Record<string, unknown>;
+    if (obj.createSurface || obj.updateComponents || obj.updateDataModel || obj.deleteSurface) {
+      const env = normalizeEnvelope(obj, resolvedSid);
+      if (!env) return null;
+      resolvedSid = env.surfaceId;
+      valid.push(env);
+      continue;
+    }
+
+    const op = normalizeFlatOpName(obj.type ?? obj.op ?? obj.operation ?? obj.kind);
+    if (!op) return null;
+
+    const rawSid = typeof obj.surfaceId === "string" && obj.surfaceId.trim()
+      ? obj.surfaceId.trim()
+      : typeof obj.surface_id === "string" && obj.surface_id.trim()
+        ? obj.surface_id.trim()
+        : resolvedSid;
+    resolvedSid = rawSid;
+
+    const version = typeof obj.version === "string" && obj.version.trim() ? obj.version.trim() : A2UI_PROTOCOL_VERSION;
+    const catalogId =
+      typeof obj.catalogId === "string" && obj.catalogId.trim()
+        ? obj.catalogId.trim()
+        : typeof obj.catalog_id === "string" && obj.catalog_id.trim()
+          ? obj.catalog_id.trim()
+          : SUITE_CATALOG_ID;
+
+    if (op === "createSurface") {
+      const title =
+        typeof obj.title === "string" && obj.title.trim()
+          ? obj.title.trim()
+          : typeof obj.label === "string" && obj.label.trim()
+            ? obj.label.trim()
+            : undefined;
+      const env = normalizeEnvelope(
+        {
+          version,
+          catalogId,
+          surfaceId: rawSid,
+          createSurface: {
+            surfaceId: rawSid,
+            catalogId,
+            ...(title ? { title } : {}),
+          },
+        },
+        rawSid,
+      );
+      if (!env) return null;
+      valid.push(env);
+
+      if (Array.isArray(obj.components) && obj.components.length > 0) {
+        const compEnv = normalizeEnvelope(
+          {
+            version,
+            catalogId,
+            surfaceId: rawSid,
+            updateComponents: { surfaceId: rawSid, components: obj.components },
+          },
+          rawSid,
+        );
+        if (!compEnv) return null;
+        valid.push(compEnv);
+      }
+      if (obj.data && typeof obj.data === "object" && !Array.isArray(obj.data)) {
+        const dataEnv = normalizeEnvelope(
+          {
+            version,
+            catalogId,
+            surfaceId: rawSid,
+            updateDataModel: {
+              surfaceId: rawSid,
+              path: typeof obj.path === "string" ? obj.path : "/",
+              data: obj.data,
+            },
+          },
+          rawSid,
+        );
+        if (!dataEnv) return null;
+        valid.push(dataEnv);
+      }
+    } else if (op === "updateComponents") {
+      if (!Array.isArray(obj.components) || obj.components.length === 0) return null;
+      const env = normalizeEnvelope(
+        {
+          version,
+          catalogId,
+          surfaceId: rawSid,
+          updateComponents: { surfaceId: rawSid, components: obj.components },
+        },
+        rawSid,
+      );
+      if (!env) return null;
+      valid.push(env);
+    } else if (op === "updateDataModel") {
+      const dataObj = obj.data ?? obj.model ?? obj.contents;
+      if (!dataObj || typeof dataObj !== "object" || Array.isArray(dataObj)) return null;
+      const env = normalizeEnvelope(
+        {
+          version,
+          catalogId,
+          surfaceId: rawSid,
+          updateDataModel: {
+            surfaceId: rawSid,
+            ...(typeof obj.path === "string" && obj.path ? { path: obj.path } : {}),
+            data: dataObj,
+          },
+        },
+        rawSid,
+      );
+      if (!env) return null;
+      valid.push(env);
+    } else if (op === "deleteSurface") {
+      const env = normalizeEnvelope(
+        {
+          version,
+          catalogId,
+          surfaceId: rawSid,
+          deleteSurface: { surfaceId: rawSid },
+        },
+        rawSid,
+      );
+      if (!env) return null;
+      valid.push(env);
+    }
+  }
+
+  return valid.length > 0 ? valid : null;
+}
+
 function normalizeEnvelope(raw: unknown, fallbackSurfaceId: string): A2UISurfaceEnvelope | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const obj = { ...(raw as Record<string, unknown>) };
@@ -196,7 +414,7 @@ function normalizeEnvelope(raw: unknown, fallbackSurfaceId: string): A2UISurface
     const uc = { ...(obj.updateComponents as Record<string, unknown>) };
     if (!uc.surfaceId) uc.surfaceId = sid;
     if (Array.isArray(uc.components)) {
-      uc.components = normalizeComponentList(uc.components);
+      uc.components = ensureRootContainerForComponents(normalizeComponentList(uc.components));
     }
     obj.updateComponents = uc;
   }
@@ -214,57 +432,96 @@ function normalizeEnvelope(raw: unknown, fallbackSurfaceId: string): A2UISurface
   return parseA2UIEnvelope(obj) as A2UISurfaceEnvelope | null;
 }
 
+export function tryParseStrictA2UIPayload(
+  jsonText: string,
+  fallbackSurfaceId = "inline-s0",
+): A2UISurfaceEnvelope[] | null {
+  try {
+    const parsed = JSON.parse(String(jsonText).trim());
+    const list = Array.isArray(parsed) ? parsed : [parsed];
+    if (list.length === 0) return null;
+
+    const looksStrict = list.some((item) => {
+      if (!item || typeof item !== "object" || Array.isArray(item)) return false;
+      const obj = item as Record<string, unknown>;
+      if (obj.createSurface || obj.updateComponents || obj.updateDataModel || obj.deleteSurface) {
+        return true;
+      }
+      if (normalizeFlatOpName(obj.type ?? obj.op ?? obj.operation ?? obj.kind)) {
+        return true;
+      }
+      const compName = String(obj.component ?? obj.type ?? obj.kind ?? "");
+      return STRICT_CUSTOM_A2UI_COMPONENTS.has(compName);
+    });
+    if (!looksStrict) return null;
+
+    return parseA2UIParsedPayload(parsed, fallbackSurfaceId);
+  } catch {
+    return null;
+  }
+}
+
+function parseA2UIParsedPayload(parsed: unknown, fallbackId: string): A2UISurfaceEnvelope[] | null {
+  const list = Array.isArray(parsed) ? parsed : [parsed];
+  const flatPromoted = promoteFlatOperationEnvelopes(list, fallbackId);
+  if (flatPromoted && flatPromoted.length > 0) {
+    return flatPromoted;
+  }
+
+  const validated: A2UISurfaceEnvelope[] = [];
+  let envelopeFailed = false;
+  let currentSid = fallbackId;
+  for (const item of list) {
+    const env = normalizeEnvelope(item, currentSid);
+    if (!env) {
+      envelopeFailed = true;
+      break;
+    }
+    currentSid = env.surfaceId;
+    validated.push(env);
+  }
+  if (!envelopeFailed && validated.length > 0) {
+    return validated;
+  }
+
+  const shorthandObj =
+    !Array.isArray(parsed) && parsed && typeof parsed === "object"
+      ? (parsed as Record<string, unknown>)
+      : null;
+  const shorthandInput =
+    shorthandObj && Array.isArray(shorthandObj.components)
+      ? (shorthandObj.components as unknown[])
+      : list;
+  const explicitSid =
+    shorthandObj && typeof shorthandObj.surfaceId === "string" && shorthandObj.surfaceId.trim()
+      ? shorthandObj.surfaceId.trim()
+      : fallbackId;
+  const explicitTitle =
+    shorthandObj && typeof shorthandObj.title === "string" && shorthandObj.title.trim()
+      ? shorthandObj.title.trim()
+      : undefined;
+  const promoted = promoteShorthandEnvelopes(shorthandInput, explicitSid, explicitTitle);
+  return promoted && promoted.length > 0 ? promoted : null;
+}
+
 export function parseSuiteeA2UIFences(
   content: string | undefined | null,
   surfacePrefix = "inline",
 ): { cleaned: string; envelopes: A2UISurfaceEnvelope[] } {
   const safe = typeof content === "string" ? content : "";
-  if (!safe || !safe.includes("```suitee_a2ui")) {
+  if (!safe || !safe.includes("```")) {
     return { cleaned: safe, envelopes: [] };
   }
 
   const envelopes: A2UISurfaceEnvelope[] = [];
   let idx = 0;
 
-  const cleaned = safe.replace(A2UI_FENCE_RE, (full, jsonText) => {
+  let cleaned = safe.replace(A2UI_FENCE_RE, (full, jsonText) => {
     try {
       const parsed = JSON.parse(String(jsonText).trim());
-      const fallbackId = `${surfacePrefix}-s${idx}`;
-      const list = Array.isArray(parsed) ? parsed : [parsed];
-      const validated: A2UISurfaceEnvelope[] = [];
-      let envelopeFailed = false;
-      for (const item of list) {
-        const env = normalizeEnvelope(item, fallbackId);
-        if (!env) {
-          envelopeFailed = true;
-          break;
-        }
-        validated.push(env);
-      }
-      if (!envelopeFailed && validated.length > 0) {
-        envelopes.push(...validated);
-        idx++;
-        return "";
-      }
-      const shorthandObj =
-        !Array.isArray(parsed) && parsed && typeof parsed === "object"
-          ? (parsed as Record<string, unknown>)
-          : null;
-      const shorthandInput =
-        shorthandObj && Array.isArray(shorthandObj.components)
-          ? (shorthandObj.components as unknown[])
-          : list;
-      const explicitSid =
-        shorthandObj && typeof shorthandObj.surfaceId === "string" && shorthandObj.surfaceId.trim()
-          ? shorthandObj.surfaceId.trim()
-          : fallbackId;
-      const explicitTitle =
-        shorthandObj && typeof shorthandObj.title === "string" && shorthandObj.title.trim()
-          ? shorthandObj.title.trim()
-          : undefined;
-      const promoted = promoteShorthandEnvelopes(shorthandInput, explicitSid, explicitTitle);
-      if (promoted && promoted.length > 0) {
-        envelopes.push(...promoted);
+      const resolved = parseA2UIParsedPayload(parsed, `${surfacePrefix}-s${idx}`);
+      if (resolved && resolved.length > 0) {
+        envelopes.push(...resolved);
         idx++;
         return "";
       }
@@ -272,6 +529,16 @@ export function parseSuiteeA2UIFences(
     } catch {
       return full;
     }
+  });
+
+  cleaned = cleaned.replace(JSON_OR_BARE_FENCE_RE, (full, jsonText) => {
+    const resolved = tryParseStrictA2UIPayload(String(jsonText), `${surfacePrefix}-s${idx}`);
+    if (resolved && resolved.length > 0) {
+      envelopes.push(...resolved);
+      idx++;
+      return "";
+    }
+    return full;
   });
 
   return { cleaned: cleaned.trim(), envelopes };

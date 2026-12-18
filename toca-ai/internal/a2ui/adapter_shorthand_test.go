@@ -123,3 +123,38 @@ func TestExtractAndBuildSurfaces_PreservesExplicitSurfaceIDOnShorthandWrapper(t 
 		t.Fatalf("expected preserved surfaceId and title, got %#v", envs[0])
 	}
 }
+
+func TestExtractAndBuildSurfaces_PromotesFlatTypeOperationEnvelopesAndJSONFence(t *testing.T) {
+	raw := "Resumo.\n\n```json\n" +
+		`[{"type":"createSurface","surfaceId":"pipeline-resumo","title":"Resumo da esteira"},{"type":"updateComponents","surfaceId":"pipeline-resumo","components":[{"type":"SuiteeMetricCard","label":"Negociações ativas","value":"1","tone":"info"},{"type":"SuiteeMetricCard","label":"Propostas","value":"1","tone":"ok"},{"type":"SuiteeMetricCard","label":"Valor da negociação","value":"R$ 3.200.000,00","tone":"ok"}]}]` +
+		"\n```"
+
+	cleaned, envs := ExtractAndBuildSurfaces("flat", raw)
+	if strings.Contains(cleaned, "pipeline-resumo") || strings.Contains(cleaned, "createSurface") {
+		t.Fatalf("expected flat A2UI json fence stripped, got: %s", cleaned)
+	}
+	if len(envs) != 2 {
+		t.Fatalf("expected 2 envelopes (createSurface + updateComponents), got %d", len(envs))
+	}
+	if envs[0].CreateSurface == nil || envs[0].CreateSurface.Title != "Resumo da esteira" {
+		t.Fatalf("expected createSurface title preserved, got %#v", envs[0].CreateSurface)
+	}
+	comps := envs[1].UpdateComponents.Components
+	if len(comps) != 4 || comps[0]["id"] != "root" || comps[0]["component"] != "Row" {
+		t.Fatalf("expected synthesized Row root + 3 SuiteeMetricCard items, got %#v", comps)
+	}
+	if comps[1]["component"] != "SuiteeMetricCard" || comps[1]["id"] != "c0" {
+		t.Fatalf("expected promoted type->component and generated id, got %#v", comps[1])
+	}
+}
+
+func TestExtractAndBuildSurfaces_PreservesNonA2UIJSONFence(t *testing.T) {
+	raw := "Dados:\n```json\n" + `[{"id":"1","title":"Casa Jardins","status":"PENDING"}]` + "\n```"
+	cleaned, envs := ExtractAndBuildSurfaces("non-a2ui", raw)
+	if len(envs) != 0 {
+		t.Fatalf("expected 0 envelopes for plain data JSON fence, got %d", len(envs))
+	}
+	if !strings.Contains(cleaned, "Casa Jardins") {
+		t.Fatalf("expected non-A2UI JSON fence untouched, got %s", cleaned)
+	}
+}

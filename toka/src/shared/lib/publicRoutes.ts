@@ -7,6 +7,7 @@ const EXACT_PUBLIC_ROUTES = new Set([
   "/forgot-password",
   "/reset-password",
   "/invite",
+  "/accept-invite",
   "/privacy",
   "/terms",
   "/portal/privacy",

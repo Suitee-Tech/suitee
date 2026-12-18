@@ -4,6 +4,7 @@ import { RouteErrorFallback } from "./components/RouteErrorFallback";
 import { RouteLoading } from "./components/RouteLoading";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { RequirePermission } from "../shared/components/RequirePermission";
+import { RequirePlanFeature } from "../shared/components/RequirePlanFeature";
 import { NotFoundRoute } from "../apps/admin/adminRouteRegistry";
 import { AdminRoot } from "../apps/admin/AdminRoot";
 import { getAdminLayoutRouteObject } from "../apps/admin/adminRouteRegistry";
@@ -25,7 +26,6 @@ const AdminSessionRootPage = withSuspense(
   lazy(() => import("../apps/admin/AdminSessionRoot").then((m) => ({ default: m.AdminSessionRoot }))),
 );
 const LoginPage = withSuspense(lazy(() => import("./pages/Login").then((m) => ({ default: m.Login }))));
-const NotRegisteredPage = withSuspense(lazy(() => import("./pages/NotRegistered").then((m) => ({ default: m.NotRegistered }))));
 const ForgotPasswordPage = withSuspense(lazy(() => import("./pages/ForgotPassword").then((m) => ({ default: m.ForgotPassword }))));
 const ResetPasswordPage = withSuspense(lazy(() => import("./pages/ResetPassword").then((m) => ({ default: m.ResetPassword }))));
 const AcceptInvitePage = withSuspense(lazy(() => import("./pages/AcceptInvite").then((m) => ({ default: m.AcceptInvite }))));
@@ -43,17 +43,14 @@ export const router = createBrowserRouter([
     Component: AdminRoot,
     errorElement: routeError,
     children: [
-      // Rotas de auto-cadastro não existem — acesso é por convite.
-      // Redireciona para a página explicativa antes de qualquer ProtectedRoute.
-      { path: "/signup", Component: NotRegisteredPage },
-      { path: "/cadastro", Component: NotRegisteredPage },
-      { path: "/register", Component: NotRegisteredPage },
+      { path: "/signup", Component: LoginPage },
+      { path: "/cadastro", Component: LoginPage },
+      { path: "/register", Component: LoginPage },
       { path: "/login", Component: LoginPage },
       { path: "/forgot-password", Component: ForgotPasswordPage },
       { path: "/reset-password", Component: ResetPasswordPage },
       { path: "/invite", Component: AcceptInvitePage },
-      { path: "/company-selection", Component: CompanySelectionPage },
-      { path: "/onboarding", Component: OnboardingPage },
+      { path: "/accept-invite", Component: AcceptInvitePage },
       { path: "/privacy", Component: PrivacyPagePage },
       { path: "/terms", Component: TermsPagePage },
       { path: "/verify", Component: VerifySignaturePage },
@@ -62,6 +59,8 @@ export const router = createBrowserRouter([
         element: <ProtectedRoute />,
         errorElement: routeError,
         children: [
+          { path: "/company-selection", Component: CompanySelectionPage },
+          { path: "/onboarding", Component: OnboardingPage },
           {
             Component: AdminSessionRootPage,
             errorElement: routeError,
@@ -73,7 +72,9 @@ export const router = createBrowserRouter([
                 path: "inteligencia",
                 element: (
                   <RequirePermission permission="ai:use">
-                    <InteligenciaPage />
+                    <RequirePlanFeature feature="intelligence">
+                      <InteligenciaPage />
+                    </RequirePlanFeature>
                   </RequirePermission>
                 ),
                 errorElement: routeError,

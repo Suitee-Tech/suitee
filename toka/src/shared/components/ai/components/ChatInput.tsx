@@ -113,7 +113,7 @@ export function ChatInput({
               rows={1}
               value={input}
               role="combobox"
-              aria-label="Pergunte à Suitee Intelligence"
+              aria-label="Pergunte à Suitee IA"
               aria-autocomplete="list"
               aria-expanded={slashOpen}
               aria-controls={slashOpen ? SLASH_MENU_ID : undefined}

@@ -33,6 +33,7 @@ import { EmptyState } from "../ui/EmptyState";
 import { LoadError } from "../ui/load-error";
 import { Button } from "../ui/button";
 import { PageHeader } from "../ui/page-header";
+import { PlanQuotaBadge } from "../components/subscription/PlanQuotaBadge";
 import { toast } from "sonner";
 import { Can } from "../../lib/permissions/Can";
 import { Tabs, TabsList, TabsTrigger } from "../ui/tabs";
@@ -139,7 +140,8 @@ export function Properties() {
             title="Estoque de Imóveis"
             description="Busque e gerencie os imóveis do portfólio"
           >
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex flex-wrap shrink-0 items-center gap-2">
+              <PlanQuotaBadge resource="properties" />
               <Can anyOf={["properties:write", "properties:capture"]}>
                 <Button onClick={() => setCreateOpen(true)} className="w-full sm:w-auto">
                   <Plus className="w-4 h-4" />

@@ -7,6 +7,7 @@ import { normalizeStorageUrl } from '../media';
 import { isAbortedError } from '../lib/retry';
 import { createHttpClient, unwrapData, type RetryableAxiosRequestConfig } from './httpClient';
 import { isTransientRefreshError, runSessionRefresh } from './sessionRefresh';
+import { dispatchPlanDeniedError } from './planDenied';
 
 export { normalizeStorageUrl } from '../media';
 
@@ -265,10 +266,18 @@ export const refreshAdminAccessToken = (
     return newToken;
   });
 
+const isPublicAuthNoBearerEndpoint = (url: string | undefined): boolean => {
+  const u = String(url ?? "");
+  return /\/auth\/(login|portal\/login|register|refresh|portal\/refresh|otp|portal\/otp|portal\/activation|forgot-password|reset-password|2fa\/(verify|email-code|setup\/)|email\/verify|invitations\/(public|verify))\b/i.test(u);
+};
+
 const isAuthEndpoint = (url: string | undefined): boolean => {
-  const u = String(url ?? '')
-  return /\/auth\/(login|register|refresh|otp|forgot-password|reset-password|invitations)\b/i.test(u)
-}
+  const u = String(url ?? "");
+  return (
+    isPublicAuthNoBearerEndpoint(u) ||
+    /\/auth\/(logout|logout-all|portal\/logout)\b/i.test(u)
+  );
+};
 
 // switch-context / switch-company are authenticated calls that carry a
 // Bearer token — but a 401 from them means the user's context is truly
@@ -284,7 +293,7 @@ const api = createHttpClient({
   timeout: 45000,
   getAccessToken,
   setAccessToken,
-  shouldAttachToken: (config) => !isAuthEndpoint(String(config.url ?? "")),
+  shouldAttachToken: (config) => !isPublicAuthNoBearerEndpoint(String(config.url ?? "")),
   getExtraHeaders: () => {
     const out: Record<string, string | undefined> = {};
     try {
@@ -350,11 +359,12 @@ api.interceptors.response.use(
 
     const status = error?.response?.status;
     const url = String(error?.response?.config?.url ?? originalRequest.url ?? "");
+    const planDenied = dispatchPlanDeniedError(error);
     const ignoredStatuses = originalRequest._ignoreDiagnosticStatuses;
     const isSilent =
       Boolean(originalRequest._silent) ||
       (typeof status === "number" && Array.isArray(ignoredStatuses) && ignoredStatuses.includes(status));
-    const shouldLog = !isSilent && !(status === 400 && /\/auth\/refresh\b/i.test(url));
+    const shouldLog = !isSilent && !planDenied && !(status === 400 && /\/auth\/refresh\b/i.test(url));
     if (shouldLog && typeof status === "number" && status >= 400 && status !== 401) {
       reportClientError(error);
     }

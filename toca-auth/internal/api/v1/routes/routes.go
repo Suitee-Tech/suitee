@@ -12,7 +12,8 @@ import (
 	"github.com/oginoino/toca-auth/internal/api/v1/handlers"
 	"github.com/oginoino/toca-auth/internal/app"
 	redisclient "github.com/oginoino/toca-auth/internal/infrastructure/redis"
-	"github.com/oginoino/toca-auth/internal/infrastructure/supabase"
+	supabaseauth "github.com/oginoino/toca-auth/internal/infrastructure/supabase"
+	"github.com/oginoino/toca-auth/internal/infrastructure/cognito"
 	"github.com/oginoino/toca-auth/internal/repository"
 	"github.com/oginoino/toca-auth/internal/service"
 	"github.com/oginoino/toca/pkg/apidocs"
@@ -91,24 +92,56 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 	tenantSettingsRepo := repository.NewTenantSettingsPostgresRepository(pgDB)
 	groupRepo := repository.NewGroupPostgresRepository(pgDB)
 
-	supabaseClient, err := supabase.NewAuthClientFromEnv()
-	if err != nil {
-		logger.Error("Failed to initialize Supabase Auth client", "error", err.Error())
-		panic(err)
+	// Selecionar backend de autenticação via AUTH_PROVIDER env.
+	// - "cognito"  → Amazon Cognito (produção AWS)
+	// - "supabase" → GoTrue/Supabase (default; desenvolvimento local e autohospedagem)
+	var authProviderClient supabaseauth.Client
+	authProvider := strings.ToLower(strings.TrimSpace(os.Getenv("AUTH_PROVIDER")))
+	if authProvider == "" {
+		authProvider = "supabase"
 	}
 
-	authService := service.NewAuthService(accountRepo, credentialRepo, invitationRepo, preferencesRepo, tenantSettingsRepo, storageService, eventBus, cfg, rdb, supabaseClient, accountServiceRepo, credentialServiceRepo).WithDB(pgDB)
+	switch authProvider {
+	case "cognito":
+		cognitoClient, cognitoErr := cognito.NewAuthClientFromEnv(context.Background())
+		if cognitoErr != nil {
+			logger.Error("Failed to initialize Cognito Auth client", "error", cognitoErr.Error())
+			panic(cognitoErr)
+		}
+		if rdb != nil {
+			cognitoClient.WithRedis(rdb)
+		}
+		authProviderClient = cognitoClient
+		logger.Info("Auth provider: Amazon Cognito")
+	default:
+		supabaseClient, supabaseErr := supabaseauth.NewAuthClientFromEnv()
+		if supabaseErr != nil {
+			logger.Error("Failed to initialize Supabase Auth client", "error", supabaseErr.Error())
+			panic(supabaseErr)
+		}
+		authProviderClient = supabaseClient
+		logger.Info("Auth provider: Supabase GoTrue")
+	}
+
+	authService := service.NewAuthService(accountRepo, credentialRepo, invitationRepo, preferencesRepo, tenantSettingsRepo, storageService, eventBus, cfg, rdb, authProviderClient, accountServiceRepo, credentialServiceRepo).WithDB(pgDB)
+	if rdb != nil {
+		authService.WithMembershipRevoker(rdb)
+	}
 	if clamavAddr := strings.TrimSpace(os.Getenv("CLAMAV_URL")); clamavAddr != "" {
 		authService.WithVirusScanner(virusscan.NewClamAVScanner(clamavAddr))
 	}
 	approvalPolicyService := service.NewApprovalPolicyService(tenantSettingsRepo)
+	securityPolicyService := service.NewSecurityPolicyService(tenantSettingsRepo)
+	authService.WithSecurityPolicyService(securityPolicyService)
+	mfaService := service.NewMFAService(authService, credentialServiceRepo, accountRepo, accountServiceRepo, securityPolicyService, rdb, eventBus)
+	authService.WithMFAService(mfaService)
 
 	regService := service.NewRegistrationService(
 		accountServiceRepo,
-		supabaseClient,
+		authProviderClient,
 		eventBus,
 		cfg,
-	).WithCredentialRepo(credentialServiceRepo)
+	).WithCredentialRepo(credentialServiceRepo).WithRedis(rdb).WithAuthService(authService)
 
 	// A lista de equipe e os avatares dos membros dos grupos precisam ler a
 	// conta/credencial de OUTROS membros — o que a RLS nega ao pool de aplicação
@@ -117,13 +150,15 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 		WithAccountServiceRepo(accountServiceRepo).
 		WithDB(pgDB)
 
+	finClient := clients.NewFinancialClient()
 	companyService := service.NewCompanyService(
 		accountRepo,
 		credentialRepo,
 		groupRepo,
 		groupService,
 	).WithServiceRepos(accountServiceRepo, credentialServiceRepo).
-		WithDB(pgDB)
+		WithDB(pgDB).
+		WithFinancialClient(finClient)
 
 	invitationService := service.NewInvitationService(
 		accountRepo,
@@ -137,7 +172,9 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 		accountServiceRepo,
 		credentialServiceRepo,
 		invitationServiceRepo,
-	).WithDB(pgDB)
+	).WithDB(pgDB).
+		WithFinancialClient(finClient)
+	mfaService.WithPendingInviteHandler(invitationService.AcceptInvitationByToken)
 
 	prefsService := service.NewPreferencesService(
 		preferencesRepo,
@@ -156,6 +193,8 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 	groupHandler := handlers.NewGroupHandler(groupService)
 	auditHandler := handlers.NewAuditHandler()
 	approvalPolicyHandler := handlers.NewApprovalPolicyHandler(approvalPolicyService)
+	securityPolicyHandler := handlers.NewSecurityPolicyHandler(securityPolicyService)
+	mfaHandler := handlers.NewMFAHandler(mfaService, authHandler)
 	// LGPD handler — Issue #475 (Art. 9 direito de acesso). #476 (Art. 18
 	// direito ao esquecimento) virá em PR separado.
 	lgpdHandler := handlers.NewLGPDHandler(authService, prefsService, cfg)
@@ -174,6 +213,8 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 		auth := v1.Group("/auth")
 		{
 			auth.POST("/register", authHandler.Register)
+			auth.POST("/email/verify", authHandler.VerifyEmail)
+			auth.POST("/email/verify/resend", authHandler.ResendEmailVerification)
 			auth.POST("/login", authHandler.Login)
 			auth.POST("/oauth/login", authHandler.OAuthLogin)
 			auth.POST("/refresh", authHandler.RefreshToken)
@@ -186,11 +227,23 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 			// para uma credencial aparecer em /env.js.
 			auth.POST("/reset-password", authHandler.ResetPassword)
 			auth.GET("/invitations/:token", authHandler.GetInvitation)
+			auth.POST("/invitations/:token/send-code", authHandler.SendInvitationVerificationCode)
 			auth.POST("/invitations/:token/accept", authHandler.AcceptPublicInvitation)
 			auth.POST("/otp/request", authHandler.RequestOTP)
 			auth.POST("/otp/verify", authHandler.VerifyOTP)
 
+			// 2FA public challenge & mandatory login setup endpoints
+			auth.POST("/2fa/verify", mfaHandler.VerifyLogin)
+			auth.POST("/2fa/email-code", mfaHandler.SendChallengeEmailCode)
+			auth.POST("/2fa/setup/totp/init", mfaHandler.InitTOTPSetupPublic)
+			auth.POST("/2fa/setup/totp/confirm", mfaHandler.ConfirmTOTPSetupPublic)
+			auth.POST("/2fa/setup/email/request", mfaHandler.RequestEmailSetupPublic)
+			auth.POST("/2fa/setup/email/confirm", mfaHandler.ConfirmEmailSetupPublic)
+
 			// Portal isolated endpoints
+			auth.POST("/portal/login", authHandler.PortalLogin)
+			auth.POST("/portal/activation/request", authHandler.RequestPortalActivation)
+			auth.POST("/portal/activation/confirm", authHandler.ConfirmPortalActivation)
 			auth.POST("/portal/refresh", authHandler.PortalRefreshToken)
 			auth.POST("/portal/logout", authHandler.PortalLogout)
 
@@ -220,6 +273,14 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 				auth.POST("/accept-invite", authHandler.AcceptInvitation)
 				auth.POST("/logout", authHandler.Logout)
 				auth.POST("/logout-all", authHandler.LogoutAll)
+				auth.GET("/2fa/status", mfaHandler.GetStatus)
+				auth.POST("/2fa/totp/init", mfaHandler.InitTOTPSetup)
+				auth.POST("/2fa/totp/confirm", mfaHandler.ConfirmTOTPSetup)
+				auth.POST("/2fa/email/request", mfaHandler.RequestEmailEnable)
+				auth.POST("/2fa/email/confirm", mfaHandler.ConfirmEmailEnable)
+				auth.POST("/2fa/recovery-codes/regenerate", mfaHandler.RegenerateRecoveryCodes)
+				auth.POST("/2fa/disable", mfaHandler.Disable2FA)
+				auth.POST("/security-code/request", mfaHandler.RequestStepUpSecurityCode)
 			}
 		}
 
@@ -326,6 +387,8 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 			settings.PATCH("/preferences", settingsHandler.UpdatePreferences)
 			settings.GET("/approval-policy", pkgAuth.RequirePermission(permissionProvider, "settings:manage_general"), approvalPolicyHandler.GetCurrent)
 			settings.PUT("/approval-policy", pkgAuth.RequirePermission(permissionProvider, "settings:manage_general"), approvalPolicyHandler.UpdateCurrent)
+			settings.GET("/security-policy", securityPolicyHandler.GetCurrent)
+			settings.PUT("/security-policy", pkgAuth.RequirePermission(permissionProvider, "settings:manage_general"), securityPolicyHandler.UpdateCurrent)
 		}
 	}
 

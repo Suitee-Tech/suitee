@@ -532,4 +532,85 @@ describe("A2UI v1.0 Protocol Conformance & Native Surface Renderer", () => {
     fireEvent.click(inadTab);
     expect(screen.getByText("0-30 dias")).toBeInTheDocument();
   });
+
+  it("promotes flat createSurface/updateComponents envelopes in json fence and translates A2UI controls", () => {
+    const rawFlat = [
+      "Resumo da esteira:",
+      "```json",
+      JSON.stringify([
+        {
+          type: "createSurface",
+          surfaceId: "pipeline-resumo",
+          title: "Resumo da esteira",
+        },
+        {
+          type: "updateComponents",
+          surfaceId: "pipeline-resumo",
+          components: [
+            { type: "SuiteeMetricCard", label: "Negociações ativas", value: "1", tone: "info" },
+            { type: "SuiteeMetricCard", label: "Propostas", value: "1", tone: "ok" },
+            { type: "SuiteeMetricCard", label: "Valor da negociação", value: "R$ 3.200.000,00", tone: "ok" },
+          ],
+        },
+      ]),
+      "```",
+    ].join("\n");
+
+    const parsed = parseSuiteeA2UIFences(rawFlat, "flat");
+    expect(parsed.cleaned).toBe("Resumo da esteira:");
+    expect(parsed.envelopes).toHaveLength(2);
+
+    const surfaces = buildA2UISurfacesFromEnvelopes(parsed.envelopes);
+    expect(surfaces).toHaveLength(1);
+    expect(surfaces[0].surfaceId).toBe("pipeline-resumo");
+
+    render(
+      <MemoryRouter>
+        <A2UISurface surface={surfaces[0]} onUpdateData={vi.fn()} onAction={vi.fn()} />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("Resumo da esteira")).toBeInTheDocument();
+    expect(screen.getByText("Negociações ativas")).toBeInTheDocument();
+    expect(screen.getByText("Propostas")).toBeInTheDocument();
+    expect(screen.getByText("R$ 3.200.000,00")).toBeInTheDocument();
+  });
+
+  it("translates A2UI form field labels, button labels, card titles and ChoicePicker options to pt-BR", () => {
+    const raw = [
+      "```a2ui",
+      JSON.stringify([
+        {
+          type: "createSurface",
+          surfaceId: "i18n-s1",
+          title: "Status ACCEPTED",
+        },
+        {
+          type: "updateComponents",
+          surfaceId: "i18n-s1",
+          components: [
+            { id: "root", component: "Column", children: ["f1", "sel1", "btn1"] },
+            { id: "f1", component: "TextField", label: "due_date", valuePath: "/dueDate" },
+            { id: "sel1", component: "ChoicePicker", label: "status", valuePath: "/status", options: ["PENDING", "ACCEPTED"] },
+            { id: "btn1", component: "Button", label: "Confirm", action: { name: "confirm" } },
+          ],
+        },
+      ]),
+      "```",
+    ].join("\n");
+
+    const parsed = parseSuiteeA2UIFences(raw, "i18n");
+    expect(parsed.envelopes).toHaveLength(2);
+    const surfaces = buildA2UISurfacesFromEnvelopes(parsed.envelopes);
+
+    render(
+      <MemoryRouter>
+        <A2UISurface surface={surfaces[0]} onUpdateData={vi.fn()} onAction={vi.fn()} />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("Vencimento")).toBeInTheDocument();
+    expect(screen.getByText("Status")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Confirmar" })).toBeInTheDocument();
+  });
 });

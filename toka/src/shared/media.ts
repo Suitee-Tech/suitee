@@ -81,6 +81,12 @@ export const normalizeStorageUrl = (url: string | null | undefined): string => {
   if (!parsed || !isStoragePath(parsed.pathname)) return raw;
   if (parsed.pathname.startsWith(AUTHENTICATED_OBJECT_PREFIX)) return "";
 
+  // Com STORAGE_PROVIDER=s3, as URLs já vêm com o host S3 correto —
+  // nenhuma reescrita de host é necessária. Com Supabase (padrão local),
+  // reescreve o host interno para o host público configurado.
+  const storageProvider = getEnv("VITE_STORAGE_PROVIDER") ?? "supabase";
+  if (storageProvider === "s3") return raw;
+
   const publicProjectUrl = configuredUrl("VITE_SUPABASE_URL");
   if (!publicProjectUrl) return raw;
 

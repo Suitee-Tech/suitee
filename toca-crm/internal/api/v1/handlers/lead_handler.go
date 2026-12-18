@@ -15,6 +15,7 @@ import (
 	"github.com/oginoino/toca/pkg/clients"
 	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/logger"
+	pkgmw "github.com/oginoino/toca/pkg/middleware"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-crm/internal/api/v1/dto"
@@ -65,6 +66,14 @@ type LeadHandler struct {
 	rouletteService    *service.LeadRouletteService
 	slaService         *service.LeadSLAService
 	permissionProvider auth.PermissionProvider
+	financialClient    *clients.FinancialClient
+}
+
+// WithFinancialClient configures the platform subscription client used to enforce
+// plan lead quotas before creating new leads.
+func (h *LeadHandler) WithFinancialClient(c *clients.FinancialClient) *LeadHandler {
+	h.financialClient = c
+	return h
 }
 
 // WithPermissionProvider injeta o provider do catálogo. Usado para decisões que
@@ -142,6 +151,10 @@ func (h *LeadHandler) Create(c *gin.Context) {
 		// "sem tenant" em "meu próprio id como tenant" — escopo inventado no cliente
 		// para um recurso que é da empresa. Sem tenant, a resposta é 403.
 		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	if !pkgmw.CheckPlanQuota(c, h.financialClient, tenantID, "leads", "Não foi possível confirmar o limite de leads do seu plano.") {
 		return
 	}
 
