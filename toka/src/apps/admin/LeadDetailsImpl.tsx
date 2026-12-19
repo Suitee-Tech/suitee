@@ -96,7 +96,7 @@ import { commissionService, type Commission } from "../../shared/services/commis
 import { maintenanceService, type MaintenanceTicket } from "../../shared/services/maintenance.service";
 import { unwrapApiData } from "../../shared/services/api";
 import { collectPages } from "../../shared/services/collectPages";
-import { formatBRL, formatLeadDate } from "../../shared/lib/leads/format";
+import { formatBRL, formatLeadDate, isInternalPlaceholderEmail } from "../../shared/lib/leads/format";
 import { leadStatusLabel } from "../../shared/lib/leads/labels";
 import { resolveContractCommissionPct, resolveLeadChargeAmount } from "./leadFinancialReferences";
 import { NativeSelect } from "../../shared/ui/native-select";
@@ -124,6 +124,7 @@ const SOURCE_LABELS: Record<string, string> = {
   Site: "Site",
   Indicacao: "Indicação",
   "Redes Sociais": "Redes Sociais",
+  WhatsApp: "WhatsApp",
   Manual: "Manual",
   Campanha: "Campanha",
   Outros: "Outros",
@@ -153,7 +154,7 @@ export function LeadDetails() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { user } = useAuthUser();
-  const { leads, updateLead, updateLeadStatus } = useLeadsContext();
+  const { leads, updateLead, updateLeadStatus, deleteLead } = useLeadsContext();
   const { agents } = useAgentsContext();
   const { deals } = useEsteiraDeals();
   const { properties } = usePropertiesContext();
@@ -219,6 +220,8 @@ export function LeadDetails() {
   const [disqualifyReason, setDisqualifyReason] = useState("Sem renda comprovada");
   const [disqualifyNote, setDisqualifyNote] = useState("");
   const [isDisqualifying, setIsDisqualifying] = useState(false);
+  const [isDeleteOpen, setIsDeleteOpen] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [isInvitingClient, setIsInvitingClient] = useState(false);
 
   const [editInterest, setEditInterest] = useState<LeadPropertyInterest>({});
@@ -434,6 +437,7 @@ export function LeadDetails() {
     Site: "WEBSITE",
     Indicacao: "REFERRAL",
     "Redes Sociais": "SOCIAL",
+    WhatsApp: "WHATSAPP",
     Manual: "MANUAL",
     Campanha: "CAMPAIGN",
     Outros: "OTHER",
@@ -525,6 +529,21 @@ export function LeadDetails() {
       toast.error("Erro ao desqualificar o lead.");
     } finally {
       setIsDisqualifying(false);
+    }
+  };
+
+  const handleDeleteLead = async () => {
+    if (!id) return;
+    setIsDeleting(true);
+    try {
+      await deleteLead(id);
+      setIsDeleteOpen(false);
+      toast.success("Lead excluído com sucesso!");
+      navigate("/leads");
+    } catch {
+      // LeadsContext exibe a mensagem específica (ex.: vínculo com negócio ativo).
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -750,6 +769,16 @@ export function LeadDetails() {
                               <span>Desqualificar lead</span>
                             </Button>
                           )}
+                          {can("leads:write") && (
+                            <Button
+                              variant="ghost"
+                              onClick={() => setIsDeleteOpen(true)}
+                              className="w-full justify-start text-status-critical hover:text-status-critical"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                              <span>Excluir lead</span>
+                            </Button>
+                          )}
                         </PopoverContent>
                       </Popover>
                     )}
@@ -947,12 +976,17 @@ export function LeadDetails() {
                         {isEditing ? (
                           <input
                             type="email"
-                            value={lead.email}
+                            value={isInternalPlaceholderEmail(lead.email) ? "" : lead.email}
+                            placeholder={isInternalPlaceholderEmail(lead.email) ? "Informe o e-mail do contato" : undefined}
                             onChange={(e) => setLead({ ...lead, email: e.target.value })}
                             className="w-full text-sm font-medium text-foreground bg-muted border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-primary-500"
                           />
                         ) : (
-                          <p className="text-sm font-bold text-foreground">{lead.email || "Não compartilhado"}</p>
+                          <p className="text-sm font-bold text-foreground">
+                            {isInternalPlaceholderEmail(lead.email)
+                              ? "Não informado (WhatsApp)"
+                              : lead.email || "Não compartilhado"}
+                          </p>
                         )}
                       </div>
                       <div>
@@ -1571,6 +1605,25 @@ export function LeadDetails() {
               </button>
               <button onClick={handleDisqualify} disabled={isDisqualifying} className="px-4 py-2 bg-status-critical text-white text-sm font-bold rounded-lg hover:bg-status-critical/90 disabled:opacity-50 transition-colors">
                 {isDisqualifying ? "Desqualificando..." : "Desqualificar"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isDeleteOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => { if (!isDeleting) setIsDeleteOpen(false); }}>
+          <div className="bg-card rounded-2xl shadow-xl w-full max-w-md p-6" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-lg font-bold text-foreground mb-1">Excluir lead</h3>
+            <p className="text-sm text-muted-foreground mb-4">
+              Tem certeza que deseja excluir o lead <strong>{lead.name}</strong>? Ele será removido da lista e o registro ficará preservado na auditoria. Leads vinculados a negócios ativos não podem ser excluídos.
+            </p>
+            <div className="flex justify-end gap-2 mt-2">
+              <button onClick={() => setIsDeleteOpen(false)} disabled={isDeleting} className="px-4 py-2 bg-card border border-border text-foreground text-sm font-bold rounded-lg hover:bg-muted disabled:opacity-50 transition-colors">
+                Cancelar
+              </button>
+              <button onClick={handleDeleteLead} disabled={isDeleting} className="px-4 py-2 bg-status-critical text-white text-sm font-bold rounded-lg hover:bg-status-critical/90 disabled:opacity-50 transition-colors">
+                {isDeleting ? "Excluindo..." : "Excluir lead"}
               </button>
             </div>
           </div>

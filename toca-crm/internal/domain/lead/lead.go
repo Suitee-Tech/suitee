@@ -40,6 +40,7 @@ const (
 	LeadSourceZAP      LeadSource = "ZAP_IMOVEIS"
 	LeadSourceOLX      LeadSource = "OLX_GRUPO_ZAP"
 	LeadSourceVivaReal LeadSource = "VIVAREAL"
+	LeadSourceWhatsApp LeadSource = "WHATSAPP"
 )
 
 type AuthMetadata struct {
@@ -230,6 +231,17 @@ func normalizeLeadName(name string) (string, error) {
 	return clean, nil
 }
 
+// NormalizeWhatsAppLeadName normaliza nomes vindos do WhatsApp/OpenWA (contas
+// comerciais monônimas como "Empresa Exemplo", marcas com números ou nomes de exibição
+// sem sobrenome). Mantém fallback legível quando o valor é vazio ou curto.
+func NormalizeWhatsAppLeadName(name string) string {
+	clean := validation.SanitizePersonName(name)
+	if len([]rune(clean)) < 2 {
+		return "Contato via WhatsApp"
+	}
+	return clean
+}
+
 // AddHistory adds a new history entry to the lead
 func (l *Lead) AddHistory(action LeadAction, userID string, details string, oldStatus, newStatus *LeadStatus) {
 	entry := LeadHistory{
@@ -286,9 +298,14 @@ type RecommendedPropertySnapshot struct {
 func NewLeadWithOptionalTenant(name, email, phone string, avatar string, source LeadSource, status LeadStatus, propertyInterest *LeadProperty, assignedBrokerID string, tenantID string) (*Lead, error) {
 	now := time.Now()
 
-	name, err := normalizeLeadName(name)
-	if err != nil {
-		return nil, err
+	var err error
+	if source == LeadSourceWhatsApp {
+		name = NormalizeWhatsAppLeadName(name)
+	} else {
+		name, err = normalizeLeadName(name)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if status == "" {
 		status = LeadStatusNew

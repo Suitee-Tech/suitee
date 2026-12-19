@@ -12,6 +12,8 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -20,6 +22,15 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+func resolvePoolMaxConns() int32 {
+	if raw := strings.TrimSpace(os.Getenv("DOCUMENSO_DB_MAX_CONNS")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n >= 1 && n <= 20 {
+			return int32(n)
+		}
+	}
+	return 3
+}
+
 // NewPool abre um pool limitado de conexões para o Postgres do Documenso,
 // evitando abrir e fechar conexões TCP/TLS a cada requisição de download/certificação.
 func NewPool(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
@@ -27,7 +38,7 @@ func NewPool(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
 	if err != nil {
 		return nil, err
 	}
-	cfg.MaxConns = 6
+	cfg.MaxConns = resolvePoolMaxConns()
 	cfg.MinConns = 0
 	cfg.MaxConnLifetime = 30 * time.Minute
 	cfg.MaxConnIdleTime = 5 * time.Minute

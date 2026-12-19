@@ -11,6 +11,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"sort"
 	"strings"
 	"time"
 
@@ -401,16 +402,140 @@ func (s *LeadService) findDuplicateLead(ctx context.Context, tenantID, currentID
 		return nil, ""
 	}
 	if strings.TrimSpace(phone) != "" {
-		if existing, err := s.repo.GetByPhone(ctx, tenantID, phone); err == nil && existing != nil && existing.ID != currentID {
+		getByPhone := s.repo.GetByPhone
+		if sr, ok := s.repo.(internalPhoneLookupRepo); ok {
+			getByPhone = sr.GetByPhoneService
+		}
+		if existing, err := getByPhone(ctx, tenantID, phone); err == nil && existing != nil && existing.ID != currentID {
 			return existing, "phone"
 		}
 	}
 	if trimmedEmail := strings.TrimSpace(email); trimmedEmail != "" {
-		if existing, err := s.repo.GetByEmail(ctx, tenantID, trimmedEmail); err == nil && existing != nil && existing.ID != currentID {
+		getByEmail := s.repo.GetByEmail
+		if sr, ok := s.repo.(internalEmailLookupRepo); ok {
+			getByEmail = sr.GetByEmailService
+		}
+		if existing, err := getByEmail(ctx, tenantID, trimmedEmail); err == nil && existing != nil && existing.ID != currentID {
 			return existing, "email"
 		}
 	}
 	return nil, ""
+}
+
+// canonicalLeadPhoneLockKey normaliza o telefone para uma única chave de lock
+// transacional (ex.: +5511900000001, 5511900000001 e 551130000001 colidem no
+// mesmo lock, impedindo duplicação em rajadas concorrentes).
+func canonicalLeadPhoneLockKey(raw string) string {
+	cleaned := strings.TrimSpace(raw)
+	if cleaned == "" {
+		return ""
+	}
+	if norm, err := pkgvalidation.NormalizeWhatsAppPhone(cleaned); err == nil {
+		return norm
+	}
+	var b strings.Builder
+	for _, r := range cleaned {
+		if r >= '0' && r <= '9' {
+			b.WriteRune(r)
+		}
+	}
+	if b.Len() > 0 {
+		return "+" + b.String()
+	}
+	return strings.ToLower(cleaned)
+}
+
+// sortedLeadDedupLockKeys devolve as chaves de advisory lock em ordem
+// determinística para evitar deadlocks quando duas requisições competem pelos
+// mesmos telefone e e-mail.
+func sortedLeadDedupLockKeys(tenantID, phone, email string) []string {
+	tid := strings.TrimSpace(tenantID)
+	if tid == "" {
+		return nil
+	}
+	seen := make(map[string]struct{}, 2)
+	keys := make([]string, 0, 2)
+	add := func(k string) {
+		if k == "" {
+			return
+		}
+		if _, ok := seen[k]; ok {
+			return
+		}
+		seen[k] = struct{}{}
+		keys = append(keys, k)
+	}
+	if pk := canonicalLeadPhoneLockKey(phone); pk != "" {
+		add("crm.lead.phone:" + tid + ":" + pk)
+	}
+	if em := strings.ToLower(strings.TrimSpace(email)); em != "" {
+		add("crm.lead.email:" + tid + ":" + em)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func acquireLeadDedupLocks(ctx context.Context, tx *sqlx.Tx, tenantID, phone, email string) error {
+	for _, key := range sortedLeadDedupLockKeys(tenantID, phone, email) {
+		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, key); err != nil {
+			return fmt.Errorf("acquire lead dedup lock: %w", err)
+		}
+	}
+	return nil
+}
+
+func findDuplicateLeadInTx(ctx context.Context, tx *sqlx.Tx, tenantID, currentID, phone, email string) (*lead.Lead, string, error) {
+	if strings.TrimSpace(phone) != "" {
+		variants := pkgvalidation.PhoneLookupVariants(phone)
+		if len(variants) == 0 {
+			variants = []string{strings.TrimSpace(phone)}
+		}
+		var metadata []byte
+		err := tx.QueryRowContext(ctx, `
+			SELECT metadata
+			FROM crm.leads
+			WHERE tenant_id = $1
+			  AND deleted_at IS NULL
+			  AND id <> $2
+			  AND (metadata->>'Phone') = ANY($3)
+			ORDER BY created_at ASC
+			LIMIT 1
+		`, tenantID, currentID, variants).Scan(&metadata)
+		if err == nil {
+			var existing lead.Lead
+			if uErr := json.Unmarshal(metadata, &existing); uErr != nil {
+				return nil, "", uErr
+			}
+			return &existing, "phone", nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return nil, "", fmt.Errorf("check duplicate lead phone in tx: %w", err)
+		}
+	}
+	if trimmedEmail := strings.TrimSpace(email); trimmedEmail != "" {
+		var metadata []byte
+		err := tx.QueryRowContext(ctx, `
+			SELECT metadata
+			FROM crm.leads
+			WHERE tenant_id = $1
+			  AND deleted_at IS NULL
+			  AND id <> $2
+			  AND LOWER(COALESCE(metadata->>'Email', '')) = LOWER($3)
+			ORDER BY created_at ASC
+			LIMIT 1
+		`, tenantID, currentID, trimmedEmail).Scan(&metadata)
+		if err == nil {
+			var existing lead.Lead
+			if uErr := json.Unmarshal(metadata, &existing); uErr != nil {
+				return nil, "", uErr
+			}
+			return &existing, "email", nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return nil, "", fmt.Errorf("check duplicate lead email in tx: %w", err)
+		}
+	}
+	return nil, "", nil
 }
 
 // ErrInvalidLeadStatus is returned when an internal caller supplies an unknown lead status.
@@ -418,6 +543,10 @@ var ErrInvalidLeadStatus = errors.New("invalid lead status")
 
 type internalPhoneLookupRepo interface {
 	GetByPhoneService(ctx context.Context, tenantID, phone string) (*lead.Lead, error)
+}
+
+type internalEmailLookupRepo interface {
+	GetByEmailService(ctx context.Context, tenantID, email string) (*lead.Lead, error)
 }
 
 type internalPatchRepo interface {
@@ -508,6 +637,17 @@ func (s *LeadService) Create(ctx context.Context, l *lead.Lead) error {
 			}
 			if l.TenantID == "" {
 				return fmt.Errorf("tenant ID is required")
+			}
+
+			// Serializa criações concorrentes por (tenant, telefone/email) entre
+			// todas as réplicas do toca-crm antes de validar e inserir.
+			if err := acquireLeadDedupLocks(ctx, tx, l.TenantID, l.Phone, l.Email); err != nil {
+				return err
+			}
+			if existing, field, dupErr := findDuplicateLeadInTx(ctx, tx, l.TenantID, l.ID, l.Phone, l.Email); dupErr != nil {
+				return dupErr
+			} else if existing != nil {
+				return &DuplicateLeadError{Field: field, Existing: existing}
 			}
 
 			metadata, _ := json.Marshal(l)
@@ -759,6 +899,81 @@ func (s *LeadService) UpdateInternalStatus(ctx context.Context, tenantID, leadID
 			AssignedBrokerID: l.AssignedBrokerID,
 			ContactedAt:      now.Format(time.RFC3339),
 		})
+	}
+	return patched, ok, nil
+}
+
+// InternalLeadProfilePatch carries optional enrichment fields sent by trusted
+// internal services (e.g., toca-comm with OpenWA contact metadata). Only empty
+// or generic placeholder fields are populated; operator-edited data is preserved.
+type InternalLeadProfilePatch struct {
+	Name        string
+	CompanyName string
+	Avatar      string
+	Source      string
+	Note        string
+}
+
+func isPlaceholderWhatsAppName(name string) bool {
+	clean := strings.TrimSpace(name)
+	return clean == "" || strings.EqualFold(clean, "Contato via WhatsApp")
+}
+
+// EnrichInternalProfile fills blank or generic placeholder fields on a lead
+// without overwriting values already customized by an operator.
+func (s *LeadService) EnrichInternalProfile(ctx context.Context, tenantID, leadID string, req InternalLeadProfilePatch) (*lead.Lead, bool, error) {
+	l, err := s.GetByIDForTenant(ctx, tenantID, leadID)
+	if err == nil && l == nil {
+		l, err = s.repo.GetByID(ctx, tenantID, leadID)
+	}
+	if err != nil || l == nil {
+		return nil, false, fmt.Errorf("lead not found")
+	}
+
+	updates := map[string]interface{}{}
+	cleanName := lead.NormalizeWhatsAppLeadName(req.Name)
+	if !isPlaceholderWhatsAppName(cleanName) && isPlaceholderWhatsAppName(l.Name) {
+		updates["Name"] = cleanName
+		l.Name = cleanName
+	}
+	if company := strings.TrimSpace(req.CompanyName); company != "" && strings.TrimSpace(l.CompanyName) == "" {
+		updates["CompanyName"] = company
+		l.CompanyName = company
+	}
+	if avatar := strings.TrimSpace(req.Avatar); avatar != "" && strings.TrimSpace(l.Avatar) == "" {
+		updates["Avatar"] = avatar
+		l.Avatar = avatar
+	}
+	if strings.EqualFold(strings.TrimSpace(req.Source), "whatsapp") &&
+		(l.Source == "" || (strings.EqualFold(string(l.Source), "whatsapp") && l.Source != lead.LeadSourceWhatsApp)) {
+		updates["Source"] = string(lead.LeadSourceWhatsApp)
+		l.Source = lead.LeadSourceWhatsApp
+	}
+	if note := strings.TrimSpace(req.Note); note != "" && len(updates) > 0 {
+		alreadyRecorded := false
+		for _, h := range l.History {
+			if h.Action == lead.LeadActionNote && h.UserID == "system" && strings.Contains(h.Details, "Origem: WhatsApp") {
+				alreadyRecorded = true
+				break
+			}
+		}
+		if !alreadyRecorded {
+			l.AddHistory(lead.LeadActionNote, "system", note, nil, nil)
+			updates["History"] = l.History
+		}
+	}
+
+	if len(updates) == 0 {
+		return l, false, nil
+	}
+
+	patchFn := s.repo.Patch
+	if sr, ok := s.repo.(internalPatchRepo); ok {
+		patchFn = sr.PatchService
+	}
+	patched, ok, err := patchFn(ctx, leadID, tenantID, nil, updates)
+	if err != nil {
+		return nil, false, err
 	}
 	return patched, ok, nil
 }

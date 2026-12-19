@@ -52,7 +52,8 @@ export function MessageBubble({
   longPressTarget,
   longPress,
 }: MessageBubbleProps) {
-  const isMe = msg.sender_id === userId;
+  const isWhatsAppSelf = msg.sender_id === "openwa:self";
+  const isMe = msg.sender_id === userId || isWhatsAppSelf;
   const isPinned = msg.is_pinned;
 
   return (
@@ -167,6 +168,7 @@ export function MessageBubble({
               )}
             >
               {msg.is_edited && <span className="italic">editada</span>}
+              {isWhatsAppSelf && <span className="italic opacity-80">via WhatsApp</span>}
               {formatMessageTime(msg.sent_at)}
               {isMe && (msg.read_by.length > 1 ? <CheckCheck className="w-3.5 h-3.5 text-primary-200" /> : <Check className="w-3.5 h-3.5" />)}
             </span>

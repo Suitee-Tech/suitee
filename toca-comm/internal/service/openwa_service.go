@@ -28,6 +28,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -49,14 +51,25 @@ const (
 	openwaSessionCachePrefix = "openwa:session:"
 )
 
+// defaultOpenWAWebhookEvents lista os eventos assinados no webhook por tenant.
+// Inclui message.sent para sincronizar mensagens enviadas diretamente pelo
+// aparelho WhatsApp (deduplicadas contra ecos do painel via external_id).
+var defaultOpenWAWebhookEvents = []string{
+	"message.received",
+	"message.sent",
+	"session.status",
+	"session.authenticated",
+}
+
 // OpenWAService — dispatcher concreto sobre o OpenWA REST.
 // Quando client é nil, todas as chamadas retornam ErrOpenWANotConfigured —
 // permite ao caller fazer fallback sem verificação prévia.
 type OpenWAService struct {
-	client      *clients.OpenWAClient
-	sessionRepo repository.WhatsAppSessionRepository
-	eventRepo   repository.WhatsAppSessionEventRepository
-	redis       *redis.Client
+	client        *clients.OpenWAClient
+	sessionRepo   repository.WhatsAppSessionRepository
+	eventRepo     repository.WhatsAppSessionEventRepository
+	redis         *redis.Client
+	webhookSynced sync.Map // tenantID → bool (evita PUT repetido por processo)
 }
 
 // OpenWAServiceConfig — parametriza o construtor explícito (testes e main.go).
@@ -250,6 +263,12 @@ func (s *OpenWAService) GetSessionStatus(ctx context.Context, tenantID string) (
 		}
 	}
 
+	// Garante que sessões já conectadas antes do deploy recebam novos eventos
+	// (ex.: message.sent) sem obrigar novo pareamento por QR Code.
+	if sess.Status == clients.OpenWASessionStatusConnected && strings.TrimSpace(os.Getenv("OPENWA_WEBHOOK_URL")) != "" {
+		s.EnsureWebhook(ctx, tenantID)
+	}
+
 	return sess, nil
 }
 
@@ -271,32 +290,13 @@ func (s *OpenWAService) CreateSession(ctx context.Context, tenantID string) (*cl
 		"has_qr", sess.QRCode != "",
 	)
 
-	// Registrar webhook inbound automaticamente após criar a sessão.
+	// Registrar webhook inbound/outbound automaticamente após criar a sessão.
 	// Falha não-bloqueante: a sessão funciona para outbound mesmo sem webhook.
-	webhookURL := os.Getenv("OPENWA_WEBHOOK_URL")
-	if webhookURL == "" {
-		// fallback para o endereço interno padrão do compose
-		webhookURL = "http://toca-comm:8086/api/v1/webhooks/openwa"
-	}
-	webhookSecret := os.Getenv("OPENWA_WEBHOOK_SECRET")
-	webhookID, registerErr := s.client.RegisterWebhook(ctx, tenantID, webhookURL, webhookSecret, []string{
-		"message.received",
-		"session.status",
-		"session.authenticated",
-	})
-	if registerErr != nil {
-		logger.WarnContext(ctx, "openwa.create_session: webhook registration failed (inbound disabled)",
-			"tenant_id", tenantID,
-			"webhook_url", webhookURL,
-			"error", registerErr.Error(),
-		)
-		webhookID = ""
+	webhookID, webhookOK := s.registerWebhook(ctx, tenantID, "openwa.create_session")
+	if webhookOK {
+		s.webhookSynced.Store(tenantID, true)
 	} else {
-		logger.InfoContext(ctx, "openwa.create_session: webhook registered",
-			"tenant_id", tenantID,
-			"webhook_url", webhookURL,
-			"webhook_id", webhookID,
-		)
+		s.webhookSynced.Delete(tenantID)
 	}
 
 	// Persistir no DB (best-effort).
@@ -340,7 +340,8 @@ func (s *OpenWAService) DeleteSession(ctx context.Context, tenantID string) erro
 	// Registrar evento de deleção (best-effort).
 	s.recordEvent(ctx, tenantID, message.WhatsAppSessionEventDeleted, "DISCONNECTED", "", nil)
 
-	// Invalidar cache Redis.
+	// Invalidar cache Redis e marcação de webhook sincronizado.
+	s.webhookSynced.Delete(tenantID)
 	if s.redis != nil {
 		s.deleteSessionCache(ctx, tenantID)
 	}
@@ -379,6 +380,58 @@ func (s *OpenWAService) UpdateSessionStatus(ctx context.Context, tenantID string
 			s.deleteSessionCache(ctx, tenantID)
 		}
 	}
+	if sess.Status == clients.OpenWASessionStatusConnected && strings.TrimSpace(os.Getenv("OPENWA_WEBHOOK_URL")) != "" {
+		s.EnsureWebhook(ctx, tenantID)
+	}
+}
+
+// EnsureWebhook sincroniza de forma idempotente (uma vez por tenant por processo)
+// os eventos do webhook no OpenWA — garante que sessões já conectadas recebam
+// message.sent sem exigir novo scan de QR Code.
+func (s *OpenWAService) EnsureWebhook(ctx context.Context, tenantID string) {
+	if !s.IsConfigured() || tenantID == "" {
+		return
+	}
+	if _, loaded := s.webhookSynced.LoadOrStore(tenantID, true); loaded {
+		return
+	}
+	syncCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	if _, ok := s.registerWebhook(syncCtx, tenantID, "openwa.ensure_webhook"); !ok {
+		s.webhookSynced.Delete(tenantID)
+	}
+}
+
+func (s *OpenWAService) registerWebhook(ctx context.Context, tenantID, logPrefix string) (string, bool) {
+	webhookURL := os.Getenv("OPENWA_WEBHOOK_URL")
+	if webhookURL == "" {
+		// fallback para o endereço interno padrão do compose
+		webhookURL = "http://toca-comm:8086/api/v1/webhooks/openwa"
+	}
+	webhookSecret := os.Getenv("OPENWA_WEBHOOK_SECRET")
+	webhookID, registerErr := s.client.RegisterWebhook(ctx, tenantID, webhookURL, webhookSecret, defaultOpenWAWebhookEvents)
+	if registerErr != nil {
+		logger.WarnContext(ctx, logPrefix+": webhook registration failed",
+			"tenant_id", tenantID,
+			"webhook_url", webhookURL,
+			"error", registerErr.Error(),
+		)
+		return "", false
+	}
+	logger.InfoContext(ctx, logPrefix+": webhook registered",
+		"tenant_id", tenantID,
+		"webhook_url", webhookURL,
+		"webhook_id", webhookID,
+	)
+	return webhookID, true
+}
+
+// GetContact busca metadados enriquecidos do contato no OpenWA (best-effort).
+func (s *OpenWAService) GetContact(ctx context.Context, tenantID, contactID string) (*clients.OpenWAContact, error) {
+	if !s.IsConfigured() {
+		return nil, nil
+	}
+	return s.client.GetContact(ctx, tenantID, contactID)
 }
 
 // ResolveContactPhone resolve um JID @lid para telefone MSISDN na sessão do tenant.

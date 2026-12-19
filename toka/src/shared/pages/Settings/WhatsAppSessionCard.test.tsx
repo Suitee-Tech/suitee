@@ -153,4 +153,20 @@ describe("WhatsAppSessionCard", () => {
     ).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Tentar novamente/i })).toBeInTheDocument();
   });
+
+  it("exibe copy clara sobre conversas em Mensagens quando conectado", async () => {
+    vi.mocked(whatsAppSessionService.getSession).mockResolvedValue({
+      status: "CONNECTED",
+      phone: "+5564999990000",
+    });
+
+    render(<WhatsAppSessionCard />);
+
+    expect(
+      await screen.findByText(/abrem uma nova conversa em Mensagens\./i)
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/canal de suporte/i)
+    ).not.toBeInTheDocument();
+  });
 });

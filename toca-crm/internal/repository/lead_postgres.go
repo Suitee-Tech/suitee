@@ -100,8 +100,17 @@ func (r *leadPostgresRepository) GetByID(ctx context.Context, tenantID, id strin
 }
 
 func (r *leadPostgresRepository) GetByEmail(ctx context.Context, tenantID, email string) (*lead.Lead, error) {
-	var metadata []byte
-	err := r.db.QueryRowContext(ctx, `
+	return r.getByEmail(ctx, tenantID, email, false)
+}
+
+// GetByEmailService resolve o lead por e-mail usando o pool de serviço (ignora
+// RLS para chamadas internas autenticadas via X-Internal-Key).
+func (r *leadPostgresRepository) GetByEmailService(ctx context.Context, tenantID, email string) (*lead.Lead, error) {
+	return r.getByEmail(ctx, tenantID, email, true)
+}
+
+func (r *leadPostgresRepository) getByEmail(ctx context.Context, tenantID, email string, service bool) (*lead.Lead, error) {
+	const q = `
 		SELECT metadata
 		FROM crm.leads
 		WHERE tenant_id = $1
@@ -109,7 +118,14 @@ func (r *leadPostgresRepository) GetByEmail(ctx context.Context, tenantID, email
 		  AND LOWER(COALESCE(metadata->>'Email', '')) = LOWER($2)
 		ORDER BY created_at DESC
 		LIMIT 1
-	`, tenantID, email).Scan(&metadata)
+	`
+	var metadata []byte
+	var err error
+	if service {
+		err = r.db.QueryServiceRow(ctx, q, tenantID, email).Scan(&metadata)
+	} else {
+		err = r.db.QueryRowContext(ctx, q, tenantID, email).Scan(&metadata)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("lead not found: %w", err)
 	}

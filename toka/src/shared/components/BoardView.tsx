@@ -22,7 +22,7 @@ import { Avatar, AvatarImage, AvatarFallback } from "../ui/avatar";
 import { Button } from "../ui/button";
 import { getAvatarThumbUrl } from "../media";
 import { LeadAssigneePicker } from "./LeadAssigneePicker";
-import { formatBRL, formatLeadInterest, formatLeadValue } from "../lib/leads/format";
+import { formatBRL, formatLeadInterest, formatLeadValue, isInternalPlaceholderEmail } from "../lib/leads/format";
 import { buildWhatsAppHref, getLeadTypeDetails } from "../lib/leads/labels";
 import { SharedBadge } from "./SharedBadge";
 
@@ -305,6 +305,7 @@ function Card({
  >
  <MessageCircle className="w-4 h-4" />
  </Button>
+ {lead.email && !isInternalPlaceholderEmail(lead.email) && (
  <Button
  variant="ghost"
  size="icon"
@@ -315,6 +316,7 @@ function Card({
  >
  <Mail className="w-4 h-4" />
  </Button>
+ )}
  <Button
  variant="ghost"
  size="icon"

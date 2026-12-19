@@ -22,6 +22,7 @@ type LeadsContextValue = {
   addLead: (lead: Lead) => Promise<void>;
   updateLead: (id: string, updates: Partial<Lead>, apiDto?: UpdateLeadDTO) => Promise<void>;
   updateLeadStatus: (id: string, status: LeadStatus) => Promise<void>;
+  deleteLead: (id: string) => Promise<void>;
   inviteClient: (id: string) => Promise<void>;
   isRouletteEnabled: boolean;
   isRouletteMutationPending: boolean;
@@ -952,6 +953,25 @@ export function LeadsProvider({
     [beginLeadMutation, beginScopedRequest, isLatestLeadMutation, upsertLeadFromApi],
   );
 
+  const deleteLead = useCallback(
+    async (id: string) => {
+      const isCurrent = beginScopedRequest();
+      try {
+        await leadService.deleteLead(id);
+        if (!isCurrent()) return;
+        setLeads((prev) => prev.filter((l) => l.id !== id));
+        void queryClient.invalidateQueries({ queryKey: ["leads"] });
+        void queryClient.removeQueries({ queryKey: ["lead"] });
+      } catch (err) {
+        if (isCurrent()) {
+          notifyApiError(err, "Não foi possível excluir o lead.");
+        }
+        throw err;
+      }
+    },
+    [beginScopedRequest, queryClient],
+  );
+
   const inviteClient = useCallback(
     async (id: string) => {
       const isCurrent = beginScopedRequest();
@@ -971,6 +991,7 @@ export function LeadsProvider({
       addLead,
       updateLead,
       updateLeadStatus,
+      deleteLead,
       inviteClient,
       isRouletteEnabled,
       isRouletteMutationPending,
@@ -983,6 +1004,7 @@ export function LeadsProvider({
     [
       activeRouletteAgents,
       addLead,
+      deleteLead,
       fetchLeads,
       inviteClient,
       isRouletteEnabled,

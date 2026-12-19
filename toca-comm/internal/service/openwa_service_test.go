@@ -223,3 +223,45 @@ func TestOpenWAService_GetSessionStatus_CachesConnectedInRedis(t *testing.T) {
 		t.Fatalf("expected 1 OpenWA call and 1 Redis cache hit for CONNECTED, got %d calls", apiCalls.Load())
 	}
 }
+
+func TestOpenWAService_EnsureWebhook_IncludesMessageSentAndRunsOnce(t *testing.T) {
+	const tenantID = "tenant-wh-sync"
+	const uuid = "uuid-wh-sync"
+	t.Setenv("OPENWA_WEBHOOK_URL", "http://localhost:8086/api/v1/webhooks/openwa")
+	t.Setenv("OPENWA_WEBHOOK_SECRET", "")
+
+	var putCalls atomic.Int32
+	var receivedBody string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.URL.Path == "/api/sessions":
+			_, _ = w.Write([]byte(`[{"id":"` + uuid + `","name":"` + tenantID + `","status":"ready"}]`))
+		case r.URL.Path == "/api/sessions/"+uuid+"/webhooks" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`[{"id":"wh-1","url":"http://localhost:8086/api/v1/webhooks/openwa","events":["message.received","session.status","session.authenticated"]}]`))
+		case r.URL.Path == "/api/sessions/"+uuid+"/webhooks/wh-1" && r.Method == http.MethodPut:
+			b, _ := io.ReadAll(r.Body)
+			receivedBody = string(b)
+			putCalls.Add(1)
+			_, _ = w.Write([]byte(`{}`)) // sem id — ainda deve marcar sincronizado
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	cl, err := clients.NewOpenWAClient(clients.OpenWAConfig{APIKey: "k", BaseURL: srv.URL, Timeout: 2 * time.Second})
+	if err != nil {
+		t.Fatalf("NewOpenWAClient: %v", err)
+	}
+	svc := NewOpenWAService(OpenWAServiceConfig{Client: cl})
+	svc.EnsureWebhook(context.Background(), tenantID)
+	svc.EnsureWebhook(context.Background(), tenantID)
+
+	if putCalls.Load() != 1 {
+		t.Fatalf("expected exactly 1 PUT webhook sync even with empty response id, got %d", putCalls.Load())
+	}
+	if !strings.Contains(receivedBody, `"message.sent"`) {
+		t.Fatalf("expected message.sent in webhook events, got %s", receivedBody)
+	}
+}

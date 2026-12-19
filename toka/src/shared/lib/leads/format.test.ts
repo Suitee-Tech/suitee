@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatLeadInterest, formatLeadValue } from "./format";
+import { formatLeadEmail, formatLeadInterest, formatLeadValue, isInternalPlaceholderEmail } from "./format";
 import { buildWhatsAppHref, leadSourceLabel } from "./labels";
 
 describe("formatLeadValue", () => {
@@ -46,5 +46,15 @@ describe("leadSourceLabel & buildWhatsAppHref", () => {
     expect(buildWhatsAppHref("(11) 99999-8888")).toBe("https://wa.me/5511999998888");
     expect(buildWhatsAppHref("+55 11 99999-8888")).toBe("https://wa.me/5511999998888");
     expect(buildWhatsAppHref("123")).toBeNull();
+  });
+});
+
+describe("isInternalPlaceholderEmail & formatLeadEmail", () => {
+  it("detects and hides @noreply.toca.internal placeholder emails", () => {
+    expect(isInternalPlaceholderEmail("whatsapp++5511900000001@noreply.toca.internal")).toBe(true);
+    expect(isInternalPlaceholderEmail("cliente@example.com")).toBe(false);
+    expect(formatLeadEmail("whatsapp++5511900000001@noreply.toca.internal")).toBe("Não informado (WhatsApp)");
+    expect(formatLeadEmail("cliente@example.com")).toBe("cliente@example.com");
+    expect(formatLeadEmail("")).toBe("—");
   });
 });
