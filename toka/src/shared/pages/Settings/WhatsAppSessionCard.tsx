@@ -578,7 +578,7 @@ export function WhatsAppSessionCard() {
               {isCheckingInitial
                 ? "Verificando conexão do WhatsApp…"
                 : isConnected
-                ? `Sessão ativa${formatRelativeDate(session?.updated_at) ? ` · atualizado ${formatRelativeDate(session?.updated_at)}` : ""} — mensagens recebidas criam canais automaticamente`
+                ? `Sessão ativa${formatRelativeDate(session?.updated_at) ? ` · atualizado ${formatRelativeDate(session?.updated_at)}` : ""} — mensagens recebidas criam conversas automaticamente em Mensagens`
                 : isQrPending
                 ? "Escaneie o QR Code abaixo com o WhatsApp do número exclusivo da imobiliária"
                 : isLoading
@@ -604,7 +604,7 @@ export function WhatsAppSessionCard() {
               </p>
               <p className="text-muted-foreground leading-relaxed">
                 Evite conectar seu WhatsApp pessoal: todas as mensagens de contatos
-                desconhecidos criam leads e canais automaticamente no CRM, e um chip
+                desconhecidos criam leads no CRM e conversas em Mensagens automaticamente, e um chip
                 dedicado reduz riscos de desconexão ou restrição pelo WhatsApp.
               </p>
             </div>
@@ -711,7 +711,7 @@ export function WhatsAppSessionCard() {
             <div className="space-y-0.5">
               <p className="text-xs text-status-success">
                 Mensagens recebidas de números desconhecidos criam leads
-                automaticamente no CRM e abrem um novo canal de suporte.
+                automaticamente no CRM e abrem uma nova conversa em Mensagens.
               </p>
               {(session?.connected_at || session?.updated_at) && (
                 <p className="text-caption text-status-success/70">

@@ -850,6 +850,78 @@ func (c *OpenWAClient) DeleteSession(ctx context.Context, sessionID string) erro
 	return nil
 }
 
+// OpenWAContact — metadados de contato retornados pela API OpenWA.
+type OpenWAContact struct {
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	ShortName     string `json:"shortName"`
+	PushName      string `json:"pushName"`
+	VerifiedName  string `json:"verifiedName"`
+	Phone         string `json:"phone"`
+	IsBusiness    bool   `json:"isBusiness"`
+	IsEnterprise  bool   `json:"isEnterprise"`
+	IsMyContact   bool   `json:"isMyContact"`
+	IsWAContact   bool   `json:"isWAContact"`
+	ProfilePicURL string `json:"profilePicUrl"`
+}
+
+// GetContact busca metadados enriquecidos de um contato no OpenWA (nome salvo,
+// verifiedName de conta comercial, pushName, isBusiness e profilePicUrl).
+// Retorna (nil, nil) em 404 para permitir fallback silencioso.
+func (c *OpenWAClient) GetContact(ctx context.Context, sessionID, contactID string) (*OpenWAContact, error) {
+	trimmed := strings.TrimSpace(contactID)
+	if trimmed == "" {
+		return nil, nil
+	}
+	uuid, err := c.resolveSessionUUID(ctx, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	endpoint := fmt.Sprintf("%s/api/sessions/%s/contacts/%s", c.baseURL, uuid, url.PathEscape(trimmed))
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, fmt.Errorf("%w: build request: %s", ErrOpenWAAPIError, err.Error())
+	}
+	c.applyAuth(req)
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("%w: http: %s", ErrOpenWAAPIError, err.Error())
+	}
+	defer resp.Body.Close()
+	body, err := readOpenWAResponseBody(resp.Body, maxOpenWAResponseBytes)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, nil
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("%w: get contact status=%d", ErrOpenWAAPIError, resp.StatusCode)
+	}
+	var wrapped struct {
+		Data    *OpenWAContact `json:"data"`
+		Contact *OpenWAContact `json:"contact"`
+	}
+	if err := json.Unmarshal(body, &wrapped); err == nil {
+		if wrapped.Contact != nil {
+			return wrapped.Contact, nil
+		}
+		if wrapped.Data != nil {
+			return wrapped.Data, nil
+		}
+	}
+	var direct OpenWAContact
+	if err := json.Unmarshal(body, &direct); err != nil {
+		return nil, fmt.Errorf("%w: decode contact: %s", ErrOpenWAAPIError, err.Error())
+	}
+	if direct.ID == "" && direct.Name == "" && direct.PushName == "" && direct.VerifiedName == "" && direct.ShortName == "" && direct.ProfilePicURL == "" && !direct.IsBusiness && !direct.IsEnterprise {
+		return nil, nil
+	}
+	return &direct, nil
+}
+
 // ResolveContactPhone resolve um contactId (ex.: "@lid") para MSISDN na API OpenWA.
 func (c *OpenWAClient) ResolveContactPhone(ctx context.Context, sessionID, contactID string) (string, error) {
 	if strings.TrimSpace(contactID) == "" {

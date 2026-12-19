@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/oginoino/toca/pkg/auth"
 	pkgAuth "github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/clients"
@@ -336,6 +337,37 @@ func (h *LeadHandler) Disqualify(c *gin.Context) {
 	}
 
 	response.Success(c, "Lead desqualificado", l)
+}
+
+// Delete — DELETE /api/v1/leads/:id
+// Soft-delete com escopo de tenant, verificação de posse (RequireLeadOwnership),
+// snapshot de auditoria ("lead.deleted") e bloqueio para leads vinculados a
+// negócios ativos (trigger crm.prevent_lead_delete_with_active_deal → SQLSTATE 23503).
+func (h *LeadHandler) Delete(c *gin.Context) {
+	leadID := strings.TrimSpace(c.Param("id"))
+	if leadID == "" {
+		response.ValidationError(c, "ID do lead é obrigatório")
+		return
+	}
+
+	if err := h.service.Delete(c.Request.Context(), leadID); err != nil {
+		var pgErr *pgconn.PgError
+		switch {
+		case errors.Is(err, service.ErrTenantContextRequired):
+			response.Forbidden(c, err.Error())
+		case strings.Contains(err.Error(), "lead not found"):
+			response.NotFound(c, "Lead não encontrado")
+		case (errors.As(err, &pgErr) && pgErr.Code == "23503") ||
+			strings.Contains(err.Error(), "referenced by active deal") ||
+			strings.Contains(err.Error(), "cannot soft-delete lead"):
+			response.Conflict(c, "Não é possível excluir este lead porque ele está vinculado a um negócio ativo. Arquive ou reatribua o negócio antes de excluir.")
+		default:
+			response.InternalError(c, err)
+		}
+		return
+	}
+
+	response.Success(c, "Lead excluído com sucesso", nil)
 }
 
 // SharedLeads godoc

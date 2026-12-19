@@ -15,7 +15,7 @@ import {
 import { getAvatarThumbUrl } from "../media";
 import { formatPhoneBR } from "../utils/masks";
 import { LeadAssigneePicker } from "./LeadAssigneePicker";
-import { formatLeadDate, formatLeadInterest, formatLeadValue } from "../lib/leads/format";
+import { formatLeadDate, formatLeadEmail, formatLeadInterest, formatLeadValue, isInternalPlaceholderEmail } from "../lib/leads/format";
 import { buildWhatsAppHref, getLeadTypeDetails } from "../lib/leads/labels";
 import { SharedBadge } from "./SharedBadge";
 import { ResponsiveTable } from "../ui/responsive-table";
@@ -102,18 +102,29 @@ export function ListView({ leads, agents, user, canAssign, onAssignLead }: ListV
      {
        key: "contato",
        header: "Contato",
-       cell: (lead) => (
-         <div role="presentation" className="flex flex-col gap-1 max-w-[230px]" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-           <div className="flex items-center text-sm text-muted-foreground hover:text-primary-600 cursor-pointer" title={lead.email}>
-             <Mail className="w-3.5 h-3.5 mr-2 shrink-0 text-muted-foreground" />
-             <span className="truncate">{lead.email}</span>
+       cell: (lead) => {
+         const isPlaceholderEmail = isInternalPlaceholderEmail(lead.email);
+         const displayEmail = formatLeadEmail(lead.email);
+         return (
+           <div role="presentation" className="flex flex-col gap-1 max-w-[230px]" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+             <div
+               className={
+                 isPlaceholderEmail || !lead.email
+                   ? "flex items-center text-sm text-muted-foreground italic"
+                   : "flex items-center text-sm text-muted-foreground hover:text-primary-600 cursor-pointer"
+               }
+               title={isPlaceholderEmail ? "E-mail não informado (contato via WhatsApp)" : lead.email}
+             >
+               <Mail className="w-3.5 h-3.5 mr-2 shrink-0 text-muted-foreground" />
+               <span className="truncate">{displayEmail}</span>
+             </div>
+             <div className="flex items-center text-sm text-muted-foreground hover:text-primary-600 cursor-pointer whitespace-nowrap">
+               <Phone className="w-3.5 h-3.5 mr-2 shrink-0 text-muted-foreground" />
+               {formatPhoneBR(lead.phone)}
+             </div>
            </div>
-           <div className="flex items-center text-sm text-muted-foreground hover:text-primary-600 cursor-pointer whitespace-nowrap">
-             <Phone className="w-3.5 h-3.5 mr-2 shrink-0 text-muted-foreground" />
-             {formatPhoneBR(lead.phone)}
-           </div>
-         </div>
-       ),
+         );
+       },
      },
      {
        key: "interesse",

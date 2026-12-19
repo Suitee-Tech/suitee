@@ -28,8 +28,18 @@ func TestDocumensoReadersUseBoundedPoolSafely(t *testing.T) {
 		t.Fatalf("NewPool: %v", err)
 	}
 	defer pool.Close()
-	if got := pool.Config().MaxConns; got != 6 {
-		t.Fatalf("MaxConns = %d, want 6", got)
+	if got := pool.Config().MaxConns; got != 3 {
+		t.Fatalf("MaxConns = %d, want 3", got)
+	}
+
+	t.Setenv("DOCUMENSO_DB_MAX_CONNS", "5")
+	overridePool, err := NewPool(context.Background(), "postgres://user:pass@127.0.0.1:5432/documenso?sslmode=disable")
+	if err != nil {
+		t.Fatalf("NewPool override: %v", err)
+	}
+	defer overridePool.Close()
+	if got := overridePool.Config().MaxConns; got != 5 {
+		t.Fatalf("override MaxConns = %d, want 5", got)
 	}
 
 	sharedDR := NewDBReaderWithPool(pool)

@@ -179,6 +179,7 @@ func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *databas
 		internal.GET("/leads", leadInternalHandler.FindByPhoneInternal)
 		internal.POST("/leads", leadInternalHandler.CreateInternal)
 		internal.PATCH("/leads/:id/status", leadInternalHandler.UpdateStatusInternal)
+		internal.PATCH("/leads/:id/profile", leadInternalHandler.UpdateProfileInternal)
 
 		// Rota interna de broker: usada por toca-comm para resolver e-mail/telefone
 		// de brokers para notificações via OpenWA (WhatsApp) sem JWT de usuário.
@@ -217,6 +218,7 @@ func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *databas
 		leadsProtected.GET("/by-display-id/:display_id", auth.RequirePermission(permissionProvider, "leads:read"), leadHandler.GetByDisplayID)
 		leadsProtected.PUT("/:id", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.RequireLeadOwnership(), leadHandler.Update)
 		leadsProtected.PATCH("/:id", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.RequireLeadOwnership(), leadHandler.Patch)
+		leadsProtected.DELETE("/:id", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.RequireLeadOwnership(), leadHandler.Delete)
 		leadsProtected.GET("/stats", auth.RequirePermission(permissionProvider, "leads:read"), leadHandler.GetStats)
 		// P1/A10: `leads:read` + posse verificada no handler (o corretor só lê
 		// lead atribuído a ele ou ainda não atribuído — a mesma regra que a UI

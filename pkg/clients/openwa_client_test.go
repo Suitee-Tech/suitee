@@ -471,6 +471,35 @@ func TestOpenWAClient_RegisterWebhook_UpdatesMissingEventsAndHelpers(t *testing.
 	}
 }
 
+func TestOpenWAClient_GetContact_Variants(t *testing.T) {
+	const uuid = "uuid-contact-1"
+	_, cl := openwaTestServer(t, map[string]http.HandlerFunc{
+		"/api/sessions": func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`[{"id":"` + uuid + `","name":"tenant-c","status":"ready"}]`))
+		},
+		"/api/sessions/" + uuid + "/contacts/5511900000002%40c.us": func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":{"id":"5511900000002@c.us","verifiedName":"Empresa Exemplo","isBusiness":true,"profilePicUrl":"https://pps.whatsapp.net/empresa.jpg"}}`))
+		},
+		"/api/sessions/" + uuid + "/contacts/5511900000000%40c.us": func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusNotFound)
+		},
+	})
+
+	contact, err := cl.GetContact(context.Background(), "tenant-c", "5511900000002@c.us")
+	if err != nil || contact == nil {
+		t.Fatalf("GetContact = (%+v, %v)", contact, err)
+	}
+	if contact.VerifiedName != "Empresa Exemplo" || !contact.IsBusiness || contact.ProfilePicURL != "https://pps.whatsapp.net/empresa.jpg" {
+		t.Fatalf("unexpected contact: %+v", contact)
+	}
+	missing, err := cl.GetContact(context.Background(), "tenant-c", "5511900000000@c.us")
+	if err != nil || missing != nil {
+		t.Fatalf("expected (nil, nil) on 404, got (%+v, %v)", missing, err)
+	}
+}
+
 func TestOpenWAClient_CreateSession_ExistingQRRequiredIsIdempotent(t *testing.T) {
 	const uuid = "uuid-qr-ready"
 	startCalled := false

@@ -110,11 +110,14 @@ func (h *LeadInternalHandler) FindByPhoneInternal(c *gin.Context) {
 // CreateInternalRequest — payload simplificado aceito pela rota interna.
 // Campos mínimos: o serviço chamador (toca-comm) não tem email do contato.
 type CreateInternalRequest struct {
-	Name     string `json:"name"     binding:"required"`
-	Phone    string `json:"phone"    binding:"required"`
-	Email    string `json:"email"`    // opcional — serviço externo pode não ter
-	Source   string `json:"source"`   // ex.: "whatsapp" — default quando vazio
-	TenantID string `json:"tenant_id"` // override de tenant via body (ignorado — usa header/key)
+	Name        string `json:"name"         binding:"required"`
+	Phone       string `json:"phone"        binding:"required"`
+	Email       string `json:"email"`        // opcional — serviço externo pode não ter
+	Source      string `json:"source"`       // ex.: "WHATSAPP" — default quando vazio
+	CompanyName string `json:"company_name"` // opcional — conta comercial/empresa
+	Avatar      string `json:"avatar"`       // opcional — URL http/https da foto de perfil
+	InitialNote string `json:"initial_note"` // opcional — nota inicial no histórico do lead
+	TenantID    string `json:"tenant_id"`    // override de tenant via body (ignorado — usa header/key)
 }
 
 // CreateInternal — POST /api/v1/crm/internal/leads
@@ -133,11 +136,17 @@ func (h *LeadInternalHandler) CreateInternal(c *gin.Context) {
 		return
 	}
 
-	src := lead.LeadSource(strings.TrimSpace(req.Source))
-	if src == "" {
+	rawSource := strings.TrimSpace(req.Source)
+	var src lead.LeadSource
+	switch {
+	case rawSource == "":
 		src = lead.LeadSourceWebsite // fallback seguro — evita violação de constraint
+	case strings.EqualFold(rawSource, "whatsapp"):
+		src = lead.LeadSourceWhatsApp
+	default:
+		src = lead.LeadSource(rawSource)
 	}
-	if strings.EqualFold(string(src), "whatsapp") && h.financialClient != nil {
+	if src == lead.LeadSourceWhatsApp && h.financialClient != nil {
 		if err := h.financialClient.EnsureFeature(c.Request.Context(), tenantID, "whatsapp"); err != nil {
 			if response.RespondIfPlanDenied(c, err) {
 				return
@@ -156,7 +165,7 @@ func (h *LeadInternalHandler) CreateInternal(c *gin.Context) {
 	rawPhone := strings.TrimSpace(req.Phone)
 	rawPhone = strings.TrimSuffix(rawPhone, "@s.whatsapp.net")
 	rawPhone = strings.TrimSuffix(rawPhone, "@c.us")
-	if strings.EqualFold(string(src), "whatsapp") {
+	if src == lead.LeadSourceWhatsApp {
 		if normPhone, normErr := pkgvalidation.NormalizeWhatsAppPhone(rawPhone); normErr == nil {
 			rawPhone = normPhone
 		}
@@ -168,11 +177,12 @@ func (h *LeadInternalHandler) CreateInternal(c *gin.Context) {
 		email = "whatsapp+" + rawPhone + "@noreply.toca.internal"
 	}
 
+	avatar := sanitizeInternalAvatarURL(req.Avatar)
 	l, err := lead.NewLeadWithOptionalTenant(
 		req.Name,
 		email,
 		rawPhone,
-		"",   // avatar — não disponível em criação interna
+		avatar,
 		src,
 		"",   // status — NewLead define padrão
 		nil,  // propertyInterest
@@ -182,6 +192,12 @@ func (h *LeadInternalHandler) CreateInternal(c *gin.Context) {
 	if err != nil {
 		response.ValidationError(c, err.Error())
 		return
+	}
+	if company := strings.TrimSpace(req.CompanyName); company != "" {
+		l.CompanyName = company
+	}
+	if note := strings.TrimSpace(req.InitialNote); note != "" {
+		l.AddHistory(lead.LeadActionNote, "system", note, nil, nil)
 	}
 
 	// Injeta tenantID no contexto para o service (CreateLead lê via pkgcontext).
@@ -262,4 +278,70 @@ func (h *LeadInternalHandler) UpdateStatusInternal(c *gin.Context) {
 		"new_status", req.Status,
 	)
 	response.Success(c, "Lead status updated", nil)
+}
+
+// UpdateProfileInternal — PATCH /api/v1/crm/internal/leads/:id/profile
+//
+// Enriquece apenas campos vazios ou genéricos ("Contato via WhatsApp") de um lead
+// existente via serviços internos (ex.: toca-comm ao receber metadados mais ricos
+// do OpenWA). Nunca sobrescreve valores editados manualmente pelo operador.
+func (h *LeadInternalHandler) UpdateProfileInternal(c *gin.Context) {
+	tenantID, ok := resolveInternalTenantID(c)
+	if !ok {
+		return
+	}
+
+	leadID := strings.TrimSpace(c.Param("id"))
+	if leadID == "" {
+		response.ValidationError(c, "lead id is required")
+		return
+	}
+
+	var req struct {
+		Name        string `json:"name"`
+		CompanyName string `json:"company_name"`
+		Avatar      string `json:"avatar"`
+		Source      string `json:"source"`
+		Note        string `json:"note"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	ctx := pkgcontext.WithTenantID(c.Request.Context(), tenantID)
+	l, changed, err := h.service.EnrichInternalProfile(ctx, tenantID, leadID, service.InternalLeadProfilePatch{
+		Name:        req.Name,
+		CompanyName: req.CompanyName,
+		Avatar:      sanitizeInternalAvatarURL(req.Avatar),
+		Source:      req.Source,
+		Note:        req.Note,
+	})
+	if err != nil {
+		if strings.Contains(err.Error(), "lead not found") {
+			response.NotFound(c, "lead not found")
+			return
+		}
+		response.InternalError(c, err)
+		return
+	}
+	if changed {
+		logger.InfoContext(ctx, "lead_internal: profile enriched via internal API",
+			"tenant_id", tenantID,
+			"lead_id", leadID,
+		)
+	}
+	response.Success(c, "Lead profile updated", dto.MapLeadToDTO(l))
+}
+
+func sanitizeInternalAvatarURL(raw string) string {
+	u := strings.TrimSpace(raw)
+	if u == "" {
+		return ""
+	}
+	lower := strings.ToLower(u)
+	if strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "http://") {
+		return u
+	}
+	return ""
 }

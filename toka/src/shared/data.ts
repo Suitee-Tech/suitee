@@ -10,7 +10,7 @@ export type LeadStatus =
 
 export type LeadType = 'captacao' | 'compra_venda' | 'locacao';
 
-export type LeadSource = 'Site' | 'Indicacao' | 'Redes Sociais' | 'Manual' | 'Campanha' | 'Outros';
+export type LeadSource = 'Site' | 'Indicacao' | 'Redes Sociais' | 'WhatsApp' | 'Manual' | 'Campanha' | 'Outros';
 
 /**
  * Procedência de um recurso (imóvel/lead) compartilhado por uma imobiliária

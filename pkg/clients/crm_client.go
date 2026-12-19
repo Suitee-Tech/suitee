@@ -20,8 +20,10 @@ type LeadDTO struct {
 	Name          string `json:"name"`
 	Email         string `json:"email,omitempty"`
 	Phone         string `json:"phone,omitempty"`
+	CompanyName   string `json:"company_name,omitempty"`
+	Avatar        string `json:"avatar,omitempty"`
 	Documentation string `json:"documentation,omitempty"` // CPF/CNPJ
-	Source        string `json:"source,omitempty"`        // ex: "WEBSITE", "MANUAL", "REFERRAL"
+	Source        string `json:"source,omitempty"`        // ex: "WEBSITE", "MANUAL", "REFERRAL", "WHATSAPP"
 	Role          string `json:"role,omitempty"`
 	Status        string `json:"status,omitempty"` // ex: "NEW", "CONTACTED", "QUALIFIED"
 	// AccountID is the Supabase user id when the lead has been onboarded
@@ -35,13 +37,27 @@ type LeadDTO struct {
 }
 
 // CreateLeadRequest — payload para criar um lead via rota interna do CRM.
-// Fonte pode ser "whatsapp", "web", "manual", etc.
+// Fonte pode ser "WHATSAPP", "WEBSITE", "MANUAL", etc.
 type CreateLeadRequest struct {
-	Name     string `json:"name"`
-	Phone    string `json:"phone"`
-	Email    string `json:"email,omitempty"`
-	Source   string `json:"source"`    // ex.: "whatsapp"
-	TenantID string `json:"tenant_id"` // tenant isolamento
+	Name        string `json:"name"`
+	Phone       string `json:"phone"`
+	Email       string `json:"email,omitempty"`
+	Source      string `json:"source"`                 // ex.: "WHATSAPP"
+	CompanyName string `json:"company_name,omitempty"` // nome comercial/empresa quando disponível
+	Avatar      string `json:"avatar,omitempty"`       // URL pública da foto de perfil (http/https)
+	InitialNote string `json:"initial_note,omitempty"` // nota inicial no histórico do lead
+	TenantID    string `json:"tenant_id"`              // tenant isolamento
+}
+
+// UpdateLeadProfileRequest — payload para enriquecer dados ainda vazios ou
+// genéricos ("Contato via WhatsApp") de um lead existente via rota interna.
+// Nunca sobrescreve campos já editados pelo operador.
+type UpdateLeadProfileRequest struct {
+	Name        string `json:"name,omitempty"`
+	CompanyName string `json:"company_name,omitempty"`
+	Avatar      string `json:"avatar,omitempty"`
+	Source      string `json:"source,omitempty"`
+	Note        string `json:"note,omitempty"`
 }
 
 type CrmClient struct {
@@ -129,7 +145,14 @@ func (c *CrmClient) CreateLead(ctx context.Context, req CreateLeadRequest) (*Lea
 	defer resp.Body.Close()
 
 	if resp.StatusCode == http.StatusConflict {
-		// Lead já existe (409) — tentar busca por phone para retornar o existente.
+		// O CRM retorna 409 com o lead existente em `data` — reaproveita direto
+		// para evitar round-trip extra e janela de corrida; fallback para busca por phone.
+		var conflictResp struct {
+			Data LeadDTO `json:"data"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&conflictResp); err == nil && conflictResp.Data.ID != "" {
+			return &conflictResp.Data, nil
+		}
 		return c.FindLeadByPhone(ctx, req.TenantID, req.Phone)
 	}
 	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
@@ -166,6 +189,30 @@ func (c *CrmClient) UpdateLeadStatus(ctx context.Context, tenantID, leadID, stat
 		return fmt.Errorf("crm update lead status returned: %d", resp.StatusCode)
 	}
 	return nil
+}
+
+// UpdateLeadProfile enriquece campos vazios ou genéricos ("Contato via WhatsApp")
+// de um lead existente via rota interna sem sobrescrever edições manuais.
+func (c *CrmClient) UpdateLeadProfile(ctx context.Context, tenantID, leadID string, req UpdateLeadProfileRequest) (*LeadDTO, error) {
+	if leadID == "" {
+		return nil, fmt.Errorf("lead_id is required")
+	}
+	path := fmt.Sprintf("/api/v1/crm/internal/leads/%s/profile", leadID)
+	resp, err := c.BaseClient.DoWithTenant(ctx, http.MethodPatch, path, req, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("crm update lead profile returned status: %d", resp.StatusCode)
+	}
+	var response struct {
+		Data LeadDTO `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&response); err != nil {
+		return nil, err
+	}
+	return &response.Data, nil
 }
 
 // BrokerDTO é a projeção enxuta de um broker usada por serviços internos.

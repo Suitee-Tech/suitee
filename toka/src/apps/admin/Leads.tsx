@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect, useRef, useDeferredValue, useId } from "r
 import { downloadCsv } from "../../shared/utils/csvExport";
 import { escapeCsvCell, openSafeExternalUrl } from "../../shared/utils/sanitizeHtmlUrl";
 import { formatDateISOBRT } from "../../shared/utils/format";
+import { isInternalPlaceholderEmail } from "../../shared/lib/leads/format";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
@@ -130,7 +131,7 @@ export function Leads() {
       const matchesSearch =
         normalizedSearch === "" ||
         (lead.name?.toLowerCase() || "").includes(normalizedSearch) ||
-        (lead.email?.toLowerCase() || "").includes(normalizedSearch) ||
+        (!isInternalPlaceholderEmail(lead.email) && (lead.email?.toLowerCase() || "").includes(normalizedSearch)) ||
         (lead.phone || "").includes(normalizedSearch) ||
         (lead.property?.toLowerCase() || "").includes(normalizedSearch);
 
@@ -163,7 +164,7 @@ export function Leads() {
       const row = [
         lead.displayId || lead.id.substring(0, 8),
         lead.name,
-        lead.email,
+        isInternalPlaceholderEmail(lead.email) ? "" : lead.email,
         lead.phone,
         lead.property,
         lead.budget,
@@ -912,6 +913,8 @@ function NewLeadPanel({
     WEBSITE: "Site",
     REFERRAL: "Indicacao",
     SOCIAL: "Redes Sociais",
+    WHATSAPP: "WhatsApp",
+    whatsapp: "WhatsApp",
     MANUAL: "Manual",
     CAMPAIGN: "Campanha",
     OTHER: "Outros",
@@ -1168,7 +1171,7 @@ function NewLeadPanel({
                               </Avatar>
                               <div className="min-w-0">
                                 <p className="text-sm font-medium truncate">{l.name}</p>
-                                <p className="text-xs text-muted-foreground truncate">{l.email || l.phone}</p>
+                                <p className="text-xs text-muted-foreground truncate">{isInternalPlaceholderEmail(l.email) ? l.phone : l.email || l.phone}</p>
                               </div>
                             </div>
                           </CommandItem>
@@ -1204,7 +1207,7 @@ function NewLeadPanel({
                   >
                     <div className="min-w-0 text-left">
                       <p className="text-sm font-bold truncate">{l.name}</p>
-                      <p className="text-xs text-muted-foreground truncate">{l.email || l.phone}</p>
+                      <p className="text-xs text-muted-foreground truncate">{isInternalPlaceholderEmail(l.email) ? l.phone : l.email || l.phone}</p>
                     </div>
                     <span className="text-xs text-muted-foreground">Selecionar</span>
                   </button>
@@ -1415,6 +1418,7 @@ function NewLeadPanel({
                 <option value="Site">Site</option>
                 <option value="Indicacao">Indicação</option>
                 <option value="Redes Sociais">Redes Sociais</option>
+                <option value="WhatsApp">WhatsApp</option>
                 <option value="Campanha">Campanha</option>
                 <option value="Outros">Outros</option>
               </NativeSelect>

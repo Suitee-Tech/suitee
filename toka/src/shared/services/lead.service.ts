@@ -25,6 +25,7 @@ export type LeadSource =
  | 'WEBSITE'
  | 'REFERRAL'
  | 'SOCIAL'
+ | 'WHATSAPP'
  | 'MANUAL'
  | 'CAMPAIGN'
  | 'OTHER';
@@ -504,6 +505,10 @@ class LeadService {
  async disqualifyLead(id: string, reason: string) {
  const response = await api.post<{ data: ApiLead }>(`${this.baseUrl}/${id}/disqualify`, { reason });
  return response.data?.data;
+ }
+
+ async deleteLead(id: string) {
+ await api.delete(`${this.baseUrl}/${id}`);
  }
 
  // ── Roulette assignment lifecycle (#425/#426/#428) ─────────────────────────

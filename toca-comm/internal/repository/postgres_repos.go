@@ -342,6 +342,14 @@ type MessageDeliveryUpdater interface {
 	UpdateMessageDelivery(ctx context.Context, id, tenantID, status, deliveryError string) error
 }
 
+// MessageExternalIDUpdater persiste o external_id de mensagens outbound enviadas
+// pelo painel e localiza envios recentes sem external_id para deduplicar ecos
+// do webhook message.sent (evita duplicação em corridas de rede).
+type MessageExternalIDUpdater interface {
+	UpdateMessageExternalID(ctx context.Context, id, tenantID, externalID string) error
+	FindRecentOutboundWithoutExternalID(ctx context.Context, tenantID, channelID, content string, since time.Time) (string, error)
+}
+
 // AutocompleteRepository provê sugestões reais de menções e hashtags do tenant.
 type AutocompleteRepository interface {
 	AutocompleteMentions(ctx context.Context, tenantID, query string) ([]map[string]string, error)
@@ -1054,6 +1062,45 @@ func (r *messagePostgresRepository) UpdateMessageDelivery(ctx context.Context, i
 		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL
 	`, id, tenantID, status, deliveryError)
 	return err
+}
+
+func (r *messagePostgresRepository) UpdateMessageExternalID(ctx context.Context, id, tenantID, externalID string) error {
+	clean := strings.TrimSpace(externalID)
+	if id == "" || tenantID == "" || clean == "" {
+		return nil
+	}
+	_, err := r.db.ExecContext(ctx, `
+		UPDATE comm.messages
+		SET metadata = jsonb_set(metadata, '{external_id}', to_jsonb($3::text), true),
+		    updated_at = NOW()
+		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL
+		  AND COALESCE(metadata->>'external_id', '') = ''
+	`, id, tenantID, clean)
+	return err
+}
+
+func (r *messagePostgresRepository) FindRecentOutboundWithoutExternalID(ctx context.Context, tenantID, channelID, content string, since time.Time) (string, error) {
+	cleanContent := strings.TrimSpace(content)
+	if tenantID == "" || channelID == "" || cleanContent == "" {
+		return "", nil
+	}
+	var id string
+	err := r.db.QueryRowContext(ctx, `
+		SELECT id FROM comm.messages
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND (metadata->>'channel_id') = $2
+		  AND COALESCE(metadata->>'external_id', '') = ''
+		  AND COALESCE(metadata->>'sender_id', '') NOT LIKE 'openwa:%'
+		  AND created_at >= $4
+		  AND BTRIM(COALESCE(metadata->>'content', '')) = $3
+		ORDER BY created_at DESC
+		LIMIT 1
+	`, tenantID, channelID, cleanContent, since).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
 }
 
 func (r *messagePostgresRepository) ExistsMessageByExternalID(ctx context.Context, tenantID, channelID, externalID string) (bool, error) {

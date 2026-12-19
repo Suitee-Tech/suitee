@@ -35,6 +35,8 @@ export const apiLeadSourceToLeadSource: Record<string, LeadSource> = {
   WEBSITE: "Site",
   REFERRAL: "Indicacao",
   SOCIAL: "Redes Sociais",
+  WHATSAPP: "WhatsApp",
+  whatsapp: "WhatsApp",
   MANUAL: "Manual",
   CAMPAIGN: "Campanha",
   OTHER: "Outros",
@@ -44,6 +46,7 @@ export const leadSourceToApiLeadSource: Record<LeadSource, string> = {
   Site: "WEBSITE",
   Indicacao: "REFERRAL",
   "Redes Sociais": "SOCIAL",
+  WhatsApp: "WHATSAPP",
   Manual: "MANUAL",
   Campanha: "CAMPAIGN",
   Outros: "OTHER",
@@ -69,6 +72,8 @@ export const mapApiLeadToLead = (apiLead: ApiLead): Lead => {
     isClient: apiLead.is_client,
     accountId: apiLead.account_id,
     leadType: apiLead.role ? roleToLeadType[apiLead.role] : undefined,
-    source: apiLead.source ? apiLeadSourceToLeadSource[apiLead.source] : undefined,
+    source: apiLead.source
+      ? apiLeadSourceToLeadSource[apiLead.source] || apiLeadSourceToLeadSource[apiLead.source.toUpperCase()]
+      : undefined,
   };
 };

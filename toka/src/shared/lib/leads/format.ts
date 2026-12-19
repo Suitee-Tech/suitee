@@ -70,6 +70,21 @@ export function formatLeadInterest(
   }
 }
 
+export function isInternalPlaceholderEmail(email?: string | null): boolean {
+  if (!email) return false;
+  return email.trim().toLowerCase().endsWith("@noreply.toca.internal");
+}
+
+/**
+ * Formata o e-mail de um lead para exibição, ocultando o endereço técnico
+ * `@noreply.toca.internal` gerado automaticamente para contatos do WhatsApp.
+ */
+export function formatLeadEmail(email?: string | null, fallback = "Não informado (WhatsApp)"): string {
+  if (!email || !email.trim()) return "—";
+  if (isInternalPlaceholderEmail(email)) return fallback;
+  return email;
+}
+
 export type LeadDateVariant = "short" | "numeric";
 
 export function formatLeadDate(value: string | Date | null | undefined, variant: LeadDateVariant = "numeric"): string {

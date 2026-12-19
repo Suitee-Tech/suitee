@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
@@ -221,6 +222,32 @@ func (r *webhookFakeRepo) SaveMessage(_ context.Context, msg *message.Message) e
 	return nil
 }
 
+func (r *webhookFakeRepo) UpdateMessageExternalID(_ context.Context, id, tenantID, externalID string) error {
+	for _, m := range r.messages {
+		if m.ID == id && m.TenantID == tenantID && m.ExternalID == "" {
+			m.ExternalID = externalID
+		}
+	}
+	return nil
+}
+
+func (r *webhookFakeRepo) FindRecentOutboundWithoutExternalID(_ context.Context, tenantID, channelID, content string, since time.Time) (string, error) {
+	for i := len(r.messages) - 1; i >= 0; i-- {
+		m := r.messages[i]
+		if m.TenantID == tenantID &&
+			m.ChannelID == channelID &&
+			m.ExternalID == "" &&
+			m.SenderID != "openwa:self" &&
+			len(m.SenderID) > 0 &&
+			(len(m.SenderID) < 7 || m.SenderID[:7] != "openwa:") &&
+			!m.SentAt.Before(since) &&
+			m.Content == content {
+			return m.ID, nil
+		}
+	}
+	return "", nil
+}
+
 type webhookFakeSessionRepo struct {
 	upserted []*message.WhatsAppSession
 }
@@ -410,5 +437,289 @@ func TestOpenWAWebhook_Lote2_CanonicalStatus_Dedup_JIDs_PushName_Media(t *testin
 	}
 	if !foundResolved {
 		t.Fatalf("expected resolved @lid phone 5511977778888 in CRM calls, got %v", crmPhones)
+	}
+}
+
+func TestOpenWAWebhook_OutboundSyncAndDedup_AndBusinessContact(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	t.Setenv("OPENWA_WEBHOOK_SECRET", "")
+	t.Setenv("APP_ENV", "development")
+
+	var lastCreate clients.CreateLeadRequest
+	crmSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method {
+		case http.MethodGet:
+			w.WriteHeader(http.StatusNotFound)
+		case http.MethodPost:
+			_ = json.NewDecoder(r.Body).Decode(&lastCreate)
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"data": clients.LeadDTO{
+					ID:          "lead-empresa",
+					Name:        lastCreate.Name,
+					CompanyName: lastCreate.CompanyName,
+					Phone:       "+" + lastCreate.Phone,
+					Source:      lastCreate.Source,
+				},
+			})
+		default:
+			w.WriteHeader(http.StatusOK)
+		}
+	}))
+	t.Cleanup(crmSrv.Close)
+
+	t.Setenv("CRM_SERVICE_URL", crmSrv.URL)
+	t.Setenv("INTERNAL_API_KEY", "test-key")
+	crmCl := clients.NewCrmClient()
+
+	msgRepo := &webhookFakeRepo{}
+	sessRepo := &webhookFakeSessionRepo{}
+	leadSvc := service.NewOpenWALeadService(crmCl)
+	h := NewOpenWAWebhookHandler(msgRepo, nil, leadSvc, crmCl, nil, sessRepo)
+	r := gin.New()
+	r.POST("/api/v1/webhooks/openwa", h.Receive)
+
+	// 1. Inbound de conta comercial verificada via contacts[] cria lead "Empresa Exemplo".
+	_ = postToOpenWAWebhook(t, r, "", map[string]any{
+		"event":     "message.received",
+		"sessionId": "sess-uuid-1",
+		"data": map[string]any{
+			"id":     "wamid-empresa-in",
+			"from":   "5511900000002@c.us",
+			"body":   "Olá! Benefício disponível.",
+			"type":   "text",
+			"fromMe": false,
+			"contacts": []map[string]any{
+				{
+					"verifiedName": "Empresa Exemplo",
+					"isBusiness":   true,
+				},
+			},
+		},
+	})
+	if lastCreate.Name != "Empresa Exemplo" || lastCreate.CompanyName != "Empresa Exemplo" || lastCreate.Source != "WHATSAPP" {
+		t.Fatalf("expected verified business lead Empresa Exemplo, got %+v", lastCreate)
+	}
+	if len(msgRepo.channels) != 1 || msgRepo.channels[0].Name != "Empresa Exemplo" {
+		t.Fatalf("expected channel named Empresa Exemplo, got %+v", msgRepo.channels)
+	}
+	ch := msgRepo.channels[0]
+
+	// 2. Mensagem enviada pelo painel (ainda sem external_id) é deduplicada ao chegar eco message.sent.
+	panelMsg := message.NewMessage(ch.ID, "tenant-wh-2", "user-operator-1", "Operador", "Oi Empresa")
+	panelMsg.SentAt = time.Now()
+	msgRepo.messages = append(msgRepo.messages, panelMsg)
+
+	_ = postToOpenWAWebhook(t, r, "", map[string]any{
+		"event":     "message.sent",
+		"sessionId": "sess-uuid-1",
+		"data": map[string]any{
+			"id":     "wamid-panel-echo",
+			"to":     "5511900000002@c.us",
+			"body":   "Oi Empresa",
+			"type":   "text",
+			"fromMe": true,
+		},
+	})
+	if len(msgRepo.messages) != 2 {
+		t.Fatalf("expected panel echo deduplicated (2 msgs total), got %d", len(msgRepo.messages))
+	}
+	if panelMsg.ExternalID != "wamid-panel-echo" {
+		t.Fatalf("expected matched panel message to bind external_id, got %q", panelMsg.ExternalID)
+	}
+
+	// Retry do mesmo eco message.sent continua deduplicado por external_id.
+	_ = postToOpenWAWebhook(t, r, "", map[string]any{
+		"event":     "message.sent",
+		"sessionId": "sess-uuid-1",
+		"data": map[string]any{
+			"id":     "wamid-panel-echo",
+			"to":     "5511900000002@c.us",
+			"body":   "Oi Empresa",
+			"type":   "text",
+			"fromMe": true,
+		},
+	})
+	if len(msgRepo.messages) != 2 {
+		t.Fatalf("expected retry echo ignored (2 msgs total), got %d", len(msgRepo.messages))
+	}
+
+	// 3. Mensagem "Oi" enviada diretamente pelo aparelho WhatsApp é espelhada como openwa:self.
+	_ = postToOpenWAWebhook(t, r, "", map[string]any{
+		"event":     "message.sent",
+		"sessionId": "sess-uuid-1",
+		"data": map[string]any{
+			"id":       "wamid-phone-oi",
+			"to":       "5511900000002@c.us",
+			"body":     "Oi",
+			"type":     "text",
+			"fromMe":   true,
+			"pushName": "Nome da Imobiliária",
+		},
+	})
+	if len(msgRepo.messages) != 3 {
+		t.Fatalf("expected phone-sent message mirrored (3 msgs total), got %d", len(msgRepo.messages))
+	}
+	mirrored := msgRepo.messages[2]
+	if mirrored.SenderID != "openwa:self" || mirrored.SenderName != "WhatsApp (aparelho)" || mirrored.Content != "Oi" || mirrored.ExternalID != "wamid-phone-oi" {
+		t.Fatalf("unexpected mirrored message: %+v", mirrored)
+	}
+}
+
+type concurrentWebhookFakeRepo struct {
+	repository.MessageRepository
+	mu       sync.Mutex
+	channels []*message.Channel
+	messages []*message.Message
+}
+
+func (r *concurrentWebhookFakeRepo) GetChannelByExternalPhone(_ context.Context, tenantID, phone string) (*message.Channel, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, ch := range r.channels {
+		if ch.TenantID == tenantID && ch.Type == message.ChannelTypeWhatsApp && ch.ExternalPhone == phone {
+			cp := *ch
+			return &cp, nil
+		}
+	}
+	return nil, message.ErrChannelNotFound
+}
+
+func (r *concurrentWebhookFakeRepo) CreateChannel(_ context.Context, c *message.Channel) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	cp := *c
+	r.channels = append(r.channels, &cp)
+	return nil
+}
+
+func (r *concurrentWebhookFakeRepo) UpdateChannel(_ context.Context, id, tenantID string, updates map[string]interface{}) (*message.Channel, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, ch := range r.channels {
+		if ch.ID == id && ch.TenantID == tenantID {
+			if name, ok := updates["name"].(string); ok {
+				ch.Name = name
+			}
+			cp := *ch
+			return &cp, nil
+		}
+	}
+	return nil, message.ErrChannelNotFound
+}
+
+func (r *concurrentWebhookFakeRepo) UpdateChannelLastMessage(context.Context, string, string, *message.Message) error {
+	return nil
+}
+
+func (r *concurrentWebhookFakeRepo) ExistsMessageByExternalID(_ context.Context, tenantID, channelID, externalID string) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, m := range r.messages {
+		if m.TenantID == tenantID && m.ChannelID == channelID && m.ExternalID == externalID {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (r *concurrentWebhookFakeRepo) SaveMessageIfNew(_ context.Context, msg *message.Message) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, m := range r.messages {
+		if m.TenantID == msg.TenantID && m.ChannelID == msg.ChannelID && m.ExternalID == msg.ExternalID && msg.ExternalID != "" {
+			return false, nil
+		}
+	}
+	r.messages = append(r.messages, msg)
+	return true, nil
+}
+
+func TestOpenWAWebhook_ConcurrentInboundSameContact_CreatesSingleLeadAndChannel(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	t.Setenv("OPENWA_WEBHOOK_SECRET", "")
+	t.Setenv("APP_ENV", "development")
+
+	var crmMu sync.Mutex
+	createCount := 0
+	var stored *clients.LeadDTO
+	crmSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		crmMu.Lock()
+		defer crmMu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method {
+		case http.MethodGet:
+			if stored != nil {
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": []clients.LeadDTO{*stored}})
+				return
+			}
+			w.WriteHeader(http.StatusNotFound)
+		case http.MethodPost:
+			createCount++
+			var req clients.CreateLeadRequest
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			created := clients.LeadDTO{ID: "lead-exemplo", Name: req.Name, Phone: "+5511900000001", Source: req.Source}
+			stored = &created
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": created})
+		default:
+			w.WriteHeader(http.StatusOK)
+		}
+	}))
+	t.Cleanup(crmSrv.Close)
+
+	t.Setenv("CRM_SERVICE_URL", crmSrv.URL)
+	t.Setenv("INTERNAL_API_KEY", "test-key")
+	crmCl := clients.NewCrmClient()
+
+	msgRepo := &concurrentWebhookFakeRepo{}
+	sessRepo := &webhookFakeSessionRepo{}
+	leadSvc := service.NewOpenWALeadService(crmCl)
+	h := NewOpenWAWebhookHandler(msgRepo, nil, leadSvc, crmCl, nil, sessRepo)
+	r := gin.New()
+	r.POST("/api/v1/webhooks/openwa", h.Receive)
+
+	const n = 8
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		i := i
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			_ = postToOpenWAWebhook(t, r, "", map[string]any{
+				"event":     "message.received",
+				"sessionId": "sess-uuid-1",
+				"data": map[string]any{
+					"id":       "wamid-burst-" + string(rune('a'+i)),
+					"from":     "5511900000001@c.us",
+					"body":     "Mensagem " + string(rune('1'+i)),
+					"type":     "text",
+					"fromMe":   false,
+					"pushName": "Contato Exemplo",
+				},
+			})
+		}()
+	}
+	close(start)
+	wg.Wait()
+
+	crmMu.Lock()
+	gotCreates := createCount
+	crmMu.Unlock()
+	if gotCreates != 1 {
+		t.Fatalf("expected exactly 1 CRM lead created on concurrent burst, got %d", gotCreates)
+	}
+	msgRepo.mu.Lock()
+	gotChannels := len(msgRepo.channels)
+	gotMessages := len(msgRepo.messages)
+	msgRepo.mu.Unlock()
+	if gotChannels != 1 {
+		t.Fatalf("expected exactly 1 channel, got %d", gotChannels)
+	}
+	if gotMessages != n {
+		t.Fatalf("expected all %d messages preserved, got %d", n, gotMessages)
 	}
 }

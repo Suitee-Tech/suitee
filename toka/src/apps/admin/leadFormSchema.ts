@@ -64,6 +64,6 @@ export const leadSchema: z.ZodType<LeadFormData> = z.object({
     z.number().int().min(0, "O orçamento não pode ser negativo").optional(),
   ),
   status: z.enum(["Novo", "Em Atendimento", "Qualificado"]),
-  source: z.enum(["Site", "Indicacao", "Redes Sociais", "Manual", "Campanha", "Outros"]),
+  source: z.enum(["Site", "Indicacao", "Redes Sociais", "WhatsApp", "Manual", "Campanha", "Outros"]),
   agentId: z.string().optional(),
 });

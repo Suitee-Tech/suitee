@@ -1182,8 +1182,29 @@ func (s *MessageService) SendMessage(ctx context.Context, channelID, content str
 }
 
 func (s *MessageService) dispatchWhatsAppOutbound(ctx context.Context, sessionID string, ch *message.Channel, msg *message.Message, content string) (bool, string) {
+	persistExternalID := func(res *clients.OpenWASendResult) {
+		if res == nil || msg.ExternalID != "" {
+			return
+		}
+		extID := strings.TrimSpace(res.MessageID)
+		if extID == "" {
+			return
+		}
+		msg.ExternalID = extID
+		if updater, ok := s.repo.(repository.MessageExternalIDUpdater); ok {
+			if err := updater.UpdateMessageExternalID(ctx, msg.ID, ch.TenantID, extID); err != nil {
+				logger.WarnContext(ctx, "message_service: failed to persist openwa external_id",
+					"channel_id", ch.ID,
+					"message_id", msg.ID,
+					"error", err.Error(),
+				)
+			}
+		}
+	}
+
 	if len(msg.Attachments) == 0 {
-		if _, err := s.openWASvc.Send(ctx, sessionID, ch.ExternalPhone, content); err != nil {
+		res, err := s.openWASvc.Send(ctx, sessionID, ch.ExternalPhone, content)
+		if err != nil {
 			logger.WarnContext(ctx, "message_service: openwa outbound failed (message saved locally)",
 				"channel_id", ch.ID,
 				"phone", ch.ExternalPhone,
@@ -1192,9 +1213,11 @@ func (s *MessageService) dispatchWhatsAppOutbound(ctx context.Context, sessionID
 			)
 			return false, err.Error()
 		}
+		persistExternalID(res)
 		logger.InfoContext(ctx, "message_service: openwa outbound sent",
 			"channel_id", ch.ID,
 			"phone", ch.ExternalPhone,
+			"external_id", msg.ExternalID,
 		)
 		return true, ""
 	}
@@ -1207,7 +1230,7 @@ func (s *MessageService) dispatchWhatsAppOutbound(ctx context.Context, sessionID
 
 	// WhatsApp/OpenWA send-audio não exibe caption junto ao áudio; envia texto antes.
 	if trimmedText != "" && firstIsAudio {
-		if _, err := s.openWASvc.Send(ctx, sessionID, ch.ExternalPhone, trimmedText); err != nil {
+		if res, err := s.openWASvc.Send(ctx, sessionID, ch.ExternalPhone, trimmedText); err != nil {
 			lastErr = err.Error()
 			logger.WarnContext(ctx, "message_service: openwa text before audio failed",
 				"channel_id", ch.ID,
@@ -1215,6 +1238,7 @@ func (s *MessageService) dispatchWhatsAppOutbound(ctx context.Context, sessionID
 				"error", lastErr,
 			)
 		} else {
+			persistExternalID(res)
 			textSent = true
 			anySuccess = true
 		}
@@ -1239,7 +1263,7 @@ func (s *MessageService) dispatchWhatsAppOutbound(ctx context.Context, sessionID
 		if mimeType == "" {
 			mimeType = "application/octet-stream"
 		}
-		_, err = s.openWASvc.SendMediaRequest(ctx, sessionID, ch.ExternalPhone, clients.OpenWAMediaRequest{
+		res, err := s.openWASvc.SendMediaRequest(ctx, sessionID, ch.ExternalPhone, clients.OpenWAMediaRequest{
 			Mimetype: mimeType,
 			Filename: att.Name,
 			Caption:  caption,
@@ -1255,6 +1279,7 @@ func (s *MessageService) dispatchWhatsAppOutbound(ctx context.Context, sessionID
 			)
 			continue
 		}
+		persistExternalID(res)
 		if idx == 0 && caption != "" {
 			textSent = true
 		}
@@ -1262,7 +1287,8 @@ func (s *MessageService) dispatchWhatsAppOutbound(ctx context.Context, sessionID
 	}
 
 	if !textSent && trimmedText != "" {
-		if _, err := s.openWASvc.Send(ctx, sessionID, ch.ExternalPhone, trimmedText); err == nil {
+		if res, err := s.openWASvc.Send(ctx, sessionID, ch.ExternalPhone, trimmedText); err == nil {
+			persistExternalID(res)
 			anySuccess = true
 		} else if lastErr == "" {
 			lastErr = err.Error()

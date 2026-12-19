@@ -41,6 +41,13 @@ function databaseConnectionString(): string {
   }
 }
 
+function resolvePoolMax(): number {
+  const raw = process.env.DATABASE_MAX_POOL_SIZE?.trim()
+  if (!raw) return 3
+  const parsed = Number.parseInt(raw, 10)
+  return Number.isFinite(parsed) && parsed >= 1 && parsed <= 25 ? parsed : 3
+}
+
 const serverURL = getPayloadPublicServerUrl()
 const payloadSecret = getPayloadSecret()
 
@@ -112,6 +119,8 @@ export default buildConfig({
   db: postgresAdapter({
     pool: {
       connectionString: databaseConnectionString(),
+      max: resolvePoolMax(),
+      idleTimeoutMillis: 30_000,
     },
     schemaName: 'payload',
     push:

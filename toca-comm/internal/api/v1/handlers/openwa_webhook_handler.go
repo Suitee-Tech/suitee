@@ -6,15 +6,19 @@
 //  1. POST /api/v1/webhooks/openwa — sem JWT (OpenWA envia sem auth header)
 //     Protegido por HMAC-SHA256 com OPENWA_WEBHOOK_SECRET (X-OpenWA-Signature).
 //
-//  2. Apenas eventos "message.received" são processados; outros são ignorados
+//  2. Eventos "message.received", "message.sent", "session.status" e
+//     "session.authenticated" são processados; outros são ignorados
 //     silenciosamente (200 sempre — evitar retry loop).
 //
 //  3. sessionId → tenantID resolvido via DB (session_uuid → tenant_id).
 //     O OpenWA envia sessionId = UUID interno, mas o sistema usa "name" = tenantID.
 //
-//  4. phone extraído de from "5511999990000@s.whatsapp.net" → "5511999990000".
+//  4. phone extraído de from (inbound) ou to/chatId (outbound)
+//     "5511999990000@s.whatsapp.net" → "5511999990000".
 //
-//  5. fromMe=true são ignorados (mensagens outbound já estão no painel).
+//  5. message.sent / fromMe=true são deduplicados contra ecos do painel
+//     (external_id e fallback temporal de envio sem external_id) e mensagens
+//     enviadas diretamente pelo aparelho são espelhadas como sender_id="openwa:self".
 //
 //  6a. Canal existente: persistir mensagem no canal + broadcast Hub WebSocket.
 //
@@ -35,6 +39,8 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	pkgcontext "github.com/oginoino/toca/pkg/context"
@@ -58,6 +64,39 @@ type OpenWAWebhookHandler struct {
 	// vindas do webhook no banco de dados (não apenas broadcast WebSocket).
 	openWASvc       *service.OpenWAService
 	financialClient *clients.FinancialClient
+	chLockMu        sync.Mutex
+	chLocks         map[string]*whKeyedMutex
+}
+
+type whKeyedMutex struct {
+	mu   sync.Mutex
+	refs int
+}
+
+func (h *OpenWAWebhookHandler) lockChannel(tenantID, channelPhone string) func() {
+	key := tenantID + ":" + channelPhone
+	h.chLockMu.Lock()
+	if h.chLocks == nil {
+		h.chLocks = make(map[string]*whKeyedMutex)
+	}
+	entry, ok := h.chLocks[key]
+	if !ok {
+		entry = &whKeyedMutex{}
+		h.chLocks[key] = entry
+	}
+	entry.refs++
+	h.chLockMu.Unlock()
+
+	entry.mu.Lock()
+	return func() {
+		entry.mu.Unlock()
+		h.chLockMu.Lock()
+		entry.refs--
+		if entry.refs == 0 {
+			delete(h.chLocks, key)
+		}
+		h.chLockMu.Unlock()
+	}
 }
 
 // NewOpenWAWebhookHandler — construtor.
@@ -178,8 +217,7 @@ func (h *OpenWAWebhookHandler) Receive(c *gin.Context) {
 		return
 	}
 
-	// Apenas mensagens recebidas interessam agora.
-	if event.Event != "message.received" {
+	if event.Event != "message.received" && event.Event != "message.sent" {
 		logger.InfoContext(ctx, "openwa webhook: ignored event",
 			"event", event.Event,
 			"session_id", event.SessionID,
@@ -189,14 +227,17 @@ func (h *OpenWAWebhookHandler) Receive(c *gin.Context) {
 		return
 	}
 
-	// Filtrar mensagens outbound (fromMe=true) — enviadas pelo próprio tenant.
-	// Sem este filtro, o painel duplicaria cada mensagem enviada pela UI.
-	if event.Data.FromMe {
-		logger.InfoContext(ctx, "openwa webhook: ignored outbound message (fromMe=true)",
-			"session_id", event.SessionID,
-			"message_id", event.Data.ID,
-			"tenant_id", tenantID,
-		)
+	// Mensagens outbound (message.sent ou fromMe=true): deduplica ecos do painel
+	// e espelha mensagens enviadas diretamente pelo aparelho WhatsApp.
+	if event.Event == "message.sent" || event.Data.FromMe {
+		if err := h.processOutboundMessage(c, event, tenantID); err != nil {
+			logger.WarnContext(ctx, "openwa webhook: outbound sync error",
+				"error", err.Error(),
+				"session_id", event.SessionID,
+				"message_id", event.Data.ID,
+				"tenant_id", tenantID,
+			)
+		}
 		c.Status(http.StatusOK)
 		return
 	}
@@ -448,9 +489,13 @@ func (h *OpenWAWebhookHandler) processInboundMessage(c *gin.Context, event openW
 		lead, _ = h.crmClient.FindLeadByPhone(ctx, tenantID, phone)
 	}
 
+	// Enriquece metadados do contato a partir do webhook (e GET /contacts best-effort).
+	contactInfo := h.buildLeadContactInfo(ctx, tenantID, rawFrom, event.Data, body, true)
+	bestContactName := contactInfo.BestDisplayName()
+
 	isNewChannel := false
 	if ch == nil {
-		ch, err = h.ensureWhatsAppChannel(ctx, tenantID, channelPhone, hasRealPhone, event.Data.PushName)
+		ch, err = h.ensureWhatsAppChannel(ctx, tenantID, channelPhone, hasRealPhone, contactInfo)
 		if err != nil {
 			return err
 		}
@@ -479,32 +524,39 @@ func (h *OpenWAWebhookHandler) processInboundMessage(c *gin.Context, event openW
 		}
 	}
 
+	// Se o lead já existia com nome genérico ("Contato via WhatsApp") ou sem
+	// source/company_name normalizados, tenta enriquecer sem sobrescrever edições.
+	if lead != nil && hasRealPhone && h.leadService != nil {
+		lead = h.leadService.EnrichLeadIfPlaceholder(ctx, tenantID, lead, phone, contactInfo)
+	}
+
 	// ── Enriquecimento: nome do remetente e participante ────────────────────
 
-	// 1. Usar o nome real do lead como senderName (fallback: pushName ou telefone)
+	// 1. Usar o nome real do lead como senderName (fallback: nome do WhatsApp ou telefone)
 	senderName := channelPhone
-	if lead != nil && lead.Name != "" {
+	if lead != nil && lead.Name != "" && !strings.EqualFold(lead.Name, "Contato via WhatsApp") {
+		senderName = lead.Name
+	} else if bestContactName != "" {
+		senderName = bestContactName
+	} else if lead != nil && lead.Name != "" {
 		senderName = lead.Name
 	}
-	if senderName == channelPhone && event.Data.PushName != "" {
-		senderName = event.Data.PushName
-	}
 
-	// 2. Atualizar nome do canal para o nome real do lead ou pushName do contato
-	if lead != nil && lead.Name != "" {
+	// 2. Atualizar nome do canal para o nome real do lead ou do contato WhatsApp
+	targetChannelName := ""
+	if lead != nil && lead.Name != "" && !strings.EqualFold(lead.Name, "Contato via WhatsApp") {
+		targetChannelName = lead.Name
+	} else if bestContactName != "" {
+		targetChannelName = bestContactName
+	}
+	if targetChannelName != "" {
 		defaultName := "WhatsApp +" + channelPhone
-		if ch.Name == defaultName {
+		if ch.Name == defaultName || strings.EqualFold(ch.Name, "Contato via WhatsApp") {
 			if _, updateErr := h.repo.UpdateChannel(ctx, ch.ID, tenantID, map[string]interface{}{
-				"name": lead.Name,
+				"name": targetChannelName,
 			}); updateErr == nil {
-				ch.Name = lead.Name
+				ch.Name = targetChannelName
 			}
-		}
-	} else if event.Data.PushName != "" && ch.Name == "WhatsApp +"+channelPhone {
-		if _, updateErr := h.repo.UpdateChannel(ctx, ch.ID, tenantID, map[string]interface{}{
-			"name": event.Data.PushName,
-		}); updateErr == nil {
-			ch.Name = event.Data.PushName
 		}
 	}
 
@@ -624,6 +676,247 @@ func (h *OpenWAWebhookHandler) processInboundMessage(c *gin.Context, event openW
 	return nil
 }
 
+// processOutboundMessage trata eventos "message.sent" ou mensagens com fromMe=true.
+// Deduplica ecos de mensagens enviadas pelo painel (via external_id ou janela
+// temporal de 45s para envios sem external_id ainda gravado) e espelha mensagens
+// enviadas diretamente pelo aparelho WhatsApp como sender_id="openwa:self".
+func (h *OpenWAWebhookHandler) processOutboundMessage(c *gin.Context, event openWAWebhookEvent, tenantID string) error {
+	ctx := c.Request.Context()
+	if tenantID == "" || h.repo == nil {
+		return nil
+	}
+	if h.financialClient != nil {
+		if planErr := h.financialClient.EnsureFeature(ctx, tenantID, "whatsapp"); planErr != nil {
+			if _, denied := clients.AsPlanDeniedError(planErr); denied {
+				logger.InfoContext(ctx, "openwa webhook: ignored outbound message because plan lacks whatsapp feature",
+					"tenant_id", tenantID,
+				)
+				return nil
+			}
+		}
+	}
+
+	rawTo := strings.TrimSpace(event.Data.To)
+	if rawTo == "" {
+		rawTo = strings.TrimSpace(event.Data.ChatID)
+	}
+	if rawTo == "" {
+		rawTo = strings.TrimSpace(event.Data.From)
+	}
+	if rawTo == "" {
+		return nil
+	}
+
+	kindLower := strings.ToLower(strings.TrimSpace(event.Data.Kind))
+	if event.Data.IsGroup || event.Data.IsStatusBroadcast || clients.IsNonDirectWhatsAppJID(rawTo) ||
+		kindLower == "group" || kindLower == "newsletter" || kindLower == "broadcast" {
+		logger.InfoContext(ctx, "openwa webhook: ignored non-direct outbound chat event",
+			"to", rawTo,
+			"kind", event.Data.Kind,
+			"tenant_id", tenantID,
+		)
+		return nil
+	}
+
+	isLidRecipient := strings.HasSuffix(strings.ToLower(rawTo), "@lid")
+	phone := strings.TrimSpace(clients.ExtractPhoneFromWhatsAppID(rawTo))
+	if isLidRecipient && phone == "" {
+		phone = h.resolveLidPhone(ctx, tenantID, rawTo, event.Data)
+	}
+
+	channelPhone := phone
+	hasRealPhone := phone != ""
+	if !hasRealPhone && isLidRecipient {
+		channelPhone = rawTo
+	}
+	if channelPhone == "" {
+		return nil
+	}
+
+	body := event.Data.Body
+	if body == "" && event.Data.Type != "" && event.Data.Type != "text" {
+		body = "[" + event.Data.Type + "]"
+	}
+
+	ch, err := h.repo.GetChannelByExternalPhone(ctx, tenantID, channelPhone)
+	if err != nil && !errors.Is(err, message.ErrChannelNotFound) {
+		return err
+	}
+	if ch == nil && hasRealPhone && isLidRecipient && rawTo != channelPhone {
+		lidCh, lidErr := h.repo.GetChannelByExternalPhone(ctx, tenantID, rawTo)
+		if lidErr != nil && !errors.Is(lidErr, message.ErrChannelNotFound) {
+			return lidErr
+		}
+		if lidCh != nil {
+			if _, upErr := h.repo.UpdateChannel(ctx, lidCh.ID, tenantID, map[string]interface{}{
+				"external_phone": channelPhone,
+			}); upErr == nil {
+				lidCh.ExternalPhone = channelPhone
+			}
+			ch = lidCh
+		}
+	}
+
+	isNewChannel := false
+	if ch == nil {
+		// Em mensagens fromMe=true, data.pushName costuma ser o nome da própria
+		// conta conectada (e não do destinatário), então não usamos pushName do evento.
+		contactInfo := h.buildLeadContactInfo(ctx, tenantID, rawTo, event.Data, body, false)
+		ch, err = h.ensureWhatsAppChannel(ctx, tenantID, channelPhone, hasRealPhone, contactInfo)
+		if err != nil {
+			return err
+		}
+		isNewChannel = true
+	}
+
+	externalMsgID := strings.TrimSpace(event.Data.ID)
+	if externalMsgID != "" {
+		if saver, ok := h.repo.(repository.IdempotentMessageSaver); ok {
+			exists, existsErr := saver.ExistsMessageByExternalID(ctx, tenantID, ch.ID, externalMsgID)
+			if existsErr != nil {
+				return existsErr
+			}
+			if exists {
+				logger.InfoContext(ctx, "openwa webhook: duplicate outbound message ignored (external_id)",
+					"tenant_id", tenantID,
+					"channel_id", ch.ID,
+					"external_id", externalMsgID,
+				)
+				return nil
+			}
+		}
+	}
+
+	// Fallback anti-duplicação: se a mensagem veio do painel e o webhook chegou
+	// antes da gravação do external_id (ou antes do rollout), apenas vincula o ID.
+	if extUpdater, ok := h.repo.(repository.MessageExternalIDUpdater); ok && strings.TrimSpace(body) != "" {
+		since := time.Now().Add(-45 * time.Second)
+		matchedID, matchErr := extUpdater.FindRecentOutboundWithoutExternalID(ctx, tenantID, ch.ID, body, since)
+		if matchErr == nil && matchedID != "" {
+			if externalMsgID != "" {
+				_ = extUpdater.UpdateMessageExternalID(ctx, matchedID, tenantID, externalMsgID)
+			}
+			logger.InfoContext(ctx, "openwa webhook: matched panel outbound echo, skipped mirror",
+				"tenant_id", tenantID,
+				"channel_id", ch.ID,
+				"matched_message_id", matchedID,
+				"external_id", externalMsgID,
+			)
+			return nil
+		}
+	}
+
+	var attachments []message.Attachment
+	msgContentType := "text"
+	if att := h.ingestInboundMedia(ctx, tenantID, ch.ID, rawTo, event.Data); att != nil {
+		attachments = append(attachments, *att)
+		msgContentType = contentTypeFromMime(att.Type, event.Data.Type)
+		if event.Data.Body == "" {
+			body = att.Name
+		}
+	} else if event.Data.Type != "" && event.Data.Type != "text" {
+		msgContentType = contentTypeFromEventType(event.Data.Type)
+	}
+
+	msg := message.NewMessage(ch.ID, tenantID, "openwa:self", "WhatsApp (aparelho)", body)
+	msg.ExternalID = externalMsgID
+	msg.DeliveryStatus = "sent"
+	msg.ContentType = msgContentType
+	if len(attachments) > 0 {
+		msg.Attachments = attachments
+	}
+
+	if saver, ok := h.repo.(repository.IdempotentMessageSaver); ok {
+		inserted, saveErr := saver.SaveMessageIfNew(ctx, msg)
+		if saveErr != nil {
+			return saveErr
+		}
+		if !inserted {
+			return nil
+		}
+	} else if err := h.repo.SaveMessage(ctx, msg); err != nil {
+		return err
+	}
+
+	_ = h.repo.UpdateChannelLastMessage(ctx, tenantID, ch.ID, msg)
+	if ch.SessionStatus == "" {
+		ch.SessionStatus = string(clients.OpenWASessionStatusConnected)
+	}
+
+	if h.msgService != nil {
+		if hub := h.msgService.Hub(); hub != nil {
+			if isNewChannel {
+				if len(ch.Participants) > 0 {
+					hub.BroadcastEvent(tenantID, ch.Participants, "channel_created", ch)
+					hub.BroadcastEventToRoles(tenantID, []string{"admin", "gestor", "operacoes"}, ch.Participants, "channel_created", ch)
+				} else {
+					hub.BroadcastEventToTenantInternal(tenantID, "channel_created", ch)
+				}
+			}
+			if len(ch.Participants) > 0 {
+				hub.BroadcastMessage(tenantID, ch.Participants, msg)
+				hub.BroadcastEventToRoles(tenantID, []string{"admin", "gestor", "operacoes"}, ch.Participants, "new_message", msg)
+			} else {
+				hub.BroadcastEventToTenantInternal(tenantID, "new_message", msg)
+			}
+		}
+	}
+
+	logger.InfoContext(ctx, "openwa webhook: phone-sent outbound message mirrored",
+		"tenant_id", tenantID,
+		"channel_id", ch.ID,
+		"phone", channelPhone,
+		"message_id", msg.ID,
+		"external_id", externalMsgID,
+	)
+	return nil
+}
+
+func (h *OpenWAWebhookHandler) buildLeadContactInfo(ctx context.Context, tenantID, contactJID string, data openWAMsgData, body string, useEventFields bool) service.LeadContactInfo {
+	info := service.LeadContactInfo{
+		MessageBody: body,
+		MessageType: data.Type,
+	}
+	if useEventFields {
+		info.PushName = data.PushName
+		if data.Contact != nil {
+			info.Name = data.Contact.Name
+			info.ShortName = data.Contact.ShortName
+			info.VerifiedName = data.Contact.VerifiedName
+			if data.Contact.PushName != "" && info.PushName == "" {
+				info.PushName = data.Contact.PushName
+			}
+			info.IsBusiness = data.Contact.IsBusiness
+			info.IsEnterprise = data.Contact.IsEnterprise
+			info.AvatarURL = data.Contact.ProfilePicURL
+		}
+	}
+	if h.openWASvc != nil && (info.BestDisplayName() == "" || (!info.IsBusiness && !info.IsEnterprise && info.VerifiedName == "") || info.AvatarURL == "") {
+		lookupCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		if fetched, err := h.openWASvc.GetContact(lookupCtx, tenantID, contactJID); err == nil && fetched != nil {
+			if info.VerifiedName == "" {
+				info.VerifiedName = fetched.VerifiedName
+			}
+			if info.Name == "" {
+				info.Name = fetched.Name
+			}
+			if info.PushName == "" {
+				info.PushName = fetched.PushName
+			}
+			if info.ShortName == "" {
+				info.ShortName = fetched.ShortName
+			}
+			info.IsBusiness = info.IsBusiness || fetched.IsBusiness
+			info.IsEnterprise = info.IsEnterprise || fetched.IsEnterprise
+			if info.AvatarURL == "" {
+				info.AvatarURL = fetched.ProfilePicURL
+			}
+		}
+	}
+	return info
+}
+
 func (h *OpenWAWebhookHandler) resolveLidPhone(ctx context.Context, tenantID, lidJID string, data openWAMsgData) string {
 	for _, candidate := range []string{
 		data.SenderPn,
@@ -737,13 +1030,25 @@ func contentTypeFromEventType(eventType string) string {
 }
 
 // ensureWhatsAppChannel cria canal (+ lead quando houver telefone real) para contato desconhecido.
-func (h *OpenWAWebhookHandler) ensureWhatsAppChannel(ctx context.Context, tenantID, channelPhone string, hasRealPhone bool, pushName string) (*message.Channel, error) {
+// Serializa por (tenantID, channelPhone) e reconsulta o canal sob lock para evitar que
+// mensagens simultâneas criem leads duplicados antes da colisão unique de canal.
+func (h *OpenWAWebhookHandler) ensureWhatsAppChannel(ctx context.Context, tenantID, channelPhone string, hasRealPhone bool, contactInfo service.LeadContactInfo) (*message.Channel, error) {
+	unlock := h.lockChannel(tenantID, channelPhone)
+	defer unlock()
+
+	ctxWithTenant := pkgcontext.WithTenantID(ctx, tenantID)
+	if existing, err := h.repo.GetChannelByExternalPhone(ctxWithTenant, tenantID, channelPhone); err == nil && existing != nil {
+		return existing, nil
+	} else if err != nil && !errors.Is(err, message.ErrChannelNotFound) {
+		return nil, err
+	}
+
 	var leadID string
 	if hasRealPhone && !clients.IsNonDirectWhatsAppJID(channelPhone) && h.leadService != nil {
 		var err error
-		leadID, err = h.leadService.EnsureLeadForPhone(ctx, tenantID, channelPhone)
+		leadID, err = h.leadService.EnsureLeadForContact(ctx, tenantID, channelPhone, contactInfo)
 		if err != nil {
-			logger.WarnContext(ctx, "openwa webhook: EnsureLeadForPhone failed, creating channel without lead",
+			logger.WarnContext(ctx, "openwa webhook: EnsureLeadForContact failed, creating channel without lead",
 				"tenant_id", tenantID,
 				"phone", channelPhone,
 				"error", err.Error(),
@@ -753,8 +1058,8 @@ func (h *OpenWAWebhookHandler) ensureWhatsAppChannel(ctx context.Context, tenant
 	}
 
 	channelName := "WhatsApp +" + channelPhone
-	if strings.TrimSpace(pushName) != "" {
-		channelName = strings.TrimSpace(pushName)
+	if best := contactInfo.BestDisplayName(); best != "" {
+		channelName = best
 	}
 	ch := message.NewChannel(
 		tenantID,
@@ -772,7 +1077,6 @@ func (h *OpenWAWebhookHandler) ensureWhatsAppChannel(ctx context.Context, tenant
 		ch.EntityID = leadID
 	}
 
-	ctxWithTenant := pkgcontext.WithTenantID(ctx, tenantID)
 	if err := h.repo.CreateChannel(ctxWithTenant, ch); err != nil {
 		if isUniqueConflictError(err) {
 			if existing, findErr := h.repo.GetChannelByExternalPhone(ctxWithTenant, tenantID, channelPhone); findErr == nil && existing != nil {
@@ -855,16 +1159,23 @@ type openWAMsgData struct {
 	Status            string                 `json:"status"`
 	Phone             string                 `json:"phone"`
 	PushName          string                 `json:"pushName"` // nome do contato no dispositivo (campo direto)
-	Contact           *openWAContact         `json:"contact"`  // payload Baileys v2 (contact.pushName)
+	Contact           *openWAContact         `json:"contact"`  // payload OpenWA / Baileys (WEBHOOK_CONTACT_DETAILS)
+	Contacts          []openWAContact        `json:"contacts"` // formato alternativo em array
 	Sender            *openWASender          `json:"sender"`   // objeto sender com pushname
 	Media             *openWAMedia           `json:"media"`    // payload de mídia (inline data/mimetype ou omitted)
 	Extra             map[string]interface{} `json:"-"`        // campos adicionais (status, etc)
 }
 
 type openWAContact struct {
-	PushName string `json:"pushName"`
-	Name     string `json:"name"`
-	Phone    string `json:"phone"`
+	PushName      string `json:"pushName"`
+	Name          string `json:"name"`
+	ShortName     string `json:"shortName"`
+	VerifiedName  string `json:"verifiedName"`
+	Phone         string `json:"phone"`
+	IsBusiness    bool   `json:"isBusiness"`
+	IsEnterprise  bool   `json:"isEnterprise"`
+	IsMyContact   bool   `json:"isMyContact"`
+	ProfilePicURL string `json:"profilePicUrl"`
 }
 
 type openWAMedia struct {
@@ -898,12 +1209,22 @@ func (d *openWAMsgData) UnmarshalJSON(b []byte) error {
 	if err := json.Unmarshal(b, &raw); err == nil {
 		d.Extra = raw
 	}
-	// Propaga pushName de contact.pushName / contact.name / sender.pushname
+	// Consolida contacts[0] quando contact não foi preenchido diretamente.
+	if d.Contact == nil && len(d.Contacts) > 0 {
+		first := d.Contacts[0]
+		d.Contact = &first
+	}
+	// Propaga pushName de contact.verifiedName / contact.name / contact.pushName / contact.shortName / sender.pushname
 	if d.PushName == "" && d.Contact != nil {
-		if d.Contact.PushName != "" {
-			d.PushName = d.Contact.PushName
-		} else if d.Contact.Name != "" {
+		switch {
+		case d.Contact.VerifiedName != "":
+			d.PushName = d.Contact.VerifiedName
+		case d.Contact.Name != "":
 			d.PushName = d.Contact.Name
+		case d.Contact.PushName != "":
+			d.PushName = d.Contact.PushName
+		case d.Contact.ShortName != "":
+			d.PushName = d.Contact.ShortName
 		}
 	}
 	if d.PushName == "" && d.Sender != nil && d.Sender.PushName != "" {

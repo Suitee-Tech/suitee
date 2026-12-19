@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
@@ -245,4 +246,172 @@ func TestEnsureLeadForPhone_SamePhoneDifferentTenants(t *testing.T) {
 	}
 	_ = srv1
 	_ = srv2
+}
+
+func TestEnsureLeadForContact_EnrichesNewAndPlaceholderLead(t *testing.T) {
+	var mu sync.Mutex
+	var lastCreate clients.CreateLeadRequest
+	var lastPatch clients.UpdateLeadProfileRequest
+	store := map[string]clients.LeadDTO{
+		"+5511900000002": {
+			ID:     "lead-legacy-empresa",
+			Name:   "Contato via WhatsApp",
+			Phone:  "+5511900000002",
+			Source: "whatsapp",
+		},
+		"+5511999991111": {
+			ID:     "lead-manual-edit",
+			Name:   "Maria Silva",
+			Phone:  "+5511999991111",
+			Source: "WHATSAPP",
+		},
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/crm/internal/leads":
+			phone := r.URL.Query().Get("phone")
+			if l, ok := store[phone]; ok {
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": []clients.LeadDTO{l}})
+				return
+			}
+			w.WriteHeader(http.StatusNotFound)
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/crm/internal/leads":
+			_ = json.NewDecoder(r.Body).Decode(&lastCreate)
+			created := clients.LeadDTO{
+				ID:          "lead-created",
+				Name:        lastCreate.Name,
+				Phone:       "+" + lastCreate.Phone,
+				CompanyName: lastCreate.CompanyName,
+				Source:      lastCreate.Source,
+			}
+			store[created.Phone] = created
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": created})
+		case r.Method == http.MethodPatch && strings.HasSuffix(r.URL.Path, "/profile"):
+			_ = json.NewDecoder(r.Body).Decode(&lastPatch)
+			updated := clients.LeadDTO{
+				ID:          "lead-legacy-empresa",
+				Name:        lastPatch.Name,
+				CompanyName: lastPatch.CompanyName,
+				Avatar:      lastPatch.Avatar,
+				Source:      "WHATSAPP",
+			}
+			store["+5511900000002"] = updated
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": updated})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	crm := crmClientForServer(t, srv.URL)
+	svc := service.NewOpenWALeadService(crm)
+	info := service.LeadContactInfo{
+		VerifiedName: "Empresa Exemplo",
+		IsBusiness:   true,
+		AvatarURL:    "https://pps.whatsapp.net/empresa.jpg",
+		MessageBody:  "Olá! Aqui vai uma atualização do seu benefício.",
+		MessageType:  "text",
+	}
+
+	// 1. Lead novo recebe nome, company_name, source WHATSAPP, avatar e initial_note.
+	createdID, err := svc.EnsureLeadForContact(context.Background(), "tenant-1", "5511988880000", info)
+	if err != nil || createdID != "lead-created" {
+		t.Fatalf("EnsureLeadForContact create = (%q, %v)", createdID, err)
+	}
+	if lastCreate.Name != "Empresa Exemplo" || lastCreate.Source != "WHATSAPP" || lastCreate.CompanyName != "Empresa Exemplo" || lastCreate.Avatar != info.AvatarURL {
+		t.Fatalf("unexpected CreateLeadRequest: %+v", lastCreate)
+	}
+	if !strings.Contains(lastCreate.InitialNote, "Conta comercial verificada: Empresa Exemplo") {
+		t.Fatalf("expected verified business note, got %q", lastCreate.InitialNote)
+	}
+
+	// 2. Lead legado genérico "Contato via WhatsApp" com source lowercase é enriquecido.
+	existingID, err := svc.EnsureLeadForContact(context.Background(), "tenant-1", "5511900000002", info)
+	if err != nil || existingID != "lead-legacy-empresa" {
+		t.Fatalf("EnsureLeadForContact enrich = (%q, %v)", existingID, err)
+	}
+	if lastPatch.Name != "Empresa Exemplo" || lastPatch.CompanyName != "Empresa Exemplo" || lastPatch.Source != "WHATSAPP" {
+		t.Fatalf("unexpected UpdateLeadProfileRequest: %+v", lastPatch)
+	}
+
+	// 3. Lead já editado pelo operador NÃO sofre overwrite.
+	lastPatch = clients.UpdateLeadProfileRequest{}
+	keptID, err := svc.EnsureLeadForContact(context.Background(), "tenant-1", "5511999991111", service.LeadContactInfo{PushName: "Outro Nome"})
+	if err != nil || keptID != "lead-manual-edit" {
+		t.Fatalf("EnsureLeadForContact manual = (%q, %v)", keptID, err)
+	}
+	if lastPatch.Name != "" {
+		t.Fatalf("expected no profile patch for operator-edited lead, got %+v", lastPatch)
+	}
+}
+
+func TestEnsureLeadForContact_ConcurrentSamePhoneFormatsCreateOnlyOnce(t *testing.T) {
+	var mu sync.Mutex
+	var postCount int
+	var stored *clients.LeadDTO
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method {
+		case http.MethodGet:
+			if stored != nil {
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": []clients.LeadDTO{*stored}})
+				return
+			}
+			w.WriteHeader(http.StatusNotFound)
+		case http.MethodPost:
+			postCount++
+			var req clients.CreateLeadRequest
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			created := clients.LeadDTO{ID: "lead-single", Name: req.Name, Phone: "+5511900000001", Source: req.Source}
+			stored = &created
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": created})
+		default:
+			w.WriteHeader(http.StatusOK)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	crm := crmClientForServer(t, srv.URL)
+	svc := service.NewOpenWALeadService(crm)
+
+	variants := []string{"5511980000001", "+5511980000001", "551180000001"}
+	const goroutines = 12
+	ids := make([]string, goroutines)
+	errs := make([]error, goroutines)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := 0; i < goroutines; i++ {
+		i := i
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			ids[i], errs[i] = svc.EnsureLeadForContact(context.Background(), "tenant-race", variants[i%len(variants)], service.LeadContactInfo{PushName: "Contato Exemplo"})
+		}()
+	}
+	close(start)
+	wg.Wait()
+
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("goroutine %d err: %v", i, err)
+		}
+		if ids[i] != "lead-single" {
+			t.Fatalf("goroutine %d id=%q, want lead-single", i, ids[i])
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if postCount != 1 {
+		t.Fatalf("expected exactly 1 POST /leads under concurrent burst, got %d", postCount)
+	}
 }
