@@ -4,12 +4,13 @@
  * Wave XXIII: lógica extraída para usePortalLogin.ts
  * Componente passa a ser puramente presentacional.
  */
-import { ShieldCheck, Mail, Smartphone, ArrowRight, Lock, KeyRound } from "lucide-react";
+import { REGEXP_ONLY_DIGITS } from "input-otp";
+import { ShieldCheck, Mail, Smartphone, ArrowLeft, ArrowRight, Lock, KeyRound, RefreshCw } from "lucide-react";
 import { clsx } from "clsx";
 import { Input } from "../../../shared/ui/input";
 import { Button } from "../../../shared/ui/button";
 import { CompanyLogo } from "../../../shared/components/CompanyLogo";
-import { InputOTP, InputOTPGroup, InputOTPSlot } from "../../../shared/ui/input-otp";
+import { InputOTP, InputOTPGroup, InputOTPSeparator, InputOTPSlot } from "../../../shared/ui/input-otp";
 import { PasswordRequirementsList } from "../../../shared/components/security/PasswordRequirementsList";
 import { PasswordInput } from "../../../shared/components/security/PasswordInput";
 import { TwoFactorChallengeStep } from "../../../shared/components/security/TwoFactorChallengeStep";
@@ -88,7 +89,7 @@ export function PortalLogin() {
             </div>
           </div>
 
-          <div className="p-6">
+          <div className="p-6 sm:p-7">
             {mfaChallenge ? (
               mfaChallenge.status === "mfa_setup_required" || mfaChallenge.mfa_setup_required ? (
                 <TwoFactorSetupWizard
@@ -268,17 +269,21 @@ export function PortalLogin() {
                       </Button>
                     </form>
                   ) : (
-                    <form onSubmit={(e) => void handleConfirmActivation(e)} className="space-y-4">
-                      <div className="rounded-xl bg-muted/60 p-3 text-xs text-muted-foreground">
-                        Código enviado para <strong className="text-foreground">{contact}</strong>
+                    <form onSubmit={(e) => void handleConfirmActivation(e)} className="space-y-5">
+                      <div className="rounded-xl border border-border bg-muted/40 px-4 py-3 text-center text-sm text-muted-foreground">
+                        Código enviado para <strong className="text-foreground break-all">{contact}</strong>
                       </div>
-                      <div className="space-y-2">
-                        <p id="portal-activation-code-label" className="block text-center text-xs font-semibold uppercase tracking-wider text-foreground">
+                      <div className="space-y-3">
+                        <p id="portal-activation-code-label" className="block text-center text-xs font-bold uppercase tracking-wider text-foreground">
                           Código de ativação (6 dígitos)
                         </p>
-                        <div className="flex justify-center">
+                        <div className="flex justify-center py-0.5">
                           <InputOTP
                             maxLength={6}
+                            inputMode="numeric"
+                            autoComplete="one-time-code"
+                            pattern={REGEXP_ONLY_DIGITS}
+                            autoFocus
                             value={code.replace(/\D/g, "").slice(0, 6)}
                             onChange={setCode}
                             aria-labelledby="portal-activation-code-label"
@@ -287,6 +292,9 @@ export function PortalLogin() {
                               <InputOTPSlot index={0} />
                               <InputOTPSlot index={1} />
                               <InputOTPSlot index={2} />
+                            </InputOTPGroup>
+                            <InputOTPSeparator />
+                            <InputOTPGroup>
                               <InputOTPSlot index={3} />
                               <InputOTPSlot index={4} />
                               <InputOTPSlot index={5} />
@@ -294,53 +302,66 @@ export function PortalLogin() {
                           </InputOTP>
                         </div>
                       </div>
-                      <div>
-                        <label htmlFor="portal-activate-pwd" className="block text-sm font-medium text-foreground mb-1.5">
-                          Criar senha de acesso
-                        </label>
-                        <PasswordInput
-                          id="portal-activate-pwd"
-                          autoComplete="new-password"
-                          leftIcon={<KeyRound className="w-4 h-4" />}
-                          value={password}
-                          onChange={(e) => setPassword(e.target.value)}
-                          placeholder="Mínimo de 8 caracteres"
-                          className="py-3 bg-muted"
-                          disabled={isSubmitting}
-                        />
-                        <PasswordRequirementsList password={password} />
+                      <div className="space-y-4">
+                        <div>
+                          <label htmlFor="portal-activate-pwd" className="block text-sm font-medium text-foreground mb-1.5">
+                            Criar senha de acesso
+                          </label>
+                          <PasswordInput
+                            id="portal-activate-pwd"
+                            autoComplete="new-password"
+                            leftIcon={<KeyRound className="w-4 h-4" />}
+                            value={password}
+                            onChange={(e) => setPassword(e.target.value)}
+                            placeholder="Mínimo de 8 caracteres"
+                            className="py-3 bg-muted"
+                            disabled={isSubmitting}
+                          />
+                          <PasswordRequirementsList password={password} />
+                        </div>
+                        <div>
+                          <label htmlFor="portal-activate-confirm" className="block text-sm font-medium text-foreground mb-1.5">
+                            Confirmar senha
+                          </label>
+                          <PasswordInput
+                            id="portal-activate-confirm"
+                            autoComplete="new-password"
+                            leftIcon={<KeyRound className="w-4 h-4" />}
+                            value={confirmPassword}
+                            onChange={(e) => setConfirmPassword(e.target.value)}
+                            placeholder="Repita a senha"
+                            className="py-3 bg-muted"
+                            disabled={isSubmitting}
+                          />
+                        </div>
                       </div>
-                      <div>
-                        <label htmlFor="portal-activate-confirm" className="block text-sm font-medium text-foreground mb-1.5">
-                          Confirmar senha
-                        </label>
-                        <PasswordInput
-                          id="portal-activate-confirm"
-                          autoComplete="new-password"
-                          leftIcon={<KeyRound className="w-4 h-4" />}
-                          value={confirmPassword}
-                          onChange={(e) => setConfirmPassword(e.target.value)}
-                          placeholder="Repita a senha"
-                          className="py-3 bg-muted"
-                          disabled={isSubmitting}
-                        />
-                      </div>
-                      <Button type="submit" loading={isSubmitting} loadingText="Ativando..." size="lg" className="w-full">
+                      <Button type="submit" loading={isSubmitting} loadingText="Ativando..." size="lg" className="w-full rounded-xl">
                         Ativar conta e entrar
                       </Button>
-                      <Button
-                        type="button"
-                        variant="link"
-                        size="sm"
-                        onClick={() => void handleRequestActivation()}
-                        disabled={isSubmitting || activationCooldown > 0}
-                        className="w-full"
-                      >
-                        {activationCooldown > 0 ? `Reenviar código em ${activationCooldown}s` : "Reenviar código"}
-                      </Button>
-                      <Button type="button" variant="ghost" size="sm" onClick={handleBack} className="w-full">
-                        Voltar
-                      </Button>
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-3">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={handleBack}
+                          disabled={isSubmitting}
+                          className="text-muted-foreground hover:text-foreground"
+                        >
+                          <ArrowLeft className="h-4 w-4" />
+                          Voltar
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="link"
+                          size="sm"
+                          onClick={() => void handleRequestActivation()}
+                          disabled={isSubmitting || activationCooldown > 0}
+                          className="h-auto p-0 tabular-nums"
+                        >
+                          <RefreshCw className="h-3.5 w-3.5" />
+                          {activationCooldown > 0 ? `Reenviar em ${activationCooldown}s` : "Reenviar código"}
+                        </Button>
+                      </div>
                     </form>
                   )
                 ) : step === "identify" ? (
@@ -414,17 +435,18 @@ export function PortalLogin() {
                 </p>
               </div>
             ) : (
-              <div className="space-y-5">
-                <p className="text-sm text-muted-foreground text-center">
-                  Enviamos um código para <strong className="text-foreground">{contact}</strong>
-                </p>
-                <p className="text-xs text-muted-foreground text-center">
-                  Não chegou em alguns minutos? Confira se este é o e-mail cadastrado no negócio — o código só é
-                  enviado para clientes que a imobiliária já cadastrou.
-                </p>
+              <div className="space-y-6">
+                <div className="space-y-2 rounded-xl border border-border bg-muted/40 px-4 py-3.5 text-center">
+                  <p className="text-sm text-muted-foreground">
+                    Enviamos um código para <strong className="text-foreground break-all">{contact}</strong>
+                  </p>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    Não chegou em alguns minutos? Confira se este é o contato cadastrado pela imobiliária.
+                  </p>
+                </div>
 
-                <div className="space-y-2">
-                  <label htmlFor="portal-verification-code" className="block text-sm font-medium text-foreground">
+                <div className="space-y-2.5">
+                  <label htmlFor="portal-verification-code" className="block text-center text-xs font-bold uppercase tracking-wider text-foreground">
                     Código de verificação
                   </label>
                   <Input
@@ -436,6 +458,7 @@ export function PortalLogin() {
                     inputMode="numeric"
                     autoComplete="one-time-code"
                     aria-describedby="portal-verification-code-help"
+                    placeholder="000000"
                     onChange={(event) =>
                       setCode(event.target.value.replace(/\D/g, "").slice(0, MAX_CODE_LENGTH))
                     }
@@ -450,9 +473,9 @@ export function PortalLogin() {
                       }
                     }}
                     disabled={isSubmitting}
-                    className="h-14 rounded-xl bg-muted text-center font-mono text-xl tracking-widest"
+                    className="h-14 rounded-xl bg-background border-border text-center font-mono text-2xl font-bold tabular-nums tracking-[0.28em] placeholder:tracking-[0.28em] placeholder:text-muted-foreground/40 shadow-token-xs"
                   />
-                  <p id="portal-verification-code-help" className="text-xs text-muted-foreground">
+                  <p id="portal-verification-code-help" className="text-center text-xs leading-relaxed text-muted-foreground">
                     Digite ou cole os 6 ou 8 dígitos do código recebido e clique em Verificar.
                   </p>
                 </div>
@@ -464,32 +487,35 @@ export function PortalLogin() {
                   loadingText="Verificando..."
                   disabled={!isCodeComplete}
                   size="lg"
-                  className="w-full"
+                  className="w-full rounded-xl"
                 >
                   Verificar
                 </Button>
 
-                <Button
-                  type="button"
-                  variant="link"
-                  size="sm"
-                  onClick={() => void handleSendCode()}
-                  disabled={isSubmitting || resendCooldown > 0}
-                  className="w-full"
-                >
-                  {resendCooldown > 0 ? "Reenviar código em " + resendCooldown + "s" : "Reenviar código"}
-                </Button>
-
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={handleBack}
-                  disabled={isSubmitting}
-                  className="w-full text-muted-foreground hover:text-foreground"
-                >
-                  Voltar
-                </Button>
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-3">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={handleBack}
+                    disabled={isSubmitting}
+                    className="text-muted-foreground hover:text-foreground"
+                  >
+                    <ArrowLeft className="h-4 w-4" />
+                    Voltar
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="link"
+                    size="sm"
+                    onClick={() => void handleSendCode()}
+                    disabled={isSubmitting || resendCooldown > 0}
+                    className="h-auto p-0 tabular-nums"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    {resendCooldown > 0 ? `Reenviar em ${resendCooldown}s` : "Reenviar código"}
+                  </Button>
+                </div>
               </div>
             )}
               </>

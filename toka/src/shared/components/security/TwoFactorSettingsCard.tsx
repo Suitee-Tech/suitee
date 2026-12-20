@@ -14,6 +14,7 @@ import { Badge } from "../../ui/badge";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
 import { PasswordInput } from "./PasswordInput";
+import { RecoveryCodesPanel } from "./RecoveryCodesPanel";
 import { TwoFactorSetupWizard } from "./TwoFactorSetupWizard";
 
 interface TwoFactorSettingsCardProps {
@@ -32,11 +33,18 @@ export function TwoFactorSettingsCard({ apiClient = api, className, onStatusChan
   const [currentPassword, setCurrentPassword] = useState("");
   const [securityCode, setSecurityCode] = useState("");
   const [busy, setBusy] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
   const [regeneratedCodes, setRegeneratedCodes] = useState<string[] | null>(null);
   const currentPwdId = useId();
   const secCodeId = useId();
   const onStatusChangeRef = useRef(onStatusChange);
   onStatusChangeRef.current = onStatusChange;
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const id = window.setTimeout(() => setCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => window.clearTimeout(id);
+  }, [cooldown]);
 
   const loadStatus = useCallback(async () => {
     setLoadingStatus(true);
@@ -66,9 +74,11 @@ export function TwoFactorSettingsCard({ apiClient = api, className, onStatusChan
   };
 
   const handleSendStepUpCode = async () => {
+    if (busy || cooldown > 0) return;
     setBusy(true);
     try {
       await requestStepUpSecurityCode(apiClient);
+      setCooldown(60);
       toast.success("Código de segurança enviado para seu e-mail.");
     } catch (err: any) {
       toast.error(err?.response?.data?.message || "Não foi possível enviar o código.");
@@ -109,7 +119,7 @@ export function TwoFactorSettingsCard({ apiClient = api, className, onStatusChan
 
   return (
     <div className={className}>
-      <div className="rounded-xl border border-border bg-card p-5 space-y-4 min-w-0 overflow-hidden">
+      <div className="rounded-2xl border border-border bg-card p-4 sm:p-6 space-y-5 min-w-0 overflow-hidden">
         <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
@@ -197,7 +207,7 @@ export function TwoFactorSettingsCard({ apiClient = api, className, onStatusChan
         )}
 
         {mode === "setup" && (
-          <div className="rounded-xl border border-border bg-muted/20 p-4 min-w-0 overflow-hidden">
+          <div className="border-t border-border pt-5 min-w-0 overflow-hidden">
             <TwoFactorSetupWizard
               apiClient={apiClient}
               defaultMethod={status?.method === "email" ? "email" : "totp"}
@@ -211,26 +221,20 @@ export function TwoFactorSettingsCard({ apiClient = api, className, onStatusChan
         )}
 
         {(mode === "regenerate" || mode === "disable") && (
-          <div className="rounded-xl border border-border bg-muted/20 p-4 space-y-3">
+          <div className="rounded-2xl border border-border bg-muted/20 p-4 sm:p-5 space-y-4">
             {regeneratedCodes ? (
-              <div className="space-y-3">
-                <p className="text-xs font-medium text-foreground">
-                  Novos códigos de recuperação gerados (os anteriores foram invalidados):
+              <div className="space-y-4">
+                <p className="text-xs leading-relaxed font-medium text-foreground">
+                  Novos códigos de recuperação gerados (os anteriores foram invalidados). Guarde-os em um local seguro:
                 </p>
-                <div className="grid grid-cols-2 gap-2 font-mono text-xs">
-                  {regeneratedCodes.map((rc) => (
-                    <div key={rc} className="rounded-md border border-border bg-card px-2 py-1 text-center">
-                      {rc}
-                    </div>
-                  ))}
-                </div>
-                <Button type="button" size="sm" onClick={resetStepUp}>
+                <RecoveryCodesPanel codes={regeneratedCodes} />
+                <Button type="button" size="sm" className="rounded-xl" onClick={resetStepUp}>
                   Concluir
                 </Button>
               </div>
             ) : (
-              <form onSubmit={handleConfirmStepUp} className="space-y-3">
-                <p className="text-xs text-muted-foreground">
+              <form onSubmit={handleConfirmStepUp} className="space-y-4">
+                <p className="text-xs leading-relaxed text-muted-foreground">
                   {status?.has_password === false
                     ? mode === "disable"
                       ? "Para desativar a autenticação em duas etapas, informe um código de segurança."
@@ -239,39 +243,51 @@ export function TwoFactorSettingsCard({ apiClient = api, className, onStatusChan
                       ? "Para desativar a autenticação em duas etapas, confirme sua senha atual ou um código de segurança."
                       : "Para gerar novos códigos de recuperação, confirme sua senha atual ou um código de segurança."}
                 </p>
-                <div className={status?.has_password === false ? "grid grid-cols-1 gap-3" : "grid grid-cols-1 sm:grid-cols-2 gap-3"}>
+                <div className={status?.has_password === false ? "grid grid-cols-1 gap-4" : "grid grid-cols-1 sm:grid-cols-2 gap-4"}>
                   {status?.has_password !== false && (
-                    <div>
-                      <label htmlFor={currentPwdId} className="block text-xs font-medium text-foreground mb-1">Senha atual</label>
+                    <div className="space-y-1.5">
+                      <label htmlFor={currentPwdId} className="block text-xs font-semibold text-foreground">Senha atual</label>
                       <PasswordInput
                         id={currentPwdId}
                         autoComplete="current-password"
                         value={currentPassword}
                         onChange={(e) => setCurrentPassword(e.target.value)}
                         placeholder="Sua senha atual"
-                        className="py-2 bg-background"
+                        className="h-11 py-2.5 bg-background"
                       />
                     </div>
                   )}
-                  <div>
-                    <label htmlFor={secCodeId} className="block text-xs font-medium text-foreground mb-1">
-                      {status?.has_password === false ? "Código de segurança (Aplicativo ou E-mail)" : "Ou código (Aplicativo / E-mail)"}
+                  <div className="space-y-1.5">
+                    <label htmlFor={secCodeId} className="block text-xs font-semibold text-foreground">
+                      {status?.has_password === false ? "Código de segurança" : "Ou código de segurança"}
                     </label>
                     <Input
                       id={secCodeId}
                       type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      maxLength={6}
                       value={securityCode}
-                      onChange={(e) => setSecurityCode(e.target.value)}
+                      onChange={(e) => setSecurityCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
                       placeholder="000000"
+                      className="h-11 rounded-xl bg-background text-center font-mono text-base sm:text-sm font-semibold tracking-[0.25em] tabular-nums placeholder:tracking-[0.25em]"
                     />
+                    <p className="text-caption text-muted-foreground">Aplicativo autenticador ou e-mail (6 dígitos).</p>
                   </div>
                 </div>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <Button type="button" variant="link" size="sm" onClick={() => void handleSendStepUpCode()} disabled={busy}>
-                    <Mail className="mr-1.5 h-3.5 w-3.5" />
-                    Enviar código por e-mail
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-border/60 pt-3.5">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="w-full sm:w-auto tabular-nums"
+                    onClick={() => void handleSendStepUpCode()}
+                    disabled={busy || cooldown > 0}
+                  >
+                    <Mail className="h-3.5 w-3.5" />
+                    {cooldown > 0 ? `Reenviar em ${cooldown}s` : "Enviar código por e-mail"}
                   </Button>
-                  <div className="flex gap-2">
+                  <div className="flex justify-end gap-2">
                     <Button type="button" variant="outline" size="sm" onClick={resetStepUp} disabled={busy}>
                       Cancelar
                     </Button>

@@ -14,7 +14,8 @@ import { setAccessToken, clearAuthRestoreFailure } from '../services/api';
 import suiteeLogo from "../../assets/logo.png";
 import { Button } from '../ui/button';
 import { Spinner } from '../ui/spinner';
-import { InputOTP, InputOTPGroup, InputOTPSlot } from '../ui/input-otp';
+import { REGEXP_ONLY_DIGITS } from 'input-otp';
+import { InputOTP, InputOTPGroup, InputOTPSeparator, InputOTPSlot } from '../ui/input-otp';
 import { passwordSchema } from '../lib/passwordPolicy';
 import { PasswordRequirementsList } from '../components/security/PasswordRequirementsList';
 import { PasswordInput } from '../components/security/PasswordInput';
@@ -375,11 +376,11 @@ export const AcceptInvite = () => {
                     />
                   </div>
 
-                  <div className="rounded-xl border border-border bg-muted/40 p-4 space-y-3">
-                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                      <div>
+                  <div className="rounded-2xl border border-border bg-muted/30 p-4 sm:p-5 space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                      <div className="space-y-0.5">
                         <p id="invite-otp-label" className="text-xs font-bold text-foreground uppercase tracking-wider">Verificação de E-mail</p>
-                        <p className="text-xs text-muted-foreground mt-0.5">
+                        <p className="text-xs leading-relaxed text-muted-foreground">
                           Confirme seu e-mail com o código de 6 dígitos para concluir o cadastro.
                         </p>
                       </div>
@@ -389,9 +390,9 @@ export const AcceptInvite = () => {
                         size="sm"
                         onClick={() => void handleSendInviteCode()}
                         disabled={sendingCode || codeCooldown > 0}
-                        className="shrink-0"
+                        className="w-full sm:w-auto shrink-0 tabular-nums"
                       >
-                        {sendingCode ? <RefreshCw className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
+                        {sendingCode ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : null}
                         {codeCooldown > 0
                           ? `Reenviar (${codeCooldown}s)`
                           : codeSent
@@ -399,10 +400,13 @@ export const AcceptInvite = () => {
                             : 'Enviar código'}
                       </Button>
                     </div>
-                    <div className="flex justify-center">
+                    <div className="flex justify-center py-0.5">
                       <InputOTP
                         aria-labelledby="invite-otp-label"
                         maxLength={6}
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        pattern={REGEXP_ONLY_DIGITS}
                         value={verificationCode.replace(/\D/g, '').slice(0, 6)}
                         onChange={(val) => {
                           setVerificationCode(val);
@@ -413,6 +417,9 @@ export const AcceptInvite = () => {
                           <InputOTPSlot index={0} />
                           <InputOTPSlot index={1} />
                           <InputOTPSlot index={2} />
+                        </InputOTPGroup>
+                        <InputOTPSeparator />
+                        <InputOTPGroup>
                           <InputOTPSlot index={3} />
                           <InputOTPSlot index={4} />
                           <InputOTPSlot index={5} />

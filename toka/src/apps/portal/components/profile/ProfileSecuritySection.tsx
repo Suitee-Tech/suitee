@@ -85,7 +85,7 @@ export function ProfileSecuritySection({
             e.preventDefault();
             onChangePassword();
           }}
-          className="mt-4 space-y-3"
+          className="mt-5 space-y-4"
         >
           {hasPassword ? (
             <div className="space-y-1.5">
@@ -100,7 +100,7 @@ export function ProfileSecuritySection({
                     size="sm"
                     onClick={onSendResetLink}
                     disabled={sendingResetLink || resetLinkCooldown > 0}
-                    className="h-auto p-0 text-xs font-semibold"
+                    className="h-auto p-0 text-xs font-semibold tabular-nums"
                   >
                     {resetLinkCooldown > 0
                       ? `Link enviado (${resetLinkCooldown}s)`
@@ -118,19 +118,27 @@ export function ProfileSecuritySection({
               />
             </div>
           ) : (
-            <div className="space-y-2 rounded-2xl border border-border bg-muted/30 p-3.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <label htmlFor={`${fieldId}-sec-code`} className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
-                  {hasTotp ? "Código de segurança (aplicativo ou e-mail)" : "Código de segurança enviado por e-mail"}
-                </label>
+            <div className="space-y-4 rounded-2xl border border-border bg-muted/30 p-4 sm:p-5">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div className="space-y-0.5">
+                  <label htmlFor={`${fieldId}-sec-code`} className="block text-xs font-bold text-foreground uppercase tracking-wider">
+                    {hasTotp ? "Código de segurança" : "Código de segurança por e-mail"}
+                  </label>
+                  <p className="text-xs text-muted-foreground">
+                    {hasTotp
+                      ? "Use os 6 dígitos do aplicativo autenticador ou solicite por e-mail."
+                      : "Solicite o código de 6 dígitos enviado para o seu e-mail."}
+                  </p>
+                </div>
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
+                  className="w-full sm:w-auto shrink-0 tabular-nums"
                   onClick={onSendSecurityCode}
                   disabled={sendingSecurityCode || securityCodeCooldown > 0}
                 >
-                  <Mail className="mr-1.5 h-3.5 w-3.5" />
+                  <Mail className="h-3.5 w-3.5" />
                   {securityCodeCooldown > 0 ? `Reenviar em ${securityCodeCooldown}s` : "Enviar código por e-mail"}
                 </Button>
               </div>
@@ -138,10 +146,12 @@ export function ProfileSecuritySection({
                 id={`${fieldId}-sec-code`}
                 type="text"
                 inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
                 value={passwordForm.securityCode}
                 onChange={(e) => setPasswordForm((p) => ({ ...p, securityCode: e.target.value.replace(/\D/g, "").slice(0, 6) }))}
                 placeholder="000000"
-                className="w-full px-3 py-2.5 bg-background border border-border rounded-xl text-sm font-mono tracking-widest"
+                className="h-12 w-full px-4 bg-background border border-border rounded-xl text-center font-mono text-lg font-bold tracking-[0.3em] tabular-nums outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all placeholder:text-muted-foreground/40"
               />
             </div>
           )}
@@ -156,7 +166,7 @@ export function ProfileSecuritySection({
               onChange={(e) => setPasswordForm((p) => ({ ...p, next: e.target.value }))}
               autoComplete="new-password"
               placeholder="Mínimo 8 caracteres"
-              containerClassName="mt-1"
+              containerClassName="mt-1.5"
               className="bg-background"
             />
             <PasswordRequirementsList password={passwordForm.next} />
@@ -172,7 +182,7 @@ export function ProfileSecuritySection({
               onChange={(e) => setPasswordForm((p) => ({ ...p, confirm: e.target.value }))}
               autoComplete="new-password"
               placeholder="Repita a nova senha"
-              containerClassName="mt-1"
+              containerClassName="mt-1.5"
               className="bg-background"
             />
           </div>

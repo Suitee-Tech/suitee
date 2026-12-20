@@ -76,6 +76,15 @@ describe("TwoFactorSetupWizard", () => {
     const copyBtn = screen.getByRole("button", { name: "Copiar chave manual" });
     expect(copyBtn.className).toContain("shrink-0");
 
+    const otpInput = container.querySelector("input[maxlength='6']") as HTMLInputElement;
+    expect(otpInput).toHaveAttribute("inputmode", "numeric");
+    expect(otpInput).toHaveAttribute("autocomplete", "one-time-code");
+
+    const totpTabLabel = screen.getByText("Aplicativo TOTP");
+    const emailTabLabel = screen.getByText("Código por e-mail");
+    expect(totpTabLabel.className).not.toContain("truncate");
+    expect(emailTabLabel.className).not.toContain("truncate");
+
     const submitBtn = screen.getByRole("button", { name: "Confirmar e ativar 2FA" });
     expect(submitBtn.className).toContain("sm:flex-1");
     expect(container.querySelector("form")?.className).toContain("min-w-0");
@@ -106,6 +115,38 @@ describe("TwoFactorSettingsCard", () => {
     rerender(<Wrapper tick={3} />);
 
     expect(statusSpy).toHaveBeenCalledTimes(1);
+    statusSpy.mockRestore();
+  });
+
+  it("oferece copiar e baixar após regenerar códigos de recuperação", async () => {
+    const statusSpy = vi.spyOn(authService, "getMFAStatus").mockResolvedValue({
+      enabled: true,
+      method: "totp",
+      has_totp: true,
+      has_password: false,
+      email_verified: true,
+      recovery_codes_remaining: 8,
+      enforced_by_company: false,
+    });
+    const regenSpy = vi.spyOn(authService, "regenerateRecoveryCodes").mockResolvedValue({
+      recovery_codes: ["ABCD-1234", "EFGH-5678"],
+    });
+
+    render(<TwoFactorSettingsCard />);
+    fireEvent.click(await screen.findByRole("button", { name: /Novos códigos/i }));
+    const codeInput = screen.getByLabelText("Código de segurança");
+    expect(codeInput).toHaveAttribute("inputmode", "numeric");
+    expect(codeInput).toHaveAttribute("autocomplete", "one-time-code");
+
+    fireEvent.change(codeInput, { target: { value: "123456" } });
+    fireEvent.click(screen.getByRole("button", { name: "Gerar códigos" }));
+
+    await screen.findByText("ABCD-1234");
+    expect(screen.getByText("EFGH-5678")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Copiar códigos/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Baixar \(\.txt\)/i })).toBeInTheDocument();
+
+    regenSpy.mockRestore();
     statusSpy.mockRestore();
   });
 });

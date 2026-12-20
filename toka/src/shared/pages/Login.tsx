@@ -52,7 +52,9 @@ import {
   type LoginResponse,
 } from "../services/auth.service";
 import { passwordSchema } from "../lib/passwordPolicy";
+import { REGEXP_ONLY_DIGITS } from "input-otp";
 import { NativeSelect } from "../ui/native-select";
+import { InputOTP, InputOTPGroup, InputOTPSeparator, InputOTPSlot } from "../ui/input-otp";
 import { PasswordRequirementsList } from "../components/security/PasswordRequirementsList";
 import { PasswordInput } from "../components/security/PasswordInput";
 import { TwoFactorChallengeStep } from "../components/security/TwoFactorChallengeStep";
@@ -151,48 +153,61 @@ const EmailVerificationForm = ({
       exit={{ opacity: 0, x: 20 }}
       transition={{ duration: 0.2 }}
     >
-      <div className="text-center mb-8">
-        <div className="w-14 h-14 bg-primary-50 text-primary-600 rounded-full flex items-center justify-center mx-auto mb-4">
+      <div className="text-center mb-8 space-y-2.5">
+        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">
           <ShieldCheck className="w-7 h-7" />
         </div>
-        <h1 className="text-2xl font-bold text-foreground mb-2">Confirme seu e-mail</h1>
-        <p className="text-sm text-muted-foreground">
-          Enviamos um código de 6 dígitos para <span className="font-semibold text-foreground">{email}</span>.
+        <h1 className="text-2xl font-bold tracking-tight text-foreground">Confirme seu e-mail</h1>
+        <p className="mx-auto max-w-sm text-sm leading-relaxed text-muted-foreground">
+          Enviamos um código de 6 dígitos para <span className="font-semibold text-foreground break-all">{email}</span>.
         </p>
       </div>
 
-      <form onSubmit={handleConfirm} className="space-y-5" noValidate>
+      <form onSubmit={handleConfirm} className="space-y-6" noValidate>
         {errorMsg && (
-          <div role="alert" className="p-3 bg-status-critical-soft border border-status-critical/30 text-status-critical text-sm rounded-lg flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0" />
+          <div role="alert" className="p-3.5 bg-status-critical-soft border border-status-critical/30 text-status-critical text-sm rounded-xl flex items-start gap-2.5">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
             <span>{errorMsg}</span>
           </div>
         )}
         {infoMsg && (
-          <div role="status" aria-live="polite" className="p-3 bg-status-ok-soft border border-status-ok/30 text-status-ok text-sm rounded-lg flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <div role="status" aria-live="polite" className="p-3.5 bg-status-ok-soft border border-status-ok/30 text-status-ok text-sm rounded-xl flex items-start gap-2.5">
+            <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
             <span>{infoMsg}</span>
           </div>
         )}
 
-        <div>
-          <label htmlFor="verify-email-code" className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">
+        <div className="space-y-3">
+          <label htmlFor="verify-email-code" className="block text-center text-xs font-bold text-foreground uppercase tracking-wider">
             Código de verificação
           </label>
-          <input
-            id="verify-email-code"
-            type="text"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            maxLength={6}
-            placeholder="000000"
-            value={cleanCode}
-            onChange={(e) => {
-              setCode(e.target.value.replace(/\D/g, "").slice(0, 6));
-              if (errorMsg) setErrorMsg("");
-            }}
-            className="w-full px-4 py-3 bg-card border border-border rounded-xl text-center text-2xl font-bold tracking-[0.4em] focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all placeholder:text-muted-foreground/50"
-          />
+          <div className="flex justify-center py-1">
+            <InputOTP
+              id="verify-email-code"
+              maxLength={6}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              pattern={REGEXP_ONLY_DIGITS}
+              autoFocus
+              value={cleanCode}
+              onChange={(val) => {
+                setCode(val.replace(/\D/g, "").slice(0, 6));
+                if (errorMsg) setErrorMsg("");
+              }}
+            >
+              <InputOTPGroup>
+                <InputOTPSlot index={0} />
+                <InputOTPSlot index={1} />
+                <InputOTPSlot index={2} />
+              </InputOTPGroup>
+              <InputOTPSeparator />
+              <InputOTPGroup>
+                <InputOTPSlot index={3} />
+                <InputOTPSlot index={4} />
+                <InputOTPSlot index={5} />
+              </InputOTPGroup>
+            </InputOTP>
+          </div>
         </div>
 
         <Button
@@ -201,13 +216,13 @@ const EmailVerificationForm = ({
           loading={status === "verifying"}
           loadingText="Verificando..."
           disabled={status !== "idle" || cleanCode.length !== 6}
-          className="w-full"
+          className="w-full rounded-xl"
         >
           Confirmar e entrar
           <ArrowRight className="w-4 h-4" />
         </Button>
 
-        <div className="flex items-center justify-between gap-3 pt-1">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-3">
           <Button
             type="button"
             variant="ghost"
@@ -225,7 +240,7 @@ const EmailVerificationForm = ({
             disabled={cooldown > 0 || status !== "idle"}
             loading={status === "resending"}
             onClick={handleResend}
-            className="h-auto p-0"
+            className="h-auto p-0 tabular-nums"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             {cooldown > 0 ? `Reenviar em ${cooldown}s` : "Reenviar código"}
@@ -282,9 +297,12 @@ const ForgotPasswordForm = ({ onBack }: { onBack: () => void }) => {
       exit={{ opacity: 0, x: 20 }}
       transition={{ duration: 0.2 }}
     >
-      <div className="text-center mb-8">
-        <h1 className="text-2xl font-bold text-foreground mb-2">Recuperar Senha</h1>
-        <p className="text-sm text-muted-foreground">Informe seu e-mail e enviaremos um link para redefinir sua senha.</p>
+      <div className="text-center mb-8 space-y-2.5">
+        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+          <Mail className="w-7 h-7" />
+        </div>
+        <h1 className="text-2xl font-bold tracking-tight text-foreground">Recuperar Senha</h1>
+        <p className="mx-auto max-w-sm text-sm leading-relaxed text-muted-foreground">Informe seu e-mail e enviaremos um link para redefinir sua senha.</p>
       </div>
 
       {status === "success" ? (
