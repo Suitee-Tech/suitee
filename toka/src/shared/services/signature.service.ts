@@ -4,6 +4,7 @@ import type { SignatureEnvelope } from "../contracts/types";
 export interface SignatureConfigDTO {
   provider?: string;
   webhook_url: string;
+  webhook_managed_internally?: boolean;
   environment: string;
   base_url: string;
   has_token: boolean;

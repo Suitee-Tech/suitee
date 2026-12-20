@@ -101,52 +101,44 @@ const PROVIDER_GUIDES: Record<string, { title: string; steps: string[] }> = {
   asaas: {
     title: "Asaas (Pix / Boleto)",
     steps: [
-      "No painel Asaas → Configurações → Integrações → API, copie seu access_token.",
-      "Defina PAYMENT_GATEWAY_PROVIDER=asaas no servidor.",
-      "Defina PAYMENT_GATEWAY_API_KEY com o access_token.",
-      'Registre a Webhook URL abaixo em "Configurações → Notificações".',
+      "No painel Asaas → Configurações → Integrações → API, copie o access_token.",
+      "Solicite ao administrador da plataforma a ativação do provedor Asaas com a credencial da conta.",
+      'Registre a Webhook URL abaixo em "Configurações → Notificações" no painel do Asaas.',
       "Escolha os eventos: PAYMENT_RECEIVED, PAYMENT_CONFIRMED, PAYMENT_OVERDUE.",
-      "Reinicie o serviço toca-financial.",
     ],
   },
   stripe: {
     title: "Stripe (Cartão / Pix)",
     steps: [
-      "No painel Stripe → Developers → API keys, copie a Secret key (sk_live_...).",
-      "Defina PAYMENT_GATEWAY_PROVIDER=stripe e PAYMENT_GATEWAY_API_KEY=sk_live_... .",
+      "No painel Stripe → Developers → API keys, copie a Secret key.",
+      "Solicite ao administrador da plataforma a ativação do provedor Stripe com a chave da conta.",
       'No painel Stripe → Developers → Webhooks → "Add endpoint", cole a Webhook URL abaixo.',
-      "Selecione o evento checkout.session.completed.",
-      "Copie o Signing secret do webhook e defina em PAYMENT_GATEWAY_WEBHOOK_SECRET.",
-      "Reinicie o serviço toca-financial.",
+      "Selecione o evento checkout.session.completed e informe o Signing secret ao administrador.",
     ],
   },
   abacatepay: {
     title: "AbacatePay",
     steps: [
-      "No painel AbacatePay, copie a API key.",
-      "Defina PAYMENT_GATEWAY_PROVIDER=abacatepay e PAYMENT_GATEWAY_API_KEY.",
-      "Registre a Webhook URL abaixo nas configurações do AbacatePay.",
-      "Defina PAYMENT_GATEWAY_WEBHOOK_SECRET com o segredo do webhook.",
-      "Reinicie o serviço toca-financial.",
+      "No painel AbacatePay, copie a chave de API.",
+      "Solicite ao administrador da plataforma a ativação do provedor AbacatePay.",
+      "Registre a Webhook URL abaixo nas configurações do AbacatePay e informe o segredo do webhook ao administrador.",
     ],
   },
   generic: {
     title: "Gateway Genérico (custom)",
     steps: [
-      "Defina PAYMENT_GATEWAY_PROVIDER=generic.",
+      "Solicite ao administrador da plataforma a ativação do modo genérico.",
       "Registre a Webhook URL abaixo no seu gateway.",
-      "Configure seu gateway para enviar um JSON com: event_type, charge_id, amount_cents, paid_at.",
-      "(Opcional) Defina PAYMENT_GATEWAY_WEBHOOK_SECRET para verificação HMAC-SHA256.",
-      "(Opcional) Defina PAYMENT_GATEWAY_WEBHOOK_ALLOWED_IPS para allowlist de IP.",
-      "Reinicie o serviço toca-financial.",
+      "Configure o envio de JSON com: event_type, charge_id, amount_cents, paid_at.",
+      "Opcionalmente defina verificação HMAC-SHA256 e allowlist de IP junto ao administrador.",
     ],
   },
   sandbox: {
     title: "Sandbox (desenvolvimento)",
     steps: [
-      "PAYMENT_GATEWAY_PROVIDER=sandbox já está configurado. Nenhuma chamada externa é feita.",
+      "O ambiente está em modo sandbox. Nenhuma chamada externa é realizada.",
       'Use a seção "Simular Webhook" abaixo para testar o fluxo completo de confirmação.',
-      "Para produção, substitua por um provider real (asaas, stripe, abacatepay ou generic).",
+      "Para produção, solicite ao administrador a ativação de um provedor real.",
     ],
   },
 };
@@ -565,35 +557,16 @@ export function PaymentGatewayTab() {
         )}
       </Card>
 
-      {/* ── Variáveis de ambiente ─────────────────────────────── */}
-      <Card className="p-6 space-y-4">
+      {/* ── Ativação no ambiente ─────────────────────────────── */}
+      <Card className="p-6 space-y-2">
         <h3 className="text-sm font-semibold flex items-center gap-2">
           <Shield className="size-4 text-muted-foreground" />
-          Variáveis de Ambiente
+          Ativação gerenciada
         </h3>
-        <p className="text-xs text-muted-foreground">
-          Configure no servidor <code className="bg-muted px-1 py-0.5 rounded">toca-financial</code> (ou no <code className="bg-muted px-1 py-0.5 rounded">.env</code>):
+        <p className="text-xs text-muted-foreground leading-relaxed">
+          As credenciais do gateway de pagamento são gerenciadas no ambiente do servidor
+          pelo administrador da plataforma (não são exibidas nem armazenadas no navegador).
         </p>
-        <pre className="text-xs font-mono bg-muted/50 border border-border rounded-xl p-4 overflow-x-auto">{`# Provider ativo: asaas | stripe | abacatepay | generic | sandbox
-PAYMENT_GATEWAY_PROVIDER=sandbox
-
-# Credencial da API do gateway (não necessário para generic/sandbox)
-PAYMENT_GATEWAY_API_KEY=
-
-# Segredo HMAC para verificação de assinatura do webhook
-PAYMENT_GATEWAY_WEBHOOK_SECRET=
-
-# URL base da API do gateway (opcional — cada adapter tem default)
-PAYMENT_GATEWAY_BASE_URL=
-
-# IPs autorizados a enviar webhooks (virgula-separados, opcional)
-PAYMENT_GATEWAY_WEBHOOK_ALLOWED_IPS=
-
-# Header personalizado de assinatura (padrão: X-Gateway-Signature)
-PAYMENT_GATEWAY_WEBHOOK_HEADER=
-
-# URL pública desta instância (exibida no status e Swagger)
-PUBLIC_GATEWAY_URL=https://api.suaplataforma.com`}</pre>
       </Card>
     </div>
   );

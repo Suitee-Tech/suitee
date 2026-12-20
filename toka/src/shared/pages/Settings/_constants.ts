@@ -90,18 +90,14 @@ export const INITIAL_NOTIFICATIONS: NotificationChannel[] = [
   { id: "n16", label: "Convite de assinatura eletrônica via WhatsApp", email: true, whatsapp: true, inApp: true, category: "Contratos" },
 ];
 
-export const STATIC_INTEGRATIONS: Integration[] = [
-  { id: "int-4", name: "RD Station", description: "Automação de marketing: envie contatos e oportunidades para fluxos.", status: "disconnected", icon: "mail", category: "Marketing", lastSync: null, syncFrequency: "tempo_real" },
-  { id: "int-5", name: "Google Calendar", description: "Sincronize agendamentos e visitas com o Google Calendar.", status: "connected", icon: "calendar", category: "Produtividade", lastSync: "12/03/2026 15:00", syncFrequency: "tempo_real" },
-  { id: "int-7", name: "Conta Azul", description: "Integração contábil para emissão de notas e conciliação.", status: "disconnected", icon: "database", category: "Contabilidade", lastSync: null, syncFrequency: "24h" },
-];
+export const STATIC_INTEGRATIONS: Integration[] = [];
 
-export const PORTAL_DEFINITIONS: { portal: "zap_imoveis" | "olx_grupo_zap" | "vivareal" | "chaves_na_mao" | "imovelweb"; name: string; description: string; icon: string }[] = [
+export const PORTAL_DEFINITIONS: { portal: "zap_imoveis" | "olx_grupo_zap" | "vivareal" | "chaves_na_mao" | "imovelweb"; name: string; description: string; icon: string; requiresHomologation?: boolean }[] = [
   { portal: "zap_imoveis", name: "ZAP Imóveis", description: "Publicação automática de anúncios e captura de leads via VRSync/XML.", icon: "zap" },
   { portal: "olx_grupo_zap", name: "OLX / Grupo ZAP", description: "Distribuição de anúncios para OLX e submarcas.", icon: "globe" },
   { portal: "vivareal", name: "VivaReal", description: "Integração com o portal VivaReal via VRSync/XML.", icon: "home" },
-  { portal: "chaves_na_mao", name: "Chaves na Mão", description: "Publicação por XML, sujeita à homologação do portal.", icon: "key" },
-  { portal: "imovelweb", name: "ImovelWeb", description: "Publicação por XML ou API, conforme contrato da conta.", icon: "building" },
+  { portal: "chaves_na_mao", name: "Chaves na Mão", description: "Publicação por XML, sujeita à homologação do portal.", icon: "key", requiresHomologation: true },
+  { portal: "imovelweb", name: "ImovelWeb", description: "Publicação por XML ou API, conforme contrato e homologação da conta.", icon: "building", requiresHomologation: true },
 ];
 
 export const PORTAL_PROPERTY_STATUSES = [

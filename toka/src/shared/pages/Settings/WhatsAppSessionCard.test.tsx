@@ -168,5 +168,42 @@ describe("WhatsAppSessionCard", () => {
     expect(
       screen.queryByText(/canal de suporte/i)
     ).not.toBeInTheDocument();
+    expect(
+      screen.queryByTitle(/\+55/)
+    ).not.toBeInTheDocument();
+  });
+
+  it("não expõe detalhes internos de infra quando NOT_CONFIGURED", async () => {
+    vi.mocked(whatsAppSessionService.getSession).mockResolvedValue({
+      status: "NOT_CONFIGURED",
+    });
+
+    render(<WhatsAppSessionCard />);
+
+    expect(
+      await screen.findByText(/ainda não está habilitada neste ambiente/i)
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/OPENWA_API_KEY/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/toca-comm/i)).not.toBeInTheDocument();
+  });
+
+  it("exige confirmação antes de desconectar sessão ativa", async () => {
+    vi.mocked(whatsAppSessionService.getSession).mockResolvedValue({
+      status: "CONNECTED",
+      phone: "+5564999990000",
+    });
+    vi.mocked(whatsAppSessionService.deleteSession).mockResolvedValue();
+
+    render(<WhatsAppSessionCard />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Desconectar" }));
+    expect(whatsAppSessionService.deleteSession).not.toHaveBeenCalled();
+
+    const confirmButtons = await screen.findAllByRole("button", { name: "Desconectar" });
+    fireEvent.click(confirmButtons[confirmButtons.length - 1]);
+
+    await waitFor(() => {
+      expect(whatsAppSessionService.deleteSession).toHaveBeenCalledTimes(1);
+    });
   });
 });

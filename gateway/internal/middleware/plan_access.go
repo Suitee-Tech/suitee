@@ -298,8 +298,10 @@ func skipPlanAccess(path string) bool {
 		"/api/v1/platform-subscription",
 		"/api/v1/client-portal",
 		"/api/v1/portal",
+		"/api/v1/portals",
 		"/webhooks/abacatepay",
 		"/webhooks/clicksign",
+		"/webhooks/documenso",
 		"/webhooks/payment",
 	} {
 		if path == strings.TrimSuffix(prefix, "/") || strings.HasPrefix(path, prefix+"/") {

@@ -17,6 +17,7 @@ import {
 import { toast } from "sonner";
 import { clsx } from "clsx";
 import { Button } from "../../ui/button";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { SectionCard } from "./_shared";
 import {
   whatsAppSessionService,
@@ -245,6 +246,7 @@ export function WhatsAppSessionCard() {
   const [loading, setLoading] = useState(true);
   const [connecting, setConnecting] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
+  const [confirmDisconnectOpen, setConfirmDisconnectOpen] = useState(false);
   // Poll while QR is being shown or session is loading
   const [polling, setPolling] = useState(false);
   // P2-1: revelar número completo no hover
@@ -466,6 +468,7 @@ export function WhatsAppSessionCard() {
     hadQrInAttemptRef.current = false;
     try {
       await whatsAppSessionService.deleteSession();
+      setConfirmDisconnectOpen(false);
       setSession({ status: "DISCONNECTED" });
       toast.success("WhatsApp desconectado.");
     } catch (err: any) {
@@ -553,7 +556,7 @@ export function WhatsAppSessionCard() {
               {isConnected && session?.phone ? (
                 <span
                   className="text-sm font-bold text-foreground cursor-pointer select-none"
-                  title={`Clique para revelar: ${formatPhoneE164(session.phone)}`}
+                  title="Passe o mouse para revelar o número"
                   onMouseEnter={() => setPhoneRevealed(true)}
                   onMouseLeave={() => setPhoneRevealed(false)}
                 >
@@ -588,7 +591,7 @@ export function WhatsAppSessionCard() {
                 : isUnavailable
                 ? session?.message || "Serviço WhatsApp temporariamente indisponível — tente atualizar"
                 : isNotConfigured
-                ? "O serviço OpenWA não está configurado neste ambiente"
+                ? "O canal WhatsApp ainda não está habilitado neste ambiente"
                 : "Clique em Conectar para vincular um número exclusivo de WhatsApp"}
             </p>
           </div>
@@ -694,12 +697,8 @@ export function WhatsAppSessionCard() {
           <div className="flex items-start gap-2 bg-muted/60 p-3 rounded-xl border border-border">
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-status-warning" />
             <p className="text-xs text-muted-foreground">
-              O serviço OpenWA não está habilitado neste servidor. Verifique se o
-              container <strong>openwa</strong> está em execução e se as variáveis{" "}
-              <code className="font-mono bg-muted px-1 rounded">OPENWA_API_KEY</code>{" "}
-              e{" "}
-              <code className="font-mono bg-muted px-1 rounded">OPENWA_WEBHOOK_SECRET</code>{" "}
-              estão configuradas no ambiente do <strong>toca-comm</strong>.
+              A integração com WhatsApp ainda não está habilitada neste ambiente. Entre em
+              contato com o administrador ou suporte da plataforma para ativá-la.
             </p>
           </div>
         )}
@@ -753,7 +752,7 @@ export function WhatsAppSessionCard() {
             {(isConnected || isQrPending || isLoading) && (
               <Button
                 variant="outline"
-                onClick={handleDisconnect}
+                onClick={() => setConfirmDisconnectOpen(true)}
                 loading={disconnecting}
                 disabled={disconnecting || connecting}
                 className="gap-2 text-status-danger hover:text-status-danger border-status-danger/30 hover:bg-status-danger/5"
@@ -807,6 +806,16 @@ export function WhatsAppSessionCard() {
         )}
       </div>
       )}
+
+      <ConfirmDialog
+        open={confirmDisconnectOpen}
+        title="Desconectar WhatsApp"
+        description="Tem certeza que deseja desconectar a sessão de WhatsApp da imobiliária? Novas mensagens deixarão de criar leads e conversas até reconectar."
+        confirmLabel="Desconectar"
+        variant="warning"
+        onConfirm={handleDisconnect}
+        onCancel={() => setConfirmDisconnectOpen(false)}
+      />
     </SectionCard>
   );
 }

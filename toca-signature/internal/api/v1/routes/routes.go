@@ -166,7 +166,7 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, deps Deps) *g
 	signature := v1.Group("/signature")
 	{
 		signature.GET("/config",
-			auth.RequirePermission(permissionProvider, "contracts:read"),
+			auth.RequireAnyPermission(permissionProvider, "contracts:read", "settings:manage_integrations"),
 			configHandler.Get)
 		signature.GET("/envelopes",
 			auth.RequirePermission(permissionProvider, "contracts:read"),

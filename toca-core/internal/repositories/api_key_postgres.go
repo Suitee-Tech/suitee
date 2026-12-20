@@ -77,7 +77,9 @@ func (r *apiKeyPostgresRepository) ListByTenantID(ctx context.Context, tenantID 
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT id::text, metadata
 		FROM core.api_keys
-		WHERE tenant_id = $1 AND deleted_at IS NULL
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND COALESCE((metadata->>'isActive')::boolean, false) = true
 		ORDER BY created_at DESC
 	`, tenantID)
 	if err != nil {

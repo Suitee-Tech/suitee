@@ -38,4 +38,5 @@ func RegisterSignature(r *gin.Engine, cfg gwconfig.Config, pxy *proxy.Service) {
 	r.Any("/api/v1/signature", access, signatureProxy)
 	r.Any("/api/v1/signature/*path", access, signatureProxy)
 	r.Any("/webhooks/clicksign", signatureProxy)
+	r.POST("/webhooks/documenso", signatureProxy)
 }
