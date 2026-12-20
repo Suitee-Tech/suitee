@@ -65,11 +65,12 @@ type EmailConfig struct {
 }
 
 type DatabaseConfig struct {
-	URI         string
-	ServiceURI  string
-	Name        string
-	MaxPoolSize uint64
-	MinPoolSize uint64
+	URI                string
+	ServiceURI         string
+	Name               string
+	MaxPoolSize        uint64
+	MaxServicePoolSize uint64
+	MinPoolSize        uint64
 }
 
 type RabbitMQConfig struct {
@@ -180,8 +181,9 @@ func LoadBaseConfig() BaseConfig {
 			URI:         dbURI,
 			ServiceURI:  serviceURI,
 			Name:        GetEnv("DATABASE_NAME", "toca"),
-			MaxPoolSize: uint64(GetEnvInt("DATABASE_MAX_POOL_SIZE", 5)),
-			MinPoolSize: uint64(GetEnvInt("DATABASE_MIN_POOL_SIZE", 0)),
+			MaxPoolSize:        uint64(GetEnvInt("DATABASE_MAX_POOL_SIZE", 5)),
+			MaxServicePoolSize: uint64(GetEnvInt("DATABASE_SERVICE_MAX_POOL_SIZE", 0)),
+			MinPoolSize:        uint64(GetEnvInt("DATABASE_MIN_POOL_SIZE", 0)),
 		},
 		Logger: logger.Config{
 			Level:  GetEnv("LOG_LEVEL", "info"),

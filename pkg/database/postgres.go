@@ -132,8 +132,9 @@ func ConnectPostgres(ctx context.Context, cfg config.DatabaseConfig) (*PostgresD
 		servicePoolConfig.ConnConfig.StatementCacheCapacity = poolConfig.ConnConfig.StatementCacheCapacity
 		servicePoolConfig.ConnConfig.DescriptionCacheCapacity = poolConfig.ConnConfig.DescriptionCacheCapacity
 
-		servicePoolConfig.MaxConns = poolConfig.MaxConns
-		servicePoolConfig.MinConns = poolConfig.MinConns
+		serviceMaxConns, serviceMinConns := resolveServicePoolLimits(poolConfig.MaxConns, poolConfig.MinConns, cfg.MaxServicePoolSize)
+		servicePoolConfig.MaxConns = serviceMaxConns
+		servicePoolConfig.MinConns = serviceMinConns
 		servicePoolConfig.MaxConnLifetime = poolConfig.MaxConnLifetime
 		servicePoolConfig.MaxConnIdleTime = poolConfig.MaxConnIdleTime
 		servicePoolConfig.HealthCheckPeriod = poolConfig.HealthCheckPeriod
@@ -178,7 +179,7 @@ func ConnectPostgres(ctx context.Context, cfg config.DatabaseConfig) (*PostgresD
 	serviceSQLXDB := sqlxDB
 	if servicePool != pool {
 		serviceStdDB := stdlib.OpenDBFromPool(servicePool)
-		serviceStdDB.SetMaxOpenConns(int(poolConfig.MaxConns))
+		serviceStdDB.SetMaxOpenConns(int(servicePool.Config().MaxConns))
 		serviceStdDB.SetMaxIdleConns(0)
 		serviceStdDB.SetConnMaxLifetime(poolConfig.MaxConnLifetime)
 		serviceStdDB.SetConnMaxIdleTime(poolConfig.MaxConnIdleTime)
@@ -263,6 +264,7 @@ func ConnectPostgres(ctx context.Context, cfg config.DatabaseConfig) (*PostgresD
 	logger.Info("Successfully connected to Postgres Database",
 		"max_conns", poolConfig.MaxConns,
 		"min_conns", poolConfig.MinConns,
+		"service_max_conns", servicePool.Config().MaxConns,
 	)
 
 	return &PostgresDB{
@@ -280,6 +282,17 @@ func normalizePoolLimits(maxConns, minConns int32) (int32, int32) {
 		minConns = maxConns
 	}
 	return maxConns, minConns
+}
+
+func resolveServicePoolLimits(appMax, appMin int32, configuredServiceMax uint64) (int32, int32) {
+	serviceMax := appMax
+	if configuredServiceMax > 0 {
+		if configuredServiceMax > 25 {
+			configuredServiceMax = 25
+		}
+		serviceMax = int32(configuredServiceMax)
+	}
+	return normalizePoolLimits(serviceMax, appMin)
 }
 
 const defaultStatementTimeoutMS = "15000"
