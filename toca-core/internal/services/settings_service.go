@@ -742,8 +742,12 @@ func (s *SettingsService) ListWebhooks(ctx context.Context, tenantID string) ([]
 }
 
 func (s *SettingsService) UpdateWebhook(ctx context.Context, tenantID string, req *settings.WebhookEndpoint) error {
-	if _, err := clients.ValidateExternalURL(req.URL); err != nil {
-		return err
+	if strings.TrimSpace(req.URL) != "" {
+		if _, err := clients.ValidateExternalURL(req.URL); err != nil {
+			return err
+		}
+	} else if len(req.Events) > 0 {
+		return fmt.Errorf("%w: URL is required when updating events", clients.ErrSSRFBlocked)
 	}
 	req.TenantID = tenantID
 	if err := s.webhookRepo.Update(ctx, req); err != nil {
@@ -783,6 +787,7 @@ func (s *SettingsService) GenerateAPIKey(ctx context.Context, tenantID string, r
 
 	req.TenantID = tenantID
 	req.KeyPrefix = rawKey[:12]
+	req.IsActive = true
 
 	hash := sha256.Sum256([]byte(rawKey))
 	req.KeyHash = hex.EncodeToString(hash[:])

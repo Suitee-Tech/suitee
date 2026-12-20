@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/oginoino/toca-core/internal/domain/core/settings"
@@ -124,6 +125,26 @@ func (r *webhookPostgresRepository) ListByTenantID(ctx context.Context, tenantID
 }
 
 func (r *webhookPostgresRepository) Update(ctx context.Context, w *settings.WebhookEndpoint) error {
+	// Patch parcial (ex.: toggle active) preserva URL, events e secret existentes.
+	if strings.TrimSpace(w.URL) == "" && len(w.Events) == 0 {
+		res, err := r.db.ExecContext(ctx, `
+			UPDATE core.webhooks
+			SET metadata = jsonb_set(metadata, '{active}', to_jsonb($1::boolean)),
+			    updated_at = NOW()
+			WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL
+		`, w.Active, w.ID, w.TenantID)
+		if err != nil {
+			return err
+		}
+		affected, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if affected == 0 {
+			return sql.ErrNoRows
+		}
+		return nil
+	}
 	metadata, err := json.Marshal(toWebhookMetadata(w))
 	if err != nil {
 		return err

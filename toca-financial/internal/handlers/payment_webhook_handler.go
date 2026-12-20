@@ -182,7 +182,11 @@ func (h *PaymentWebhookHandler) Handle(c *gin.Context) {
 	// 5. Despacha por tipo de evento
 	switch evt.EventType {
 	case providers.GatewayEventPaymentConfirmed:
-		if err := h.processPaymentConfirmed(c, evt); err != nil {
+		tenantID, err := h.processPaymentConfirmed(c, evt)
+		if tenantID != "" {
+			auditEntry.TenantID = tenantID
+		}
+		if err != nil {
 			auditEntry.Status = "error"
 			auditEntry.HTTPStatus = http.StatusInternalServerError
 			return // respondido dentro de processPaymentConfirmed
@@ -216,7 +220,7 @@ func (h *PaymentWebhookHandler) Handle(c *gin.Context) {
 	}
 }
 
-func (h *PaymentWebhookHandler) processPaymentConfirmed(c *gin.Context, evt *providers.GatewayWebhookEvent) error {
+func (h *PaymentWebhookHandler) processPaymentConfirmed(c *gin.Context, evt *providers.GatewayWebhookEvent) (string, error) {
 	ctx := c.Request.Context()
 	log := logger.FromContext(ctx)
 
@@ -227,11 +231,11 @@ func (h *PaymentWebhookHandler) processPaymentConfirmed(c *gin.Context, evt *pro
 		if errors.Is(err, chargedomain.ErrNotFound) || errors.Is(err, chargedomain.ErrChargeNotFound) {
 			log.Warn("webhook: charge not found", "charge_id", evt.ChargeID)
 			response.Error(c, http.StatusNotFound, "charge not found")
-			return err
+			return "", err
 		}
 		log.Error("webhook: failed to lookup charge tenant", "charge_id", evt.ChargeID, "error", err)
 		response.Error(c, http.StatusInternalServerError, "internal error processing webhook")
-		return err
+		return "", err
 	}
 
 	// Propaga o tenant resolvido para o contexto antes da transação de baixa
@@ -261,13 +265,13 @@ func (h *PaymentWebhookHandler) processPaymentConfirmed(c *gin.Context, evt *pro
 				"charge_id": evt.ChargeID,
 				"status":    "already_paid",
 			})
-			return err // sinaliza ao caller que já respondemos
+			return tenantID, err // sinaliza ao caller que já respondemos
 		}
 		log.Error("webhook: failed to mark charge as paid", "charge_id", evt.ChargeID, "error", err)
 		response.Error(c, http.StatusInternalServerError, "failed to process payment confirmation")
-		return err
+		return tenantID, err
 	}
-	return nil
+	return tenantID, nil
 }
 
 // allowedIP verifica se clientIP está na allowlist.

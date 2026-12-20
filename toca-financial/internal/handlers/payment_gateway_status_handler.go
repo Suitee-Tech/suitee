@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/response"
 	chargedomain "github.com/oginoino/toca/toca-financial/internal/domain/charge"
@@ -30,8 +31,9 @@ func newAuditID() string {
 const auditCapacity = 500
 
 type WebhookAuditEntry struct {
-	ID          string                   `json:"id"`
-	ReceivedAt  time.Time                `json:"received_at"`
+	ID          string    `json:"id"`
+	TenantID    string    `json:"-"`
+	ReceivedAt  time.Time `json:"received_at"`
 	Provider    string                   `json:"provider"`
 	EventType   string                   `json:"event_type"`
 	ChargeID    string                   `json:"charge_id,omitempty"`
@@ -134,14 +136,20 @@ func (h *PaymentGatewayStatusHandler) Status(c *gin.Context) {
 		resp.Provider = "none"
 	}
 
-	// Último evento do audit log
-	auditMu.RLock()
-	if len(auditLog) > 0 {
-		last := auditLog[len(auditLog)-1]
-		resp.LastWebhookAt = &last.ReceivedAt
-		resp.LastWebhookStatus = last.Status
+	// Último evento do audit log do próprio tenant (isolamento multi-tenant).
+	tenantID, _ := pkgcontext.GetTenantID(c.Request.Context())
+	if tenantID != "" {
+		auditMu.RLock()
+		for i := len(auditLog) - 1; i >= 0; i-- {
+			if auditLog[i].TenantID == tenantID {
+				last := auditLog[i]
+				resp.LastWebhookAt = &last.ReceivedAt
+				resp.LastWebhookStatus = last.Status
+				break
+			}
+		}
+		auditMu.RUnlock()
 	}
-	auditMu.RUnlock()
 
 	c.JSON(http.StatusOK, resp)
 }
@@ -314,15 +322,29 @@ func (h *PaymentGatewayStatusHandler) Audit(c *gin.Context) {
 	}
 	filterStatus := c.Query("status")
 
+	tenantID, err := pkgcontext.GetTenantID(c.Request.Context())
+	if err != nil || tenantID == "" {
+		response.Success(c, "audit log", gin.H{
+			"events": []WebhookAuditEntry{},
+			"total":  0,
+			"counts": map[string]int{},
+		})
+		return
+	}
+
 	auditMu.RLock()
-	all := make([]WebhookAuditEntry, len(auditLog))
-	copy(all, auditLog)
+	tenantEntries := make([]WebhookAuditEntry, 0)
+	for _, e := range auditLog {
+		if e.TenantID == tenantID {
+			tenantEntries = append(tenantEntries, e)
+		}
+	}
 	auditMu.RUnlock()
 
 	// Inverte (mais recente primeiro) e filtra
 	result := make([]WebhookAuditEntry, 0, limit)
-	for i := len(all) - 1; i >= 0 && len(result) < limit; i-- {
-		e := all[i]
+	for i := len(tenantEntries) - 1; i >= 0 && len(result) < limit; i-- {
+		e := tenantEntries[i]
 		if filterStatus != "" && e.Status != filterStatus {
 			continue
 		}
@@ -335,13 +357,13 @@ func (h *PaymentGatewayStatusHandler) Audit(c *gin.Context) {
 
 	// Contagem por status
 	counts := map[string]int{}
-	for _, e := range all {
+	for _, e := range tenantEntries {
 		counts[e.Status]++
 	}
 
 	response.Success(c, "audit log", gin.H{
 		"events": result,
-		"total":  len(all),
+		"total":  len(tenantEntries),
 		"counts": counts,
 	})
 }

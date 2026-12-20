@@ -3,7 +3,7 @@
 > Gerado por `node scripts/docs/check-docs.mjs --write`. Não editar manualmente.
 > Os paths são os literais registrados no arquivo; prefixos de grupos Gin devem ser lidos no router indicado.
 
-- Rotas declaradas: **747**
+- Rotas declaradas: **748**
 - Publishers/subscribers declarados: **174**
 
 ## Rotas HTTP
@@ -752,6 +752,7 @@
 | POST | `/webhooks/abacatepay` | [toca-financial/internal/handlers/router.go:418](../../../toca-financial/internal/handlers/router.go#L418) |
 | ANY | `/webhooks/clicksign` | [gateway/internal/handlers/signature.go:40](../../../gateway/internal/handlers/signature.go#L40) |
 | POST | `/webhooks/clicksign` | [toca-signature/internal/api/v1/routes/routes.go:98](../../../toca-signature/internal/api/v1/routes/routes.go#L98) |
+| POST | `/webhooks/documenso` | [gateway/internal/handlers/signature.go:41](../../../gateway/internal/handlers/signature.go#L41) |
 | POST | `/webhooks/documenso` | [toca-signature/internal/api/v1/routes/routes.go:103](../../../toca-signature/internal/api/v1/routes/routes.go#L103) |
 | POST | `/webhooks/payment` | [gateway/internal/handlers/financial.go:38](../../../gateway/internal/handlers/financial.go#L38) |
 | POST | `/webhooks/payment` | [toca-financial/internal/handlers/router.go:426](../../../toca-financial/internal/handlers/router.go#L426) |
