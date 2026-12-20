@@ -21,3 +21,7 @@ const localStorageMock = (function () {
 Object.defineProperty(window, 'localStorage', {
  value: localStorageMock,
 });
+
+if (typeof document !== 'undefined' && typeof document.elementFromPoint !== 'function') {
+ document.elementFromPoint = () => null;
+}
