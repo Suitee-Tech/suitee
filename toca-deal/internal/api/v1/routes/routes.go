@@ -213,11 +213,14 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 	// A borda também passou a recusar o caminho (gateway: retiredPaths).
 
 	// Client portal routes (authenticated via JWT)
+	// Não aplicar RequirePlanFeature("client_portal") neste grupo: no JWT do
+	// cliente, tenant_id é o account_id pessoal (portal cross-tenant), e não o
+	// tenant da imobiliária — consultar o plano por esse UUID retorna 402 e
+	// bloqueia todos os clientes (inclusive negócios concluídos). O gate de plano
+	// da imobiliária fica nos fluxos do operador (gateway e deal_portal_invitation.go),
+	// que validam o d.TenantID real.
 	clientPortal := v1.Group("/client-portal")
-	clientPortal.Use(
-		auth.RequireFunctionalRole("cliente"),
-		pkgmw.RequirePlanFeature(clients.NewFinancialClient(), "client_portal", false, "Não foi possível confirmar o acesso do plano."),
-	)
+	clientPortal.Use(auth.RequireFunctionalRole("cliente"))
 	{
 		clientPortal.GET("/channels", dealHandler.ListMyChannels)
 		clientPortal.GET("/deals/:id/channel", dealHandler.GetMyDealChannel)
