@@ -56,6 +56,7 @@ import {
   criteriaForParty,
   isCompanyPartyLike,
 } from "../documents/types";
+import type { AnalysisRequirement } from "../documents/analysisPolicy";
 import { useRequestScopeGuard } from "../hooks/useRequestScopeGuard";
 import { notifyApiError } from "../services/errorToast";
 import { Badge } from "../ui/badge";
@@ -269,6 +270,10 @@ type PartyDueDiligenceCardProps = {
     criterion: AnalysisCriterion,
     status: DueDiligenceCriterionStatus,
   ) => Promise<void>;
+  criterionRequirements?: Partial<Record<AnalysisCriterion, AnalysisRequirement>>;
+  inheritedFromLabel?: string;
+  inheritedContextHint?: string;
+  householdHint?: string;
   defaultOpen?: boolean;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -296,6 +301,10 @@ export function PartyDueDiligenceCard({
   onOpenEvidence,
   onRemoveEvidence,
   onUpdateCriterion,
+  criterionRequirements,
+  inheritedFromLabel,
+  inheritedContextHint,
+  householdHint,
   defaultOpen = true,
   open: controlledOpen,
   onOpenChange,
@@ -303,6 +312,7 @@ export function PartyDueDiligenceCard({
   const [loading, setLoading] = useState(false);
   const [editScope, setEditScope] = useState<EditScope>(null);
   const [showChecklistDocs, setShowChecklistDocs] = useState(false);
+  const [showOptionalCriteria, setShowOptionalCriteria] = useState(false);
   const [checklistTargets, setChecklistTargets] = useState<Record<string, AnalysisCriterion>>({});
   const [highlightedCriterion, setHighlightedCriterion] = useState<AnalysisCriterion | null>(null);
   const [reviewingCriterion, setReviewingCriterion] = useState<AnalysisCriterion | null>(null);
@@ -390,9 +400,13 @@ export function PartyDueDiligenceCard({
 
   useEffect(() => {
     if (!focusRequest || focusRequest.partyId !== party.id) return;
+    if (!isCriterionRequired(focusRequest.criterion)) {
+      setShowOptionalCriteria(true);
+    }
     highlightCriterionTemporarily(focusRequest.criterion);
     setEditScope((current) => (current === "all" ? "all" : focusRequest.criterion));
     focusCriterionInput(focusRequest.criterion);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusRequest, party.id]);
 
   useEffect(() => {
@@ -491,22 +505,44 @@ export function PartyDueDiligenceCard({
 
   const isCompanyParty = isCompanyPartyLike(party);
   const partyCriteria = criteriaForParty(party);
+  const isCriterionRequired = (criterion: AnalysisCriterion): boolean =>
+    (criterionRequirements?.[criterion] ?? "required") === "required";
+  const requiredCriteria = partyCriteria.filter(isCriterionRequired);
+  const optionalCriteria = partyCriteria.filter((criterion) => !isCriterionRequired(criterion));
 
-  const filledCount = partyCriteria.filter((criterion) => {
+  const hasValueForCriterion = (criterion: AnalysisCriterion): boolean => {
     const value = values[criterion];
     return value !== undefined && value !== null && String(value).trim() !== "";
-  }).length;
+  };
+
+  const optionalHasActivity = optionalCriteria.some(
+    (criterion) =>
+      hasValueForCriterion(criterion) ||
+      (evidenceByCriterion[criterion]?.length ?? 0) > 0 ||
+      criterionReviews[criterion]?.status === "rejected",
+  );
+  const optionalExpanded = showOptionalCriteria || optionalHasActivity;
 
   const isCriterionCompleted = (criterion: AnalysisCriterion): boolean => {
-    const value = values[criterion];
-    const hasValue = value !== undefined && value !== null && String(value).trim() !== "";
+    const hasValue = hasValueForCriterion(criterion);
     const rev = criterionReviews[criterion]?.status ?? "pending";
     if (rev === "rejected") return false;
     if (rev === "waived") return true;
     return hasValue && (evidenceByCriterion[criterion]?.length ?? 0) > 0;
   };
 
-  const completedCount = partyCriteria.filter(isCriterionCompleted).length;
+  const requiredFilledCount = requiredCriteria.filter(
+    (criterion) => hasValueForCriterion(criterion) || criterionReviews[criterion]?.status === "waived",
+  ).length;
+  const requiredWaivedCount = requiredCriteria.filter(
+    (criterion) => criterionReviews[criterion]?.status === "waived",
+  ).length;
+  const requiredCompletedCount = requiredCriteria.filter(isCriterionCompleted).length;
+  const hasAnyRejected = partyCriteria.some(
+    (criterion) => criterionReviews[criterion]?.status === "rejected",
+  );
+  const summaryCriteria = requiredCriteria.length > 0 ? requiredCriteria : partyCriteria;
+  const completedCount = requiredCompletedCount;
 
   const handleCancelEdit = () => {
     if (loading) return;
@@ -839,8 +875,20 @@ export function PartyDueDiligenceCard({
                 Parte principal
               </Badge>
             )}
+            {inheritedFromLabel && (
+              <Badge
+                variant="info"
+                className="rounded-full text-caption font-semibold"
+                title={inheritedContextHint}
+              >
+                {inheritedFromLabel}
+              </Badge>
+            )}
           </div>
-          {party.email && <p className="mt-1 break-all text-caption text-muted-foreground">{party.email}</p>}
+          {party.email && <p className="mt-1 break-words text-caption text-muted-foreground">{party.email}</p>}
+          {householdHint && (
+            <p className="mt-1 text-caption font-medium text-primary/90">{householdHint}</p>
+          )}
           <span
             className={`mt-2 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-bold ${statusMeta.className}`}
           >
@@ -850,9 +898,17 @@ export function PartyDueDiligenceCard({
 
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             <Badge variant="neutral" className="rounded-full text-caption font-semibold text-foreground/85">
-              {filledCount}/{partyCriteria.length} valores · {completedCount}/{partyCriteria.length} completos
+              {requiredCriteria.length > 0
+                ? `${requiredFilledCount}/${requiredCriteria.length} obrig. · ${requiredCompletedCount}/${requiredCriteria.length} completos`
+                : "Todos os critérios opcionais"}
+              {requiredWaivedCount > 0 ? ` · ${requiredWaivedCount} disp.` : ""}
             </Badge>
-            {partyCriteria.map((criterion) => {
+            {optionalCriteria.length > 0 && (
+              <Badge variant="neutral" className="rounded-full border-dashed text-caption font-medium text-muted-foreground">
+                +{optionalCriteria.length} opc.
+              </Badge>
+            )}
+            {summaryCriteria.map((criterion) => {
               const value = values[criterion];
               const hasValue =
                 value !== undefined && value !== null && String(value).trim() !== "";
@@ -864,7 +920,11 @@ export function PartyDueDiligenceCard({
                   : revStatus === "rejected"
                     ? "✕"
                     : hasValue
-                      ? "✓"
+                      ? documents > 0
+                        ? "✓"
+                        : evidenceLoading
+                          ? "…"
+                          : "!"
                       : "—";
               const badgeClass =
                 revStatus === "rejected"
@@ -872,11 +932,26 @@ export function PartyDueDiligenceCard({
                   : revStatus === "waived"
                     ? "text-primary"
                     : hasValue
-                      ? "text-status-ok"
+                      ? documents > 0
+                        ? "text-status-ok"
+                        : evidenceLoading
+                          ? "text-muted-foreground"
+                          : "text-status-warning"
                       : "text-foreground/65";
+              const chipTitle =
+                revStatus === "waived"
+                  ? "Dispensado pela revisão"
+                  : revStatus === "rejected"
+                    ? "Reprovado na revisão"
+                    : hasValue && documents === 0
+                      ? "Preenchido sem comprovante"
+                      : hasValue
+                        ? "Preenchido com comprovante"
+                        : "Ainda não preenchido";
               return (
                 <span
                   key={criterion}
+                  title={chipTitle}
                   className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-2.5 py-0.5 text-caption font-semibold text-foreground/85"
                 >
                   {ANALYSIS_CRITERION_LABELS[criterion]}
@@ -980,8 +1055,8 @@ export function PartyDueDiligenceCard({
             </section>
           )}
 
-          <div className="grid grid-cols-1 gap-3 border-t border-border bg-muted/20 p-4 sm:grid-cols-2 sm:p-5">
-            {partyCriteria.map((criterion) => {
+          {(() => {
+            const renderCriterionCard = (criterion: AnalysisCriterion, isOptional: boolean) => {
               const activeEditor = isCriterionEditing(criterion)
                 ? criterionEditors[criterion]
                 : undefined;
@@ -1015,6 +1090,7 @@ export function PartyDueDiligenceCard({
                 <CriterionEvidenceCard
                   key={criterion}
                   criterion={criterion}
+                  isOptional={isOptional}
                   value={values[criterion]}
                   insight={
                     criterion === "score"
@@ -1049,8 +1125,50 @@ export function PartyDueDiligenceCard({
                   onApplyOcrSuggestion={onApplyOcrSuggestion}
                 />
               );
-            })}
-          </div>
+            };
+
+            return (
+              <div className="space-y-3 border-t border-border bg-muted/20 p-4 sm:p-5">
+                {requiredCriteria.length > 0 ? (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {requiredCriteria.map((criterion) => renderCriterionCard(criterion, false))}
+                  </div>
+                ) : (
+                  <p className="rounded-xl border border-dashed border-border bg-card px-4 py-3 text-caption text-muted-foreground">
+                    Nenhum critério obrigatório para este papel neste negócio. Você pode preencher
+                    critérios opcionais abaixo quando necessário.
+                  </p>
+                )}
+
+                {optionalCriteria.length > 0 && (
+                  <div className="rounded-xl border border-dashed border-border bg-card/70">
+                    <button
+                      type="button"
+                      onClick={() => setShowOptionalCriteria((prev) => !prev)}
+                      className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs font-semibold text-muted-foreground transition-colors hover:text-foreground"
+                      aria-expanded={optionalExpanded}
+                    >
+                      <span>
+                        {optionalExpanded ? "Ocultar critérios opcionais" : "Mostrar critérios opcionais"}{" "}
+                        ({optionalCriteria.map((c) => ANALYSIS_CRITERION_LABELS[c]).join(", ")})
+                      </span>
+                      <ChevronDown
+                        className={cn(
+                          "h-4 w-4 shrink-0 transition-transform",
+                          optionalExpanded && "rotate-180",
+                        )}
+                      />
+                    </button>
+                    {optionalExpanded && (
+                      <div className="grid grid-cols-1 gap-3 border-t border-border/70 p-3 sm:grid-cols-2">
+                        {optionalCriteria.map((criterion) => renderCriterionCard(criterion, true))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {checklistDocuments.length > 0 && (
             <div className="border-t border-border bg-card px-4 py-3 sm:px-5">
@@ -1202,10 +1320,10 @@ export function PartyDueDiligenceCard({
             </div>
           )}
 
-          {!editing && completedCount === partyCriteria.length && normalizedStatus !== "APPROVED" && (
+          {!editing && !hasAnyRejected && requiredCriteria.length > 0 && completedCount === requiredCriteria.length && normalizedStatus !== "APPROVED" && (
             <div className="flex flex-col gap-2 border-t border-border bg-status-ok-soft/40 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
               <p className="text-xs font-medium text-status-ok">
-                Todos os critérios desta parte foram comprovados ou dispensados.
+                Todos os critérios obrigatórios desta parte foram comprovados ou dispensados.
               </p>
               <Button
                 type="button"
@@ -1239,6 +1357,7 @@ export function PartyDueDiligenceCard({
 
 function CriterionEvidenceCard({
   criterion,
+  isOptional = false,
   value,
   insight,
   highlighted = false,
@@ -1263,6 +1382,7 @@ function CriterionEvidenceCard({
   onQuickEdit,
 }: {
   criterion: AnalysisCriterion;
+  isOptional?: boolean;
   value?: string | number;
   insight?: { label: string; className: string } | null;
   highlighted?: boolean;
@@ -1358,32 +1478,23 @@ function CriterionEvidenceCard({
       )}
       aria-label={`Critério ${meta.label}`}
     >
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex min-w-0 items-start gap-2.5">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-            <CriterionIcon className="h-4 w-4" aria-hidden="true" />
-          </span>
-          <div className="min-w-0">
-            <h6 className="text-sm font-bold text-foreground">{meta.label}</h6>
-            <p className="mt-0.5 text-micro leading-snug text-muted-foreground">{meta.description}</p>
+      <div className="space-y-1.5">
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+              <CriterionIcon className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <h6 className="text-sm font-bold text-foreground">{meta.label}</h6>
+              {isOptional && (
+                <span className="rounded-full border border-border bg-muted/60 px-2 py-0.5 text-micro font-semibold text-muted-foreground">
+                  Opcional
+                </span>
+              )}
+            </div>
           </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          {onQuickEdit && (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={onQuickEdit}
-              className="h-7 gap-1 px-2.5 text-caption font-semibold text-foreground hover:border-primary/40 hover:bg-primary/5 hover:text-primary"
-              aria-label={`${hasValue ? "Ajustar" : "Preencher"} ${meta.label}`}
-            >
-              <Pencil className="h-3 w-3" />
-              {hasValue ? "Ajustar" : "Preencher"}
-            </Button>
-          )}
           <span
-            className={`rounded-full border px-2.5 py-0.5 text-caption font-bold ${
+            className={`shrink-0 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-caption font-bold ${
               reviewMeta
                 ? reviewMeta.className
                 : hasValue
@@ -1394,13 +1505,29 @@ function CriterionEvidenceCard({
             {reviewMeta?.label ?? (hasValue ? "Preenchido" : "Pendente")}
           </span>
         </div>
+        <p className="text-micro leading-snug text-muted-foreground">{meta.description}</p>
       </div>
 
       {!isEditingCard && (
         <div className="mt-3 min-h-10 rounded-lg bg-muted/60 px-3 py-2">
-          <p className={`break-words text-sm ${hasValue ? "font-semibold text-foreground" : "text-muted-foreground"}`}>
-            {hasValue ? displayValue : meta.emptyLabel}
-          </p>
+          <div className="flex items-start justify-between gap-2">
+            <p className={`min-w-0 break-words text-sm ${hasValue ? "font-semibold text-foreground" : "text-muted-foreground"}`}>
+              {hasValue ? displayValue : meta.emptyLabel}
+            </p>
+            {onQuickEdit && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={onQuickEdit}
+                className="h-7 shrink-0 gap-1 px-2 text-caption font-semibold text-primary hover:bg-primary/10 hover:text-primary"
+                aria-label={`${hasValue ? "Ajustar" : "Preencher"} ${meta.label}`}
+              >
+                <Pencil className="h-3 w-3" />
+                {hasValue ? "Ajustar" : "Preencher"}
+              </Button>
+            )}
+          </div>
           {insight && (
             <span
               className={cn(
@@ -1443,44 +1570,69 @@ function CriterionEvidenceCard({
       )}
 
       {onReview && !isEditingCard && (
-        <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-caption">
-          <span className="shrink-0 font-semibold text-foreground/80">Revisão</span>
-          <NativeSelect
-            compact
-            value={review?.status ?? "pending"}
-            onChange={(event) =>
-              void onReview(criterion, event.target.value as DueDiligenceCriterionStatus)
-            }
-            disabled={reviewing}
-            aria-label={`Status do critério ${meta.label}`}
-          >
-            {(Object.keys(CRITERION_REVIEW_META) as DueDiligenceCriterionStatus[]).map((status) => (
-              <option key={status} value={status}>
-                {CRITERION_REVIEW_META[status].label}
-              </option>
-            ))}
-          </NativeSelect>
-          <div className="ml-auto flex items-center gap-1.5">
+        <div className="mt-2.5 flex items-center gap-1.5 text-caption">
+          <div className="grid flex-1 grid-cols-3 gap-1.5">
             <button
               type="button"
               disabled={reviewing || review?.status === "approved"}
               onClick={() => void onReview(criterion, "approved")}
-              className="inline-flex items-center gap-1 rounded-md border border-status-ok/30 bg-status-ok-soft px-2.5 py-1 text-caption font-semibold text-status-ok transition-colors hover:bg-status-ok hover:text-status-ok-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-              title={`Aprovar ${meta.label}`}
+              aria-label={`Aprovar ${meta.label}`}
+              className={cn(
+                "inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-lg border px-1.5 py-1.5 text-caption font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed",
+                review?.status === "approved"
+                  ? "border-status-ok/40 bg-status-ok-soft text-status-ok opacity-90"
+                  : "border-border bg-card text-foreground/85 hover:border-status-ok/40 hover:bg-status-ok-soft hover:text-status-ok disabled:opacity-50",
+              )}
             >
-              <Check className="h-3.5 w-3.5" /> Aprovar
+              <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              Aprovar
             </button>
             <button
               type="button"
               disabled={reviewing || review?.status === "rejected"}
               onClick={() => void onReview(criterion, "rejected")}
-              className="inline-flex items-center gap-1 rounded-md border border-status-critical/30 bg-status-critical-soft px-2.5 py-1 text-caption font-semibold text-status-critical transition-colors hover:bg-status-critical hover:text-status-critical-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-              title={`Reprovar ${meta.label}`}
+              aria-label={`Reprovar ${meta.label}`}
+              className={cn(
+                "inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-lg border px-1.5 py-1.5 text-caption font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed",
+                review?.status === "rejected"
+                  ? "border-status-critical/40 bg-status-critical-soft text-status-critical opacity-90"
+                  : "border-border bg-card text-foreground/85 hover:border-status-critical/40 hover:bg-status-critical-soft hover:text-status-critical disabled:opacity-50",
+              )}
             >
-              <X className="h-3.5 w-3.5" /> Reprovar
+              <X className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              Reprovar
+            </button>
+            <button
+              type="button"
+              disabled={reviewing || review?.status === "waived"}
+              onClick={() => void onReview(criterion, "waived")}
+              aria-label={`Dispensar ${meta.label}`}
+              className={cn(
+                "inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-lg border px-1.5 py-1.5 text-caption font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed",
+                review?.status === "waived"
+                  ? "border-primary/40 bg-primary/10 text-primary opacity-90"
+                  : "border-border bg-card text-foreground/85 hover:border-primary/40 hover:bg-primary/10 hover:text-primary disabled:opacity-50",
+              )}
+            >
+              Dispensar
             </button>
           </div>
           {reviewing && <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />}
+        </div>
+      )}
+      {onReview && !isEditingCard && review?.status && review.status !== "pending" && (
+        <div className="mt-1.5 flex items-center justify-between gap-2 text-micro text-muted-foreground">
+          <span>
+            {review.reviewed_at ? `Revisado em ${formatUploadDate(review.reviewed_at)}` : "Decisão registrada"}
+          </span>
+          <button
+            type="button"
+            disabled={reviewing}
+            onClick={() => void onReview(criterion, "pending")}
+            className="font-semibold text-muted-foreground underline-offset-2 hover:text-foreground hover:underline disabled:opacity-50"
+          >
+            Reabrir
+          </button>
         </div>
       )}
       {onReview && isEditingCard && (
@@ -1489,13 +1641,8 @@ function CriterionEvidenceCard({
         </p>
       )}
       {review?.status === "approved" && documents.length === 0 && (
-        <p className="mt-1 text-caption font-semibold text-status-warning">
+        <p className="mt-1.5 rounded-lg border border-status-warning/25 bg-status-warning-soft px-2.5 py-1.5 text-caption font-semibold text-status-warning">
           Aprovado sem comprovante. Anexe para completar.
-        </p>
-      )}
-      {review?.reviewed_at && (
-        <p className="mt-1 text-micro text-muted-foreground">
-          Revisado em {formatUploadDate(review.reviewed_at)}
         </p>
       )}
 

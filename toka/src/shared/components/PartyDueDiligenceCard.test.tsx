@@ -222,8 +222,10 @@ describe("PartyDueDiligenceCard async state", () => {
       />,
     );
 
-    await user.selectOptions(screen.getByLabelText("Status do critério Score"), "approved");
+    await user.click(screen.getByRole("button", { name: "Aprovar Score" }));
     expect(updateCriterion).toHaveBeenCalledWith("score", "approved");
+    await user.click(screen.getByRole("button", { name: "Dispensar CND" }));
+    expect(updateCriterion).toHaveBeenCalledWith("cnd", "waived");
   });
 
   it("exibe presets de CND/Parecer, faixa de score, comprometimento de renda e atalho de aprovação", async () => {
@@ -377,7 +379,7 @@ describe("PartyDueDiligenceCard async state", () => {
       />,
     );
 
-    expect(screen.getByText("1/4 valores · 2/4 completos")).toBeInTheDocument();
+    expect(screen.getByText("2/4 obrig. · 2/4 completos · 1 disp.")).toBeInTheDocument();
     expect(screen.getByText("disp.")).toBeInTheDocument();
   });
 

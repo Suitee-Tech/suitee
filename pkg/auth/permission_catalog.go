@@ -215,6 +215,8 @@ var PermissionCatalog = []PermissionDef{
 	{ID: "settings:manage_general", Label: "Geral", Module: "Configurações", DefaultRoles: map[string]bool{"admin": true}},
 	{ID: "settings:manage_notifications", Label: "Notificações", Module: "Configurações", DefaultRoles: map[string]bool{"admin": true}},
 	{ID: "settings:manage_integrations", Label: "Integrações", Module: "Configurações", DefaultRoles: map[string]bool{"admin": true}},
+	{ID: "settings:manage_sale_analysis", Label: "Regras de Análise — Compra e Venda", Module: "Configurações", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "operacoes": true}},
+	{ID: "settings:manage_rent_analysis", Label: "Regras de Análise — Locação", Module: "Configurações", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "operacoes": true}},
 
 	{ID: "system:view_audit_trail", Label: "Auditoria", Module: "Sistema", DefaultRoles: map[string]bool{"admin": true, "auditor": true, "operacoes": true}},
 }

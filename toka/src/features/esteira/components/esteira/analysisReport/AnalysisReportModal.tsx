@@ -116,7 +116,7 @@ export function AnalysisReportModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[92vh] w-[96vw] max-w-[96vw] sm:max-w-5xl xl:max-w-6xl flex-col gap-0 overflow-hidden p-0">
+      <DialogContent className="flex max-h-[92vh] w-[96vw] max-w-[96vw] sm:max-w-5xl xl:max-w-6xl flex-col gap-0 overflow-hidden bg-card p-0">
         <DialogHeader className="space-y-3 border-b border-border bg-card px-5 py-4">
           <div className="min-w-0 pr-10">
             <DialogTitle className="flex items-center gap-2 text-base font-bold text-foreground">
@@ -190,7 +190,7 @@ export function AnalysisReportModal({
           </div>
         </DialogHeader>
 
-        <div className="flex-1 space-y-5 overflow-y-auto bg-muted/40 p-4 sm:p-6">
+        <div className="flex-1 space-y-5 overflow-y-auto bg-muted p-4 sm:p-6">
           {/* Hero Infographic Banner */}
           <section className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
             <div className="flex flex-col gap-4 border-b border-border bg-primary/5 px-5 py-4 sm:flex-row sm:items-start sm:justify-between">
@@ -296,8 +296,9 @@ export function AnalysisReportModal({
                   critérios atendidos no momento
                 </p>
                 <p className="mt-1 text-micro font-medium text-muted-foreground">
-                  {report.kpis.filledCriteria} informado(s) ({report.kpis.filledPct}%)
+                  {report.kpis.filledCriteria} obrig. atendido(s)/disp. ({report.kpis.filledPct}%)
                   {governance.waivedCount > 0 ? ` · ${governance.waivedCount} dispensado(s)` : ""}
+                  {report.kpis.optionalCriteria > 0 ? ` · ${report.kpis.optionalCriteria} opcional(is)` : ""}
                 </p>
               </div>
             </div>
@@ -351,6 +352,34 @@ export function AnalysisReportModal({
           </div>
 
           {/* Visual Analytics Bars */}
+          {report.householdCompositions.length > 0 && (
+            <section className="rounded-2xl border border-primary/20 bg-primary/5 p-4 shadow-sm">
+              <h4 className="text-label font-bold uppercase tracking-wide text-primary">
+                Composição do núcleo familiar (locação)
+              </h4>
+              <div
+                className={`mt-2 grid grid-cols-1 gap-2 ${
+                  report.householdCompositions.length > 1 ? "sm:grid-cols-2" : ""
+                }`}
+              >
+                {report.householdCompositions.map((group) => (
+                  <div key={group.principalId} className="rounded-xl border border-primary/15 bg-card px-3.5 py-2.5 text-caption">
+                    <p className="font-semibold text-foreground">{group.memberNames.join(" + ")}</p>
+                    <p className="mt-0.5 text-muted-foreground">
+                      Renda composta:{" "}
+                      <strong className="text-foreground">
+                        {group.combinedIncome > 0
+                          ? group.combinedIncome.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })
+                          : "Não informada"}
+                      </strong>
+                      {group.rentCommitmentPct !== null ? ` (${group.rentCommitmentPct}% do aluguel)` : ""}
+                      {group.averageScore !== null ? ` · Score médio: ${group.averageScore} pts` : ""}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <section className="rounded-2xl border border-border bg-card p-4 shadow-sm">
               <h4 className="text-label font-bold uppercase tracking-wide text-foreground">
@@ -364,7 +393,9 @@ export function AnalysisReportModal({
                       <div className="flex flex-wrap items-center justify-between gap-2 text-caption">
                         <span className="font-semibold text-foreground">{dim.label}</span>
                         <span className="tabular-nums text-muted-foreground">
-                          {dim.completedCount}/{dim.totalParties} atendidos ({dim.completionPct}%)
+                          {dim.totalParties > 0
+                            ? `${dim.completedCount}/${dim.totalParties} atendidos (${dim.completionPct}%)`
+                            : "Opcional (não exigido)"}
                         </span>
                       </div>
                       <div className="relative mt-1.5 h-2.5 overflow-hidden rounded-full bg-muted">
@@ -374,7 +405,7 @@ export function AnalysisReportModal({
                         />
                         <span
                           className="relative block h-full bg-status-ok"
-                          style={{ width: `${dim.completionPct}%` }}
+                          style={{ width: `${dim.totalParties > 0 ? dim.completionPct : 0}%` }}
                         />
                       </div>
                       <p className="mt-1 text-micro text-muted-foreground">

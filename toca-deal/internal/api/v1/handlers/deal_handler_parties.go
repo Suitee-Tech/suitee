@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
@@ -238,6 +239,55 @@ func (h *DealHandler) UpdatePartyDueDiligenceCriterion(c *gin.Context) {
 		return
 	}
 	response.Success(c, "Party due diligence criterion updated successfully", d)
+}
+
+type UpdateAnalysisOverridesRequest struct {
+	Overrides map[string]map[string]string `json:"overrides"`
+}
+
+// UpdateAnalysisOverrides atualiza os overrides de obrigatoriedade dos critérios
+// de análise por parte dentro de uma negociação e recalcula os status derivados.
+func (h *DealHandler) UpdateAnalysisOverrides(c *gin.Context) {
+	id := c.Param("id")
+	var req UpdateAnalysisOverridesRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	brokerID, userID, err := h.scopedBrokerID(c)
+	if err != nil {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+	existing, err := h.service.GetByID(c.Request.Context(), tenantID, id, brokerID)
+	if err != nil || existing == nil {
+		msg := "deal not found"
+		if err != nil {
+			msg = err.Error()
+		}
+		response.NotFound(c, msg)
+		return
+	}
+	scopedPerm := "settings:manage_sale_analysis"
+	if strings.EqualFold(strings.TrimSpace(string(existing.Type)), string(deal.TypeRent)) {
+		scopedPerm = "settings:manage_rent_analysis"
+	}
+	if h.permissionProvider == nil ||
+		(!auth.HasPermission(c, h.permissionProvider, "deals:approve") &&
+			!auth.HasPermission(c, h.permissionProvider, scopedPerm)) {
+		response.Forbidden(c, "permission denied for analysis overrides on this deal type")
+		return
+	}
+	d, err := h.service.UpdateAnalysisOverrides(c.Request.Context(), tenantID, id, brokerID, req.Overrides, userID)
+	if err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+	response.Success(c, "Analysis policy overrides updated", d)
 }
 
 // ApplyExtractionField é um campo identificado pela IA que o operador aceita

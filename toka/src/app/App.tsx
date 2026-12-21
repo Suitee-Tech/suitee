@@ -14,13 +14,13 @@ export default function App() {
      e os toasts ficariam claros no modo noturno. */}
  <ThemeProvider>
  <RouterProvider router={router} />
-        {/* Posição bottom-right com offset evita sobreposição tanto com ações no topo quanto com o compositor de mensagens em /mensagens */}
+        {/* Posição bottom-right acima do FAB da Suitee IA (bottom-6 + h-16 = 88px) e do compositor de /mensagens */}
         <Toaster
           position="bottom-right"
           richColors
           closeButton
-          offset={{ bottom: 72, right: 16 }}
-          mobileOffset={{ bottom: "calc(4.5rem + env(safe-area-inset-bottom) + 16px)" }}
+          offset={{ bottom: 100, right: 24 }}
+          mobileOffset={{ bottom: "calc(5.5rem + env(safe-area-inset-bottom) + 12px)" }}
         />
  </ThemeProvider>
  </ReactQueryProvider>

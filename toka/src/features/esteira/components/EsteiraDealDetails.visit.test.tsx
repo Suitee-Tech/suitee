@@ -26,6 +26,7 @@ vi.mock("sonner", () => ({
 
 vi.mock("../../../shared/context/AuthContext", () => ({
   useAuth: () => ({ user: { id: "user-1", current_company_id: "tenant-1" } }),
+  useOptionalAuth: () => ({ user: { id: "user-1", current_company_id: "tenant-1" } }),
 }));
 
 vi.mock("../../../shared/context/PermissionsContext", () => ({

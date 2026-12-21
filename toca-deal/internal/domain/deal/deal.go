@@ -202,8 +202,9 @@ type Deal struct {
 	Documents    []Document      `json:"documents,omitempty" bson:"documents,omitempty"`
 	History      []History       `json:"history,omitempty" bson:"history,omitempty"`
 	Proposals    []Proposal      `json:"proposals,omitempty" bson:"proposals,omitempty"`
-	DueDiligence *DueDiligence   `json:"due_diligence,omitempty" bson:"due_diligence,omitempty"`
-	Parties      []Party         `json:"parties,omitempty" bson:"parties,omitempty"`
+	DueDiligence      *DueDiligence                `json:"due_diligence,omitempty" bson:"due_diligence,omitempty"`
+	AnalysisOverrides map[string]map[string]string `json:"analysis_overrides,omitempty" bson:"analysis_overrides,omitempty"`
+	Parties           []Party                      `json:"parties,omitempty" bson:"parties,omitempty"`
 	Signers      []Signer        `json:"signers,omitempty" bson:"signers,omitempty"`
 	Checklist    []ChecklistItem `json:"checklist,omitempty" bson:"checklist,omitempty"`
 	Favorites    []Favorite      `json:"favorites,omitempty" bson:"favorites,omitempty"`
@@ -791,10 +792,17 @@ func (d *Deal) UpdatePartyDueDiligence(partyID string, score *int, cndStatus, le
 	return oldStatus, d.Parties[idx].DueDiligence.Status, nil
 }
 
-// UpdatePartyDueDiligenceCriterion registra a decisão de um critério e
-// deriva o status da parte (REJECTED > PENDING > APPROVED). A decisão fica
-// com revisor e data para auditoria.
+// UpdatePartyDueDiligenceCriterion registra a decisão de um critério usando
+// a política padrão da plataforma. Callers com política do tenant devem usar
+// UpdatePartyDueDiligenceCriterionWithPolicy.
 func (d *Deal) UpdatePartyDueDiligenceCriterion(partyID, criterion, status, reviewer, notes string) (string, string, error) {
+	return d.UpdatePartyDueDiligenceCriterionWithPolicy(partyID, criterion, status, reviewer, notes, DefaultAnalysisPolicy())
+}
+
+// UpdatePartyDueDiligenceCriterionWithPolicy registra a decisão de um critério
+// e deriva o status da parte respeitando a política efetiva (tenant + override
+// do negócio + herança de cônjuge + regra PJ).
+func (d *Deal) UpdatePartyDueDiligenceCriterionWithPolicy(partyID, criterion, status, reviewer, notes string, policy AnalysisPolicy) (string, string, error) {
 	idx := d.findPartyIndexByID(partyID)
 	if idx == -1 {
 		return "", "", fmt.Errorf("party not found")
@@ -814,33 +822,32 @@ func (d *Deal) UpdatePartyDueDiligenceCriterion(partyID, criterion, status, revi
 		ReviewedAt: &now,
 		Notes:      notes,
 	}
-	dd.Status = deriveDueDiligenceStatus(dd.Criteria)
+	dd.Status = deriveDueDiligenceStatusForParty(d, &d.Parties[idx], dd.Criteria, policy)
 	dd.UpdatedAt = now
 	d.Parties[idx].UpdatedAt = now
 	return oldStatus, dd.Status, nil
 }
 
-func deriveDueDiligenceStatus(criteria map[string]DueDiligenceCriterionReview) string {
-	pending := false
-	for _, key := range []string{"score", "cnd", "legal_opinion", "income"} {
-		review, ok := criteria[key]
-		if !ok {
-			pending = true
+// RecalculateDueDiligenceStatuses recomputes every party's derived due
+// diligence status after overrides or policy changes without discarding
+// existing reviews.
+func (d *Deal) RecalculateDueDiligenceStatuses(policy AnalysisPolicy) {
+	now := time.Now()
+	for i := range d.Parties {
+		dd := d.Parties[i].DueDiligence
+		if dd == nil {
 			continue
 		}
-		switch strings.ToLower(strings.TrimSpace(review.Status)) {
-		case "rejected":
-			return "REJECTED"
-		case "approved", "waived":
-			// completo
-		default:
-			pending = true
+		if len(dd.Criteria) == 0 {
+			continue
+		}
+		next := deriveDueDiligenceStatusForParty(d, &d.Parties[i], dd.Criteria, policy)
+		if dd.Status != next {
+			dd.Status = next
+			dd.UpdatedAt = now
+			d.Parties[i].UpdatedAt = now
 		}
 	}
-	if pending {
-		return "PENDING"
-	}
-	return "APPROVED"
 }
 
 func (d *Deal) AggregatedDueDiligence() *DueDiligence {

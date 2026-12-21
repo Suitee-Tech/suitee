@@ -1,4 +1,5 @@
 import api, { unwrapApiData } from './api';
+import type { AnalysisPolicyDTO, AnalysisPolicyRules, AnalysisRoleRules } from '../documents/analysisPolicy';
 
 // --- User & Profile Types ---
 
@@ -536,6 +537,35 @@ export const settingsService = {
     source: string;
   }> => {
     const response = await api.put('/settings/security-policy', { require_2fa: require2FA });
+    return unwrapApiData(response);
+  },
+
+  getAnalysisPolicy: async (): Promise<AnalysisPolicyDTO> => {
+    const response = await api.get('/settings/analysis-policy');
+    return unwrapApiData(response);
+  },
+
+  updateAnalysisPolicy: async (payload: {
+    spouse_inherits_principal: boolean;
+    rules: AnalysisPolicyRules;
+  }): Promise<AnalysisPolicyDTO> => {
+    const response = await api.put('/settings/analysis-policy', payload);
+    return unwrapApiData(response);
+  },
+
+  updateSaleAnalysisPolicy: async (payload: {
+    spouse_inherits_principal: boolean;
+    rules: AnalysisRoleRules;
+  }): Promise<AnalysisPolicyDTO> => {
+    const response = await api.put('/settings/analysis-policy/sale', payload);
+    return unwrapApiData(response);
+  },
+
+  updateRentAnalysisPolicy: async (payload: {
+    spouse_inherits_principal: boolean;
+    rules: AnalysisRoleRules;
+  }): Promise<AnalysisPolicyDTO> => {
+    const response = await api.put('/settings/analysis-policy/rent', payload);
     return unwrapApiData(response);
   },
 };

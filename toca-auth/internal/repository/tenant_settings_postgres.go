@@ -287,3 +287,191 @@ func (r *tenantSettingsPostgresRepository) UpsertSecurityPolicy(
 	}
 	return policy, nil
 }
+
+// GetAnalysisPolicy lê a política versionada de análise (due diligence) em
+// toca_auth.tenant_settings.metadata.
+func (r *tenantSettingsPostgresRepository) GetAnalysisPolicy(ctx context.Context, tenantID string) (tenantsettings.AnalysisPolicy, bool, error) {
+	var raw []byte
+	err := r.db.QueryServiceRow(ctx, `
+		SELECT metadata -> 'analysis_policy'
+		FROM toca_auth.tenant_settings
+		WHERE tenant_id = $1::uuid AND deleted_at IS NULL
+	`, tenantID).Scan(&raw)
+	if err != nil {
+		if database.IsNoRows(err) {
+			return tenantsettings.AnalysisPolicy{}, false, nil
+		}
+		return tenantsettings.AnalysisPolicy{}, false, fmt.Errorf("get analysis policy: %w", err)
+	}
+	if len(raw) == 0 || string(raw) == "null" {
+		return tenantsettings.AnalysisPolicy{}, false, nil
+	}
+
+	var policy tenantsettings.AnalysisPolicy
+	if err := json.Unmarshal(raw, &policy); err != nil {
+		return tenantsettings.AnalysisPolicy{}, false, fmt.Errorf("decode analysis policy: %w", err)
+	}
+	policy.Source = "tenant_settings"
+	if err := policy.Validate(); err != nil {
+		return tenantsettings.AnalysisPolicy{}, false, fmt.Errorf("invalid persisted analysis policy: %w", err)
+	}
+	return policy, true, nil
+}
+
+// UpsertAnalysisPolicy persiste a política de análise v1 e incrementa a revisão atomicamente.
+func (r *tenantSettingsPostgresRepository) UpsertAnalysisPolicy(
+	ctx context.Context,
+	tenantID string,
+	spouseInheritsPrincipal bool,
+	rules tenantsettings.AnalysisPolicyRules,
+	updatedBy string,
+) (tenantsettings.AnalysisPolicy, error) {
+	rulesJSON, err := json.Marshal(rules)
+	if err != nil {
+		return tenantsettings.AnalysisPolicy{}, fmt.Errorf("marshal analysis policy rules: %w", err)
+	}
+
+	var raw []byte
+	err = r.db.QueryServiceRow(ctx, `
+		INSERT INTO toca_auth.tenant_settings (tenant_id, metadata)
+		VALUES (
+			$1::uuid,
+			jsonb_build_object(
+				'analysis_policy', jsonb_build_object(
+					'schema_version', 1,
+					'revision', 1,
+					'spouse_inherits_principal', $2::boolean,
+					'spouse_inherits_by_deal_type', jsonb_build_object('SALE', $2::boolean, 'RENT', $2::boolean),
+					'rules', $3::jsonb,
+					'updated_at', NOW(),
+					'updated_by', $4::text
+				)
+			)
+		)
+		ON CONFLICT (tenant_id) DO UPDATE SET
+			metadata = jsonb_set(
+				COALESCE(toca_auth.tenant_settings.metadata, '{}'::jsonb),
+				'{analysis_policy}',
+				jsonb_build_object(
+					'schema_version', 1,
+					'revision', CASE
+						WHEN (toca_auth.tenant_settings.metadata #>> '{analysis_policy,revision}') ~ '^[0-9]+$'
+						THEN (toca_auth.tenant_settings.metadata #>> '{analysis_policy,revision}')::bigint + 1
+						ELSE 1
+					END,
+					'spouse_inherits_principal', EXCLUDED.metadata #> '{analysis_policy,spouse_inherits_principal}',
+					'spouse_inherits_by_deal_type', EXCLUDED.metadata #> '{analysis_policy,spouse_inherits_by_deal_type}',
+					'rules', EXCLUDED.metadata #> '{analysis_policy,rules}',
+					'updated_at', NOW(),
+					'updated_by', $4::text
+				),
+				true
+			),
+			updated_at = NOW(),
+			deleted_at = NULL
+		RETURNING metadata -> 'analysis_policy'
+	`, tenantID, spouseInheritsPrincipal, string(rulesJSON), updatedBy).Scan(&raw)
+	if err != nil {
+		return tenantsettings.AnalysisPolicy{}, fmt.Errorf("upsert analysis policy: %w", err)
+	}
+
+	var policy tenantsettings.AnalysisPolicy
+	if err := json.Unmarshal(raw, &policy); err != nil {
+		return tenantsettings.AnalysisPolicy{}, fmt.Errorf("decode updated analysis policy: %w", err)
+	}
+	policy.Source = "tenant_settings"
+	if err := policy.Validate(); err != nil {
+		return tenantsettings.AnalysisPolicy{}, fmt.Errorf("invalid updated analysis policy: %w", err)
+	}
+	return policy, nil
+}
+
+// UpsertAnalysisPolicyScope updates ONLY one deal-type slice ("SALE" or "RENT")
+// inside metadata.analysis_policy so Sale and Rent rules can evolve independently
+// under separate permissions without overwriting each other.
+func (r *tenantSettingsPostgresRepository) UpsertAnalysisPolicyScope(
+	ctx context.Context,
+	tenantID string,
+	dealType string,
+	spouseInherits bool,
+	rules tenantsettings.AnalysisRoleRules,
+	updatedBy string,
+) (tenantsettings.AnalysisPolicy, error) {
+	defaults := tenantsettings.DefaultAnalysisPolicy()
+	defaults.Rules[dealType] = rules
+	defaults.SpouseInheritsByDealType[dealType] = spouseInherits
+	defaultJSON, err := json.Marshal(defaults)
+	if err != nil {
+		return tenantsettings.AnalysisPolicy{}, fmt.Errorf("marshal default analysis policy: %w", err)
+	}
+	scopeRulesJSON, err := json.Marshal(rules)
+	if err != nil {
+		return tenantsettings.AnalysisPolicy{}, fmt.Errorf("marshal scope analysis rules: %w", err)
+	}
+
+	var raw []byte
+	err = r.db.QueryServiceRow(ctx, `
+		INSERT INTO toca_auth.tenant_settings (tenant_id, metadata)
+		VALUES (
+			$1::uuid,
+			jsonb_build_object(
+				'analysis_policy',
+				jsonb_set($2::jsonb, '{revision}', '1'::jsonb, true)
+					|| jsonb_build_object('updated_at', NOW(), 'updated_by', $5::text)
+			)
+		)
+		ON CONFLICT (tenant_id) DO UPDATE SET
+			metadata = jsonb_set(
+				COALESCE(toca_auth.tenant_settings.metadata, '{}'::jsonb),
+				'{analysis_policy}',
+				jsonb_set(
+					jsonb_set(
+						jsonb_set(
+							COALESCE(toca_auth.tenant_settings.metadata -> 'analysis_policy', $2::jsonb),
+							'{spouse_inherits_by_deal_type}',
+							COALESCE(
+								toca_auth.tenant_settings.metadata #> '{analysis_policy,spouse_inherits_by_deal_type}',
+								jsonb_build_object(
+									'SALE', COALESCE((toca_auth.tenant_settings.metadata #>> '{analysis_policy,spouse_inherits_principal}')::boolean, true),
+									'RENT', COALESCE((toca_auth.tenant_settings.metadata #>> '{analysis_policy,spouse_inherits_principal}')::boolean, true)
+								)
+							),
+							true
+						),
+						ARRAY['spouse_inherits_by_deal_type', $3::text],
+						to_jsonb($4::boolean),
+						true
+					),
+					ARRAY['rules', $3::text],
+					$6::jsonb,
+					true
+				) || jsonb_build_object(
+					'schema_version', 1,
+					'revision', CASE
+						WHEN (toca_auth.tenant_settings.metadata #>> '{analysis_policy,revision}') ~ '^[0-9]+$'
+						THEN (toca_auth.tenant_settings.metadata #>> '{analysis_policy,revision}')::bigint + 1
+						ELSE 1
+					END,
+					'updated_at', NOW(),
+					'updated_by', $5::text
+				),
+				true
+			),
+			updated_at = NOW(),
+			deleted_at = NULL
+		RETURNING metadata -> 'analysis_policy'
+	`, tenantID, string(defaultJSON), dealType, spouseInherits, updatedBy, string(scopeRulesJSON)).Scan(&raw)
+	if err != nil {
+		return tenantsettings.AnalysisPolicy{}, fmt.Errorf("upsert analysis policy scope %s: %w", dealType, err)
+	}
+
+	var policy tenantsettings.AnalysisPolicy
+	if err := json.Unmarshal(raw, &policy); err != nil {
+		return tenantsettings.AnalysisPolicy{}, fmt.Errorf("decode updated analysis policy scope: %w", err)
+	}
+	policy.Source = "tenant_settings"
+	if err := policy.Validate(); err != nil {
+		return tenantsettings.AnalysisPolicy{}, fmt.Errorf("invalid updated analysis policy scope: %w", err)
+	}
+	return policy, nil
+}

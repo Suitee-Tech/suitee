@@ -1,5 +1,6 @@
 import api from './api';
 import type { AnalysisCriterion } from '../documents/types';
+import type { AnalysisOverrides } from '../documents/analysisPolicy';
 import type { DocumentDTO } from './document.service';
 
 export type DealStatus =
@@ -264,6 +265,7 @@ export interface DealDTO {
   tenant_id: string;
   proposals?: Proposal[];
   due_diligence?: DueDiligence;
+  analysis_overrides?: AnalysisOverrides;
   parties?: PartyDTO[];
   signers?: Signer[];
   checklist?: ChecklistItemDTO[];
@@ -689,6 +691,10 @@ class DealService {
 
   async updateChecklistItemStatus(id: string, itemId: string, data: UpdateChecklistItemStatusDTO) {
     return api.patch<{ data: DealDTO }>(`${this.baseUrl}/${id}/checklist/${itemId}`, data);
+  }
+
+  async updateAnalysisOverrides(id: string, overrides: AnalysisOverrides) {
+    return api.patch<{ data: DealDTO }>(`${this.baseUrl}/${id}/analysis-policy`, { overrides });
   }
 
   /** Reconcilia no painel os documentos enviados pelo cliente na esteira. */

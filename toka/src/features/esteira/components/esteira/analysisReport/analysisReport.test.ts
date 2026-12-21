@@ -4,6 +4,26 @@ import type { DocumentDTO } from "../../../../../shared/services/document.servic
 import { buildAnalysisReportData, buildAnalysisReportSummaryText } from "./analysisReportModel";
 import { buildAnalysisInfographicSvg } from "./analysisReportSvg";
 import { exportAnalysisReportPdf } from "./analysisReportPdf";
+import type { AnalysisPolicyDTO } from "../../../../../shared/documents/analysisPolicy";
+
+const ALL_REQUIRED_POLICY: AnalysisPolicyDTO = {
+  schema_version: 1,
+  revision: 1,
+  spouse_inherits_principal: true,
+  source: "tenant_settings",
+  rules: {
+    RENT: {
+      tenant: { score: "required", cnd: "required", legal_opinion: "required", income: "required" },
+      guarantor: { score: "required", cnd: "required", legal_opinion: "required", income: "required" },
+      owner: { score: "required", cnd: "required", legal_opinion: "required", income: "required" },
+    },
+    SALE: {
+      buyer: { score: "required", cnd: "required", legal_opinion: "required", income: "required" },
+      owner: { score: "required", cnd: "required", legal_opinion: "required", income: "required" },
+      guarantor: { score: "required", cnd: "required", legal_opinion: "required", income: "required" },
+    },
+  },
+};
 
 function makeDealFixture(): DealDTO {
   return {
@@ -128,6 +148,7 @@ describe("Relatório e infográfico de análise de Due Diligence", () => {
       documents: makeDocsFixture(),
       checklistItems: deal.checklist,
       dealMeta: { property: "Apto Jardins 110m²", client: "Ana Paula" },
+      analysisPolicy: ALL_REQUIRED_POLICY,
       now: new Date("2026-12-02T15:30:00.000Z"),
     });
 
@@ -242,6 +263,7 @@ describe("Relatório e infográfico de análise de Due Diligence", () => {
       documents: docs,
       usersById: { "rev-1": "Mariana Auditora", "rev-2": "Rafael Operador" },
       generatedBy: "Marina Gestora",
+      analysisPolicy: ALL_REQUIRED_POLICY,
       now: new Date("2026-12-02T21:50:00.000Z"),
     });
 

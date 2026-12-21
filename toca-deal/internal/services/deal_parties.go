@@ -136,7 +136,8 @@ func (s *DealService) UpdatePartyDueDiligenceCriterion(ctx context.Context, tena
 		return nil, err
 	}
 
-	oldStatus, newStatus, err := d.UpdatePartyDueDiligenceCriterion(partyID, criterion, status, userID, notes)
+	policy := s.resolveAnalysisPolicy(ctx, d.TenantID)
+	oldStatus, newStatus, err := d.UpdatePartyDueDiligenceCriterionWithPolicy(partyID, criterion, status, userID, notes, policy)
 	if err != nil {
 		return nil, err
 	}
@@ -347,6 +348,7 @@ func (s *DealService) RemoveParty(ctx context.Context, tenantID, dealID, brokerI
 	if err != nil {
 		return nil, err
 	}
+	removedPartyExisted := findPartyIndexByID(d.Parties, partyID) != -1
 	if err := d.RemoveParty(partyID); err != nil {
 		return nil, err
 	}
@@ -359,6 +361,22 @@ func (s *DealService) RemoveParty(ctx context.Context, tenantID, dealID, brokerI
 			filtered = append(filtered, sgn)
 		}
 		d.Signers = filtered
+	}
+	if d.AnalysisOverrides != nil {
+		delete(d.AnalysisOverrides, partyID)
+		if len(d.AnalysisOverrides) == 0 {
+			d.AnalysisOverrides = nil
+		}
+	}
+	for i := range d.Parties {
+		if strings.TrimSpace(d.Parties[i].SpouseOfPartyID) == partyID {
+			d.Parties[i].SpouseOfPartyID = ""
+		}
+	}
+	if removedPartyExisted {
+		policy := s.resolveAnalysisPolicy(ctx, d.TenantID)
+		d.RecalculateDueDiligenceStatuses(policy)
+		d.DueDiligence = d.AggregatedDueDiligence()
 	}
 	d.SyncLegacyIDsFromParties()
 	d.AddHistory(d.Status, userID, "Party removed")
@@ -386,6 +404,9 @@ func (s *DealService) UpdatePartyRole(ctx context.Context, tenantID, dealID, bro
 		}
 		break
 	}
+	policy := s.resolveAnalysisPolicy(ctx, d.TenantID)
+	d.RecalculateDueDiligenceStatuses(policy)
+	d.DueDiligence = d.AggregatedDueDiligence()
 	d.SyncLegacyIDsFromParties()
 	d.AddHistory(d.Status, userID, "Party role updated")
 	if err := s.repo.Update(ctx, d); err != nil {
@@ -431,6 +452,7 @@ func (s *DealService) UpdateParty(ctx context.Context, tenantID, dealID, brokerI
 		}
 	}
 
+	recalcAnalysis := role != nil
 	if idx := findPartyIndexByID(d.Parties, partyID); idx != -1 {
 		if noSpouseDeclared != nil {
 			d.Parties[idx].NoSpouseDeclared = *noSpouseDeclared
@@ -478,12 +500,16 @@ func (s *DealService) UpdateParty(ctx context.Context, tenantID, dealID, brokerI
 			applyManualScalar("email", identity.Email, &d.Parties[idx].Email)
 			applyManualScalar("phone", identity.Phone, &d.Parties[idx].Phone)
 			if identity.Document != nil {
+				prevKind := d.Parties[idx].Kind
 				applyManualScalar("document", identity.Document, &d.Parties[idx].Document)
 				digits := len(digitsOnly(d.Parties[idx].Document))
 				if digits == 14 {
 					d.Parties[idx].Kind = deal.PartyKindCompany
 				} else if digits == 11 && d.Parties[idx].Kind == "" {
 					d.Parties[idx].Kind = deal.PartyKindPerson
+				}
+				if d.Parties[idx].Kind != prevKind {
+					recalcAnalysis = true
 				}
 			}
 			applyManualScalar("birth_date", identity.BirthDate, &d.Parties[idx].BirthDate)
@@ -544,6 +570,11 @@ func (s *DealService) UpdateParty(ctx context.Context, tenantID, dealID, brokerI
 	// `identity.Email` pode ter acabado de chegar: sem conta de portal o
 	// titular pede o código e o toca-auth descarta o pedido em silêncio.
 	s.ProvisionPortalAccounts(ctx, d)
+	if recalcAnalysis {
+		policy := s.resolveAnalysisPolicy(ctx, d.TenantID)
+		d.RecalculateDueDiligenceStatuses(policy)
+		d.DueDiligence = d.AggregatedDueDiligence()
+	}
 	d.SyncLegacyIDsFromParties()
 	d.AddHistory(d.Status, userID, "Party updated")
 	if err := s.repo.Update(ctx, d); err != nil {

@@ -9,7 +9,7 @@ import { usePermissionsContext } from "../context/PermissionsContext";
 import { Button } from "../ui/button";
 import { PageHeader } from "../ui/page-header";
 import { ConfirmDialog } from "../components/ConfirmDialog";
-import { TABS, type SettingsTab } from "./Settings/_constants";
+import { TABS, SETTINGS_TAB_GROUPS, type SettingsTab } from "./Settings/_constants";
 import { type TabRef } from "./Settings/_shared";
 import { ProfileTab } from "./Settings/ProfileTab";
 import { CompanyTab } from "./Settings/CompanyTab";
@@ -18,6 +18,7 @@ import { PermissionsTab } from "./Settings/PermissionsTab";
 import { NotificationsTab } from "./Settings/NotificationsTab";
 import { IntegrationsTab } from "./Settings/IntegrationsTab";
 import { CommissionTab } from "./Settings/CommissionTab";
+import { AnalysisRulesTab } from "./Settings/AnalysisRulesTab";
 import { GeneralTab } from "./Settings/GeneralTab";
 
 export { type TabRef } from "./Settings/_shared";
@@ -26,6 +27,8 @@ function resolveSettingsTabFromQuery(raw: string | null): SettingsTab | null {
   if (!raw) return null;
   const normalized = raw.trim().toLowerCase();
   if (normalized === "team" || normalized === "equipe") return "company";
+  if (normalized === "sale" || normalized === "venda" || normalized === "compra-e-venda") return "analysis_sale";
+  if (normalized === "rent" || normalized === "locacao" || normalized === "aluguel") return "analysis_rent";
   const match = TABS.find((t) => t.id === normalized);
   return match ? match.id : null;
 }
@@ -145,6 +148,8 @@ export function Settings() {
         toast.error("Sem conexão com o servidor. Verifique sua internet e tente novamente.");
       } else if (status && status >= 500) {
         toast.error("Não conseguimos salvar as configurações agora. Tente novamente em alguns instantes.");
+      } else if (status === 403) {
+        toast.error(backendMessage || "Você não tem permissão para alterar esta configuração.");
       } else if (status === 400 && backendMessage) {
         toast.error(friendly(backendMessage));
       } else {
@@ -187,22 +192,39 @@ export function Settings() {
           </PageHeader>
 
           <div className="flex flex-col md:flex-row gap-5 items-start">
-            <nav aria-label="Seções de configurações" className="flex flex-row md:flex-col gap-1 w-full md:w-52 shrink-0 overflow-x-auto md:overflow-visible pb-2 md:pb-0 border-b md:border-b-0 border-border">
-              {filteredTabs.map((tab) => {
-                const Icon = tab.icon;
-                const active = activeTab === tab.id;
+            <nav aria-label="Seções de configurações" className="flex flex-row md:flex-col gap-3 w-full md:w-60 shrink-0 overflow-x-auto md:overflow-visible scrollbar-none pb-2 md:pb-0 border-b md:border-b-0 border-border">
+              {SETTINGS_TAB_GROUPS.map((group, groupIndex) => {
+                const groupTabs = filteredTabs.filter((tab) => tab.group === group.id);
+                if (groupTabs.length === 0) return null;
                 return (
-                  <button
-                    key={tab.id}
-                    onClick={() => requestTabChange(tab.id)}
+                  <div
+                    key={group.id}
                     className={clsx(
-                      "flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-bold whitespace-nowrap transition-colors text-left w-full",
-                      active ? "bg-primary-50 text-primary-700" : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                      "flex flex-row md:flex-col gap-1 shrink-0 md:shrink md:w-full",
+                      groupIndex > 0 && "border-l border-border pl-3 md:border-l-0 md:pl-0",
                     )}
                   >
-                    <Icon className="w-[18px] h-[18px] shrink-0" />
-                    <span className="truncate">{tab.label}</span>
-                  </button>
+                    <span className="hidden md:block px-4 pt-1 pb-1 text-micro font-bold uppercase tracking-wider text-muted-foreground">
+                      {group.label}
+                    </span>
+                    {groupTabs.map((tab) => {
+                      const Icon = tab.icon;
+                      const active = activeTab === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          onClick={() => requestTabChange(tab.id)}
+                          className={clsx(
+                            "flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-bold whitespace-nowrap transition-colors text-left w-full",
+                            active ? "bg-primary-50 text-primary-700" : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                          )}
+                        >
+                          <Icon className="w-[18px] h-[18px] shrink-0" />
+                          <span className="truncate">{tab.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 );
               })}
             </nav>
@@ -223,6 +245,22 @@ export function Settings() {
                   {activeTab === "notifications" && <NotificationsTab key={`${user?.id}:${user?.current_company_id}`} ref={tabRef} onChange={markChanged} />}
                   {activeTab === "integrations" && <IntegrationsTab ref={tabRef} onChange={markChanged} />}
                   {activeTab === "commission" && <CommissionTab ref={tabRef} onChange={markChanged} />}
+                  {activeTab === "analysis_sale" && (
+                    <AnalysisRulesTab
+                      key={`sale:${user?.id}:${user?.current_company_id}`}
+                      dealType="SALE"
+                      ref={tabRef}
+                      onChange={markChanged}
+                    />
+                  )}
+                  {activeTab === "analysis_rent" && (
+                    <AnalysisRulesTab
+                      key={`rent:${user?.id}:${user?.current_company_id}`}
+                      dealType="RENT"
+                      ref={tabRef}
+                      onChange={markChanged}
+                    />
+                  )}
                   {activeTab === "general" && <GeneralTab key={`${user?.id}:${user?.current_company_id}`} ref={tabRef} onChange={markChanged} />}
                 </motion.div>
               </AnimatePresence>

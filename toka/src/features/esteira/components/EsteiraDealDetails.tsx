@@ -16,7 +16,8 @@ import { ExpandableSidePanel } from "../../../shared/components/ExpandableSidePa
 import { LeadAppointmentPanel } from "../../../shared/components/calendar/LeadAppointmentPanel";
 import type { DealDTO } from "../../../shared/services/deal.service";
 import { shareDealRevision } from "../../../shared/deals/revisions";
-import { countFilledCriteriaForParty, criteriaForParty } from "../../../shared/documents/types";
+import { summarizeDealAnalysisBadge } from "../../../shared/documents/analysisPolicy";
+import { useAnalysisPolicy } from "../../../shared/hooks/useAnalysisPolicy";
 import { flags } from "../../../shared/config/flags";
 import { getActiveCompanyId } from "../../../shared/utils/tenant";
 import { PartiesPanel } from "./PartiesPanel";
@@ -144,27 +145,21 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
   const pendingDocs = checklist.filter((i) => (i.status === "pending" || i.status === "rejected") && !i.solicited).length;
   const uploadedDocs = checklist.filter((i) => i.status === "uploaded").length;
   const rejectedDocs = checklist.filter((i) => i.status === "rejected").length;
-  const analysisParties = (dealDetails?.parties ?? []).filter((p) => p.role !== "witness");
-  const analysisTotalCriteria = analysisParties.reduce(
-    (total, p) => total + criteriaForParty(p).length,
-    0,
-  );
-  const analysisFilledCriteria = analysisParties.reduce(
-    (total, p) => total + countFilledCriteriaForParty(p),
-    0,
-  );
+  const analysisPolicy = useAnalysisPolicy();
+  const analysisSummary = dealDetails
+    ? summarizeDealAnalysisBadge(dealDetails, analysisPolicy)
+    : { requiredTotal: 0, requiredSatisfied: 0, waivedCount: 0, hasRejected: false };
   const analysisBadge =
-    analysisTotalCriteria > 0
-      ? `${analysisFilledCriteria}/${analysisTotalCriteria}`
+    analysisSummary.requiredTotal > 0
+      ? `${analysisSummary.requiredSatisfied}/${analysisSummary.requiredTotal}`
       : dealDetails?.due_diligence?.status === "APPROVED"
         ? "OK"
         : null;
-  const analysisRejected =
-    (dealDetails?.due_diligence?.status ?? "").toUpperCase() === "REJECTED" ||
-    analysisParties.some((p) => (p.due_diligence?.status ?? "").toUpperCase() === "REJECTED");
   const hasAnalysisWarn =
-    analysisRejected ||
-    (dealDetails?.status === "ANALYSIS" && analysisTotalCriteria > 0 && analysisFilledCriteria < analysisTotalCriteria);
+    analysisSummary.hasRejected ||
+    (dealDetails?.status === "ANALYSIS" &&
+      analysisSummary.requiredTotal > 0 &&
+      analysisSummary.requiredSatisfied < analysisSummary.requiredTotal);
   const allSigners = dealDetails?.signers ?? [];
   const requiredSigners = allSigners.filter((s) => s.is_required ?? true);
   // When the contract itself reports SIGNED we trust that over the deal.signers
@@ -342,18 +337,18 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id as TabType)}
                 className={clsx(
-                  "shrink-0 sm:flex-1 whitespace-nowrap flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs sm:text-sm font-medium rounded-lg transition-all",
+                  "shrink-0 sm:flex-1 whitespace-nowrap flex items-center justify-center gap-1 px-2 py-2 text-xs font-medium rounded-lg transition-all",
                   activeTab === tab.id
                     ? "bg-card text-primary-600 shadow-sm border border-border"
                     : "text-muted-foreground hover:text-foreground hover:bg-muted"
                 )}
               >
-                <tab.icon className="w-4 h-4 shrink-0" />
+                <tab.icon className="w-3.5 h-3.5 shrink-0" />
                 <span className="hidden sm:inline">{tab.label}</span>
                 {tab.badge ? (
                   <span
                     className={clsx(
-                      "ml-0.5 text-caption font-bold px-1.5 py-0.5 rounded-full border",
+                      "shrink-0 text-micro font-bold px-1.5 py-0.5 rounded-full border",
                       activeTab === tab.id
                         ? "bg-muted text-foreground border-border"
                         : "bg-card text-muted-foreground border-border"
@@ -399,6 +394,7 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
                   generatedBy={reportGeneratedBy}
                   usersById={reportUsersById}
                   onGoToTab={setActiveTab}
+                  onOpenParameters={() => setShowSettings(true)}
                 />
               )}
               {activeTab === 'contrato' && <ContractTab dealDetails={dealDetails} onRefresh={refreshDetails} onGoToTab={setActiveTab} />}
