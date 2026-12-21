@@ -99,6 +99,7 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 	// client provides bounded cache/stale behavior and DealService retains the
 	// historical env/default threshold as an explicit availability fallback.
 	dealService.WithApprovalPolicyProvider(clients.NewAuthClient())
+	dealService.WithAnalysisPolicyProvider(clients.NewAuthClient())
 	// crossRepo reads core.properties / crm.leads / core.partnerships so
 	// DealService.Create can authorize a co-brokering deal against a
 	// partner-shared resource (and publish partner.deal_initiated).
@@ -286,6 +287,7 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 		// approval gate em UpdateStatus (#416).
 		deals.POST("/:id/accept-counter-offer", auth.RequirePermission(permissionProvider, "deals:approve"), dealHandler.AcceptCounterOffer)
 		deals.PUT("/:id/due-diligence", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.UpdateDueDiligence)
+		deals.PATCH("/:id/analysis-policy", auth.RequireAnyPermission(permissionProvider, "deals:approve", "settings:manage_sale_analysis", "settings:manage_rent_analysis"), dealHandler.UpdateAnalysisOverrides)
 		deals.POST("/:id/signers", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.AddSigner)
 		deals.PATCH("/:id/signers/:signerId", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.UpdateSignerStatus)
 		deals.PUT("/:id/signers/:signerId", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.UpdateSigner)

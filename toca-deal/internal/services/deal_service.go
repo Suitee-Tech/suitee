@@ -150,6 +150,7 @@ type DealService struct {
 	contractRepo    contract.Repository
 	crossRepo       CrossTenantLookup
 	approvalPolicy  ApprovalPolicyProvider
+	analysisPolicy  AnalysisPolicyProvider
 	auditRecorder   dealAuditRecorder
 	// checklistDocs espelha no painel de documentos os arquivos anexados a itens
 	// do checklist da esteira digital (o upload vive no metadata do negócio; o

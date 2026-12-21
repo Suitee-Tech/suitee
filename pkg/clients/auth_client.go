@@ -23,6 +23,8 @@ type AuthClient struct {
 	approvalCacheTTL     time.Duration
 	approvalStaleTTL     time.Duration
 	approvalFetchTimeout time.Duration
+	analysisCacheMu      sync.RWMutex
+	analysisCache        map[string]analysisPolicyCacheEntry
 	now                  func() time.Time
 }
 
@@ -30,6 +32,7 @@ func NewAuthClient() *AuthClient {
 	return &AuthClient{
 		BaseClient:           NewBaseClient(os.Getenv("AUTH_SERVICE_URL")),
 		approvalCache:        make(map[string]approvalPolicyCacheEntry),
+		analysisCache:        make(map[string]analysisPolicyCacheEntry),
 		approvalCacheTTL:     durationSecondsFromEnv("APPROVAL_POLICY_CACHE_TTL_SECONDS", 5*time.Minute),
 		approvalStaleTTL:     durationSecondsFromEnv("APPROVAL_POLICY_STALE_TTL_SECONDS", time.Hour),
 		approvalFetchTimeout: durationMillisecondsFromEnv("APPROVAL_POLICY_FETCH_TIMEOUT_MS", 800*time.Millisecond),

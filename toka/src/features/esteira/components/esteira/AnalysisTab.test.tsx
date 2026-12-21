@@ -349,6 +349,9 @@ describe("AnalysisTab async state", () => {
   it("exibe o estado real com critério dispensado, metadados de governança e largura expandida no modal", async () => {
     const user = userEvent.setup();
     const deal = makeDeal(true);
+    deal.analysis_overrides = {
+      "party-1": { score: "required", cnd: "required", legal_opinion: "required", income: "required" },
+    };
     deal.parties![0].due_diligence = {
       status: "PENDING",
       score_serasa: 900,
@@ -423,7 +426,7 @@ describe("AnalysisTab async state", () => {
     });
 
     // Tanto o resumo quanto a barra contabilizam Score (valor+anexo) + CND (dispensado) = 2/4
-    expect(screen.getByText("2/4")).toBeInTheDocument();
+    expect(screen.getAllByText("2/4")).toHaveLength(2);
     expect(screen.getByText(/1 dispensado\(s\)/i)).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /Exportar relatório/i }));
@@ -468,6 +471,9 @@ describe("AnalysisTab async state", () => {
     });
 
     const deal = makeDeal(true);
+    deal.analysis_overrides = {
+      "party-1": { score: "required", cnd: "required", legal_opinion: "required", income: "required" },
+    };
     deal.parties![0].due_diligence = {
       status: "PENDING",
       score_serasa: 750,

@@ -1,4 +1,4 @@
-import { Building2, Paintbrush, ShieldCheck, Bell, Link2, Type, Settings2, DollarSign } from "lucide-react";
+import { Building2, Paintbrush, ShieldCheck, Bell, Link2, Type, Settings2, DollarSign, Home, KeyRound } from "lucide-react";
 import type { NotificationChannel, WebhookEndpoint } from "../../services/settings.service";
 
 export type SettingsTab =
@@ -9,7 +9,11 @@ export type SettingsTab =
   | "notifications"
   | "integrations"
   | "commission"
+  | "analysis_sale"
+  | "analysis_rent"
   | "general";
+
+export type SettingsTabGroup = "application" | "business";
 
 export interface Integration {
   id: string;
@@ -34,19 +38,33 @@ export interface GeneralSettings {
   focusMode: boolean;
 }
 
-export const TABS: { id: SettingsTab; label: string; icon: any; badge?: string; permission?: string }[] = [
-  { id: "profile", label: "Meu Perfil", icon: Type },
-  { id: "company", label: "Empresa & Equipe", icon: Building2, permission: "company:manage_members" },
-  { id: "appearance", label: "Aparência (marca própria)", icon: Paintbrush, permission: "settings:manage_appearance" },
-  { id: "permissions", label: "Permissões & Acessos", icon: ShieldCheck, permission: "settings:manage_permissions" },
-  { id: "notifications", label: "Notificações", icon: Bell, permission: "settings:manage_notifications" },
-  { id: "integrations", label: "Integrações & APIs", icon: Link2, permission: "settings:manage_integrations" },
+export const SETTINGS_TAB_GROUPS: ReadonlyArray<{ id: SettingsTabGroup; label: string }> = [
+  { id: "application", label: "Aplicação & Conta" },
+  { id: "business", label: "Regras de Negócio" },
+];
+
+export const TABS: {
+  id: SettingsTab;
+  label: string;
+  icon: any;
+  group: SettingsTabGroup;
+  badge?: string;
+  permission?: string;
+}[] = [
+  { id: "profile", label: "Meu Perfil", icon: Type, group: "application" },
+  { id: "company", label: "Empresa & Equipe", icon: Building2, group: "application", permission: "company:manage_members" },
+  { id: "appearance", label: "Aparência & Marca", icon: Paintbrush, group: "application", permission: "settings:manage_appearance" },
+  { id: "permissions", label: "Permissões & Acessos", icon: ShieldCheck, group: "application", permission: "settings:manage_permissions" },
+  { id: "notifications", label: "Notificações", icon: Bell, group: "application", permission: "settings:manage_notifications" },
+  { id: "integrations", label: "Integrações & APIs", icon: Link2, group: "application", permission: "settings:manage_integrations" },
+  { id: "general", label: "Geral & Sistema", icon: Settings2, group: "application", permission: "settings:manage_general" },
   // Sem `settings:manage_commission` no catálogo: a API de regras de comissão é
   // gated por `finance:read`/`finance:write`
   // (toca-financial/internal/handlers/router.go:391-392). Antes a aba ficava
   // invisível para todo não-root, inclusive `financeiro` (que tem finance:write).
-  { id: "commission", label: "Comissões", icon: DollarSign, permission: "finance:write" },
-  { id: "general", label: "Geral & Sistema", icon: Settings2, permission: "settings:manage_general" },
+  { id: "commission", label: "Comissões", icon: DollarSign, group: "business", permission: "finance:write" },
+  { id: "analysis_sale", label: "Compra e Venda", icon: Home, group: "business", permission: "settings:manage_sale_analysis" },
+  { id: "analysis_rent", label: "Locação", icon: KeyRound, group: "business", permission: "settings:manage_rent_analysis" },
 ];
 
 export const COLOR_PRESETS = [

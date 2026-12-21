@@ -113,6 +113,8 @@ export const PERMISSION_CATALOG: PermissionDef[] = [
   { id: "settings:manage_general", label: "Geral", module: "Configurações", defaultRoles: { admin: true, gestor: false, corretor: false, operacoes: false, financeiro: false, marketing: false, auditor: false, parceiro: false, cliente: false, } },
   { id: "settings:manage_notifications", label: "Notificações", module: "Configurações", defaultRoles: { admin: true, gestor: false, corretor: false, operacoes: false, financeiro: false, marketing: false, auditor: false, parceiro: false, cliente: false, } },
   { id: "settings:manage_integrations", label: "Integrações", module: "Configurações", defaultRoles: { admin: true, gestor: false, corretor: false, operacoes: false, financeiro: false, marketing: false, auditor: false, parceiro: false, cliente: false, } },
+  { id: "settings:manage_sale_analysis", label: "Regras de Análise — Compra e Venda", module: "Configurações", defaultRoles: { admin: true, gestor: true, corretor: false, operacoes: true, financeiro: false, marketing: false, auditor: false, parceiro: false, cliente: false, } },
+  { id: "settings:manage_rent_analysis", label: "Regras de Análise — Locação", module: "Configurações", defaultRoles: { admin: true, gestor: true, corretor: false, operacoes: true, financeiro: false, marketing: false, auditor: false, parceiro: false, cliente: false, } },
   { id: "system:view_audit_trail", label: "Auditoria", module: "Sistema", defaultRoles: { admin: true, gestor: false, corretor: false, operacoes: true, financeiro: false, marketing: false, auditor: true, parceiro: false, cliente: false, } },
 ];
 

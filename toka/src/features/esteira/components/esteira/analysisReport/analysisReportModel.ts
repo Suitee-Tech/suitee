@@ -5,6 +5,14 @@ import {
 import { getStageMeta } from "../../../../../shared/deals/dealStages";
 import { partyRoleLabel } from "../../../../../shared/deals/partyLabels";
 import { ANALYSIS_CRITERIA, ANALYSIS_CRITERION_LABELS, criteriaForParty, isCompanyPartyLike } from "../../../../../shared/documents/types";
+import {
+  DEFAULT_ANALYSIS_POLICY,
+  computeHouseholdCompositions,
+  resolvePartyCriterionRequirement,
+  type AnalysisPolicyDTO,
+  type AnalysisRequirement,
+  type HouseholdComposition,
+} from "../../../../../shared/documents/analysisPolicy";
 import { documentMatchesCriterion, isScopedAnalysisEvidenceForParties } from "../../../../../shared/documents/analysisIntegration";
 import { getCategoryMeta, getStatusMeta, normalizeBackendStatus } from "../../../../../shared/lib/documents";
 import type {
@@ -33,6 +41,7 @@ export interface AnalysisReportEvidence {
 export interface AnalysisReportCriterion {
   criterion: AnalysisCriterion;
   label: string;
+  requirement: AnalysisRequirement;
   hasValue: boolean;
   isWaived: boolean;
   isResolved: boolean;
@@ -64,6 +73,8 @@ export interface AnalysisReportParty {
   overallStatusLabel: string;
   overallTone: ReportTone;
   filledCount: number;
+  requiredCount: number;
+  optionalCount: number;
   completedCount: number;
   waivedCount: number;
   approvedReviewCount: number;
@@ -175,6 +186,7 @@ export interface AnalysisReportData {
   kpis: {
     partiesCount: number;
     totalCriteria: number;
+    optionalCriteria: number;
     filledCriteria: number;
     completedCriteria: number;
     completionPct: number;
@@ -217,6 +229,7 @@ export interface AnalysisReportData {
     requiredApproved: number;
   };
   dimensionReadiness: AnalysisReportDimensionMetric[];
+  householdCompositions: HouseholdComposition[];
   parties: AnalysisReportParty[];
   pendencies: AnalysisReportPendency[];
   generalDocuments: AnalysisReportGeneralDoc[];
@@ -428,6 +441,7 @@ function translateHistoryNote(rawNote?: string): string {
   }
   if (note === "Party due diligence updated") return "Dados de análise da parte atualizados";
   if (note === "Due Diligence updated") return "Análise consolidada atualizada";
+  if (note === "Analysis policy overrides updated") return "Regras de análise da pasta atualizadas";
   if (note.startsWith("Checklist item status updated to ")) {
     const status = note.replace("Checklist item status updated to ", "").trim();
     return `Status do checklist alterado para ${formatDueDiligenceStatusLabel(status)}`;
@@ -453,6 +467,7 @@ export function buildAnalysisReportData({
   generatedBy,
   usersById,
   auditLogs = [],
+  analysisPolicy = DEFAULT_ANALYSIS_POLICY,
   now = new Date(),
 }: {
   dealDetails: DealDTO;
@@ -463,6 +478,7 @@ export function buildAnalysisReportData({
   generatedBy?: string;
   usersById?: Record<string, string>;
   auditLogs?: DealAuditLogEntry[];
+  analysisPolicy?: AnalysisPolicyDTO;
   now?: Date;
 }): AnalysisReportData {
   const partiesRaw = syntheticPartiesFromAggregate(dealDetails, aggregateDueDiligence);
@@ -579,15 +595,19 @@ export function buildAnalysisReportData({
       const reviewStatus: DueDiligenceCriterionStatus =
         reviewObj?.status ??
         (filled && evidences.length > 0 ? "in_review" : "pending");
+      const requirement = resolvePartyCriterionRequirement(dealDetails, party, criterion, analysisPolicy);
+      const isOptional = requirement === "optional";
       const isWaived = reviewStatus === "waived";
       const isRejected = reviewStatus === "rejected";
       const isResolved = !isRejected && (isWaived || (filled && evidences.length > 0));
 
-      if (reviewStatus === "waived") globalWaived++;
-      else if (reviewStatus === "approved") globalApprovedReview++;
-      else if (reviewStatus === "in_review") globalInReview++;
-      else if (reviewStatus === "rejected") globalRejectedReview++;
-      else globalPendingReview++;
+      if (!isOptional || isRejected) {
+        if (reviewStatus === "waived") globalWaived++;
+        else if (reviewStatus === "approved") globalApprovedReview++;
+        else if (reviewStatus === "in_review") globalInReview++;
+        else if (reviewStatus === "rejected") globalRejectedReview++;
+        else globalPendingReview++;
+      }
 
       const reviewedByName = resolveActorName(reviewObj?.reviewed_by, usersById);
       const reviewedAt = reviewObj?.reviewed_at;
@@ -626,7 +646,7 @@ export function buildAnalysisReportData({
           reason: "rejected",
           reasonLabel: "Reprovado na revisão",
         });
-      } else if (!isWaived && (!filled || evidences.length === 0)) {
+      } else if (!isOptional && !isWaived && (!filled || evidences.length === 0)) {
         pendencies.push({
           partyId: party.id,
           partyName,
@@ -647,6 +667,7 @@ export function buildAnalysisReportData({
       return {
         criterion,
         label: ANALYSIS_CRITERION_LABELS[criterion],
+        requirement,
         hasValue: filled,
         isWaived,
         isResolved,
@@ -666,10 +687,12 @@ export function buildAnalysisReportData({
       };
     });
 
-    const filledCount = criteria.filter((c) => c.hasValue).length;
-    const completedCount = criteria.filter((c) => c.isResolved).length;
-    const waivedCount = criteria.filter((c) => c.isWaived).length;
-    const approvedReviewCount = criteria.filter((c) => c.reviewStatus === "approved").length;
+    const requiredCriteriaList = criteria.filter((c) => c.requirement === "required");
+    const optionalCount = criteria.length - requiredCriteriaList.length;
+    const filledCount = requiredCriteriaList.filter((c) => c.hasValue || c.isWaived).length;
+    const completedCount = requiredCriteriaList.filter((c) => c.isResolved).length;
+    const waivedCount = requiredCriteriaList.filter((c) => c.isWaived).length;
+    const approvedReviewCount = requiredCriteriaList.filter((c) => c.reviewStatus === "approved").length;
     const rejectedCount = criteria.filter((c) => c.reviewStatus === "rejected").length;
     const overallStatus = (dd?.status ?? "PENDING").toUpperCase();
     const partyUpdatedIso = dd?.updated_at || party.updated_at;
@@ -688,6 +711,8 @@ export function buildAnalysisReportData({
       overallStatusLabel: formatDueDiligenceStatusLabel(overallStatus),
       overallTone: overallToTone(overallStatus),
       filledCount,
+      requiredCount: requiredCriteriaList.length,
+      optionalCount,
       completedCount,
       waivedCount,
       approvedReviewCount,
@@ -707,7 +732,8 @@ export function buildAnalysisReportData({
     if (
       !notesLower.includes("diligence") &&
       !notesLower.includes("checklist") &&
-      !notesLower.includes("análise")
+      !notesLower.includes("análise") &&
+      !notesLower.includes("analysis policy")
     ) {
       continue;
     }
@@ -755,11 +781,13 @@ export function buildAnalysisReportData({
     return (Number.isNaN(tb) ? 0 : tb) - (Number.isNaN(ta) ? 0 : ta);
   });
 
-  const totalCriteria = parties.reduce((sum, p) => sum + p.criteria.length, 0);
+  const totalCriteria = parties.reduce((sum, p) => sum + p.requiredCount, 0);
+  const optionalCriteria = parties.reduce((sum, p) => sum + p.optionalCount, 0);
   const filledCriteria = parties.reduce((sum, p) => sum + p.filledCount, 0);
   const completedCriteria = parties.reduce((sum, p) => sum + p.completedCount, 0);
-  const completionPct = totalCriteria > 0 ? Math.round((completedCriteria / totalCriteria) * 100) : 0;
-  const filledPct = totalCriteria > 0 ? Math.round((filledCriteria / totalCriteria) * 100) : 0;
+  const completionPct = totalCriteria > 0 ? Math.round((completedCriteria / totalCriteria) * 100) : 100;
+  const filledPct = totalCriteria > 0 ? Math.round((filledCriteria / totalCriteria) * 100) : 100;
+  const householdCompositions = computeHouseholdCompositions(dealDetails);
 
   const generalDocuments: AnalysisReportGeneralDoc[] = documents
     .filter((doc) => !isScopedAnalysisEvidenceForParties(doc, activePartyIds))
@@ -828,22 +856,18 @@ export function buildAnalysisReportData({
   });
 
   const dimensionReadiness: AnalysisReportDimensionMetric[] = ANALYSIS_CRITERIA.map((criterion) => {
-    const filledCount = parties.filter((p) => p.criteria.find((c) => c.criterion === criterion)?.hasValue).length;
-    const evidencedCount = parties.filter(
-      (p) => (p.criteria.find((c) => c.criterion === criterion)?.evidenceCount ?? 0) > 0,
-    ).length;
-    const waivedCount = parties.filter(
-      (p) => p.criteria.find((c) => c.criterion === criterion)?.isWaived,
-    ).length;
-    const approvedReviewCount = parties.filter(
-      (p) => p.criteria.find((c) => c.criterion === criterion)?.reviewStatus === "approved",
-    ).length;
+    const requiredMatches = parties
+      .map((p) => p.criteria.find((c) => c.criterion === criterion))
+      .filter((c): c is AnalysisReportCriterion => Boolean(c && c.requirement === "required"));
+    const filledCount = requiredMatches.filter((c) => c.hasValue || c.isWaived).length;
+    const evidencedCount = requiredMatches.filter((c) => c.evidenceCount > 0).length;
+    const waivedCount = requiredMatches.filter((c) => c.isWaived).length;
+    const approvedReviewCount = requiredMatches.filter((c) => c.reviewStatus === "approved").length;
     const rejectedCount = parties.filter(
       (p) => p.criteria.find((c) => c.criterion === criterion)?.reviewStatus === "rejected",
     ).length;
-    const completedCount = parties.filter(
-      (p) => p.criteria.find((c) => c.criterion === criterion)?.isResolved,
-    ).length;
+    const completedCount = requiredMatches.filter((c) => c.isResolved).length;
+    const denom = requiredMatches.length;
     return {
       criterion,
       label: ANALYSIS_CRITERION_LABELS[criterion],
@@ -853,8 +877,8 @@ export function buildAnalysisReportData({
       waivedCount,
       approvedReviewCount,
       rejectedCount,
-      totalParties: parties.length,
-      completionPct: parties.length > 0 ? Math.round((completedCount / parties.length) * 100) : 0,
+      totalParties: denom,
+      completionPct: denom > 0 ? Math.round((completedCount / denom) * 100) : 100,
     };
   });
 
@@ -945,6 +969,7 @@ export function buildAnalysisReportData({
     kpis: {
       partiesCount: parties.length,
       totalCriteria,
+      optionalCriteria,
       filledCriteria,
       completedCriteria,
       completionPct,
@@ -973,6 +998,7 @@ export function buildAnalysisReportData({
       requiredApproved: checklistRequiredApproved,
     },
     dimensionReadiness,
+    householdCompositions,
     parties,
     pendencies,
     generalDocuments,
@@ -1004,7 +1030,7 @@ export function buildAnalysisReportSummaryText(report: AnalysisReportData): stri
       ? ` · Atualizado em ${party.lastUpdatedAtLabel}${party.lastUpdatedByName ? ` por ${party.lastUpdatedByName}` : ""}`
       : "";
     lines.push(
-      `- ${party.name} (${party.roleLabel}) · CPF/CNPJ ${party.documentFormatted} · Status: ${party.overallStatusLabel} (${party.completedCount}/${party.criteria.length} atendidos${updatedInfo})`,
+      `- ${party.name} (${party.roleLabel}) · CPF/CNPJ ${party.documentFormatted} · Status: ${party.overallStatusLabel} (${party.completedCount}/${party.requiredCount} obrigatórios atendidos${party.optionalCount > 0 ? ` · ${party.optionalCount} opcional(is)` : ""}${updatedInfo})`,
     );
     for (const c of party.criteria) {
       const auditMeta = c.reviewedAtLabel

@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { flags } from "../../../../shared/config/flags";
 import { useDealsContext } from "../../../../shared/context/DealsContext";
 import { useRequestScopeGuard } from "../../../../shared/hooks/useRequestScopeGuard";
+import { useAnalysisPolicy } from "../../../../shared/hooks/useAnalysisPolicy";
 import { notifyApiError } from "../../../../shared/services/errorToast";
 import type { DealDTO, DueDiligenceCriterionStatus } from "../../../../shared/services/deal.service";
 import { dealService } from "../../../../shared/services/deal.service";
@@ -27,14 +28,17 @@ export function AnalysisTab({
   generatedBy,
   usersById,
   onGoToTab,
+  onOpenParameters,
 }: {
   dealDetails: DealDTO | null;
   dealMeta?: AnalysisReportDealMeta;
   generatedBy?: string;
   usersById?: Record<string, string>;
   onGoToTab?: (tab: EsteiraTabId) => void;
+  onOpenParameters?: () => void;
 }) {
   const { updateDueDiligence, updatePartyDueDiligence, fetchDealById } = useDealsContext();
+  const analysisPolicy = useAnalysisPolicy();
   const dd = dealDetails?.due_diligence;
   const parties = dealDetails?.parties ?? [];
   const [editing, setEditing] = useState(false);
@@ -141,9 +145,10 @@ export function AnalysisTab({
             dealMeta,
             generatedBy,
             usersById,
+            analysisPolicy,
           })
         : null,
-    [dd, dealDetails, dealMeta, generatedBy, reportOpen, usersById],
+    [analysisPolicy, dd, dealDetails, dealMeta, generatedBy, reportOpen, usersById],
   );
 
   if (dealDetails && flags.multiPartyUI && parties.length > 0) {
@@ -157,6 +162,7 @@ export function AnalysisTab({
         onUpdatePartyDueDiligence={updatePartyDueDiligence}
         onUpdateCriterion={handleUpdateCriterion}
         onGoToTab={onGoToTab}
+        onOpenParameters={onOpenParameters}
       />
     );
   }
@@ -205,15 +211,33 @@ export function AnalysisTab({
           </header>
 
           <div className="p-5">
-          {dd?.score_serasa ? (
-            <div className="p-4 bg-status-ok-soft border border-status-ok/20 rounded-xl">
-              <div className="flex items-center gap-2 mb-1">
-                <CheckCircle2 className="w-5 h-5 text-status-ok" />
-                <span className="font-bold text-status-ok">Nada Consta (Serasa / SPC)</span>
+          {dd?.score_serasa ? (() => {
+            const score = Number(dd.score_serasa);
+            const tier =
+              score >= 700
+                ? {
+                    box: "bg-status-ok-soft border-status-ok/20 text-status-ok",
+                    label: "Faixa favorável",
+                  }
+                : score >= 400
+                  ? {
+                      box: "bg-status-warning-soft border-status-warning/25 text-status-warning",
+                      label: "Faixa moderada",
+                    }
+                  : {
+                      box: "bg-status-critical-soft border-status-critical/25 text-status-critical",
+                      label: "Risco elevado",
+                    };
+            return (
+              <div className={`p-4 border rounded-xl ${tier.box}`}>
+                <div className="flex items-center gap-2 mb-1">
+                  <CheckCircle2 className="w-5 h-5" />
+                  <span className="font-bold">Score registrado (Serasa / SPC)</span>
+                </div>
+                <p className="text-caption">Score: {dd.score_serasa} pts · {tier.label}.</p>
               </div>
-              <p className="text-caption text-status-ok">Score: {dd.score_serasa} (Excelente). Sem restrições financeiras.</p>
-            </div>
-          ) : (
+            );
+          })() : (
             <div className="p-4 bg-muted border border-border rounded-xl text-center">
               <p className="text-sm text-muted-foreground">Nenhuma análise realizada.</p>
             </div>

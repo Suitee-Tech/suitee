@@ -109,7 +109,7 @@ export function buildAnalysisInfographicSvg(report: AnalysisReportData): string 
     `<text x="${pad + 162}" y="${heroY + 56}" font-size="12" font-weight="700" fill="${PALETTE.inkMuted}">PRONTIDÃO</text>`,
     `<text x="${pad + 162}" y="${heroY + 80}" font-size="18" font-weight="800" fill="${PALETTE.ink}">${report.kpis.completedCriteria}/${report.kpis.totalCriteria}</text>`,
     `<text x="${pad + 162}" y="${heroY + 100}" font-size="12" fill="${PALETTE.inkSoft}">critérios atendidos</text>`,
-    `<text x="${pad + 162}" y="${heroY + 120}" font-size="11" fill="${PALETTE.inkSoft}">${report.kpis.filledCriteria} informados · ${governance.waivedCount} disp.</text>`,
+    `<text x="${pad + 162}" y="${heroY + 120}" font-size="11" fill="${PALETTE.inkSoft}">${report.kpis.filledCriteria} obrig. · ${governance.waivedCount} disp.${report.kpis.optionalCriteria > 0 ? ` · ${report.kpis.optionalCriteria} opc.` : ""}</text>`,
   );
 
   const kpiCards = [
@@ -175,9 +175,13 @@ export function buildAnalysisInfographicSvg(report: AnalysisReportData): string 
     const compW = dim.totalParties > 0 ? (dim.completedCount / dim.totalParties) * barTrackW : 0;
     const extraDim =
       dim.waivedCount > 0 ? ` (${dim.waivedCount} disp.)` : "";
+    const dimLabelText =
+      dim.totalParties > 0
+        ? `${dim.completedCount}/${dim.totalParties} atendidos (${dim.completionPct}%)${extraDim}`
+        : "Opcional (0 exig.)";
     parts.push(
       `<text x="${pad + 22}" y="${barY}" font-size="12" font-weight="700" fill="${PALETTE.ink}">${escapeXml(dim.label)}</text>`,
-      `<text x="${pad + halfW - 22}" y="${barY}" text-anchor="end" font-size="11" font-weight="700" fill="${PALETTE.inkSoft}">${dim.completedCount}/${dim.totalParties} atendidos (${dim.completionPct}%)${escapeXml(extraDim)}</text>`,
+      `<text x="${pad + halfW - 22}" y="${barY}" text-anchor="end" font-size="11" font-weight="700" fill="${PALETTE.inkSoft}">${escapeXml(dimLabelText)}</text>`,
       `<rect x="${pad + 22}" y="${barY + 8}" width="${barTrackW}" height="10" rx="5" fill="${PALETTE.muted}" />`,
       `<rect x="${pad + 22}" y="${barY + 8}" width="${filledW.toFixed(1)}" height="10" rx="5" fill="${PALETTE.info}" />`,
       `<rect x="${pad + 22}" y="${barY + 8}" width="${compW.toFixed(1)}" height="10" rx="5" fill="${PALETTE.ok}" />`,
@@ -265,7 +269,7 @@ export function buildAnalysisInfographicSvg(report: AnalysisReportData): string 
       const pColors = toneColors(party.overallTone);
       const updatedLine = party.lastUpdatedAtLabel
         ? `Atual. ${party.lastUpdatedAtLabel}${party.lastUpdatedByName ? ` · ${party.lastUpdatedByName}` : ""}`
-        : `${party.completedCount}/${party.criteria.length} atendidos`;
+        : `${party.completedCount}/${party.requiredCount} obrig. atendidos`;
 
       parts.push(
         `<rect x="${x}" y="${y}" width="${partyCardW}" height="${partyCardH}" rx="14" fill="${PALETTE.card}" stroke="${PALETTE.border}" />`,

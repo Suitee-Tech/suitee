@@ -131,6 +131,7 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 		authService.WithVirusScanner(virusscan.NewClamAVScanner(clamavAddr))
 	}
 	approvalPolicyService := service.NewApprovalPolicyService(tenantSettingsRepo)
+	analysisPolicyService := service.NewAnalysisPolicyService(tenantSettingsRepo)
 	securityPolicyService := service.NewSecurityPolicyService(tenantSettingsRepo)
 	authService.WithSecurityPolicyService(securityPolicyService)
 	mfaService := service.NewMFAService(authService, credentialServiceRepo, accountRepo, accountServiceRepo, securityPolicyService, rdb, eventBus)
@@ -193,6 +194,7 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 	groupHandler := handlers.NewGroupHandler(groupService)
 	auditHandler := handlers.NewAuditHandler()
 	approvalPolicyHandler := handlers.NewApprovalPolicyHandler(approvalPolicyService)
+	analysisPolicyHandler := handlers.NewAnalysisPolicyHandler(analysisPolicyService)
 	securityPolicyHandler := handlers.NewSecurityPolicyHandler(securityPolicyService)
 	mfaHandler := handlers.NewMFAHandler(mfaService, authHandler)
 	// LGPD handler — Issue #475 (Art. 9 direito de acesso). #476 (Art. 18
@@ -257,6 +259,7 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 			// comparação em tempo constante, 60/min por IP, log de acesso/negativa
 			// e vínculo de tenant quando a chave nomeada declara `nome:chave[:tenants]`.
 			auth.GET("/internal/tenants/:tenant_id/approval-policy", pkgAuth.RequireInternalKey(), approvalPolicyHandler.GetInternal)
+			auth.GET("/internal/tenants/:tenant_id/analysis-policy", pkgAuth.RequireInternalKey(), analysisPolicyHandler.GetInternal)
 
 			auth.POST("/internal/accounts/ensure-client", pkgAuth.RequireInternalKey(), authHandler.EnsureClientAccount)
 
@@ -387,6 +390,10 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 			settings.PATCH("/preferences", settingsHandler.UpdatePreferences)
 			settings.GET("/approval-policy", pkgAuth.RequirePermission(permissionProvider, "settings:manage_general"), approvalPolicyHandler.GetCurrent)
 			settings.PUT("/approval-policy", pkgAuth.RequirePermission(permissionProvider, "settings:manage_general"), approvalPolicyHandler.UpdateCurrent)
+			settings.GET("/analysis-policy", analysisPolicyHandler.GetCurrent)
+			settings.PUT("/analysis-policy", pkgAuth.RequirePermission(permissionProvider, "settings:manage_general"), analysisPolicyHandler.UpdateCurrent)
+			settings.PUT("/analysis-policy/sale", pkgAuth.RequirePermission(permissionProvider, "settings:manage_sale_analysis"), analysisPolicyHandler.UpdateSale)
+			settings.PUT("/analysis-policy/rent", pkgAuth.RequirePermission(permissionProvider, "settings:manage_rent_analysis"), analysisPolicyHandler.UpdateRent)
 			settings.GET("/security-policy", securityPolicyHandler.GetCurrent)
 			settings.PUT("/security-policy", pkgAuth.RequirePermission(permissionProvider, "settings:manage_general"), securityPolicyHandler.UpdateCurrent)
 		}
