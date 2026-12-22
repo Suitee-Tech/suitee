@@ -149,6 +149,17 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
     setSlashActiveIndex(0);
   }, []);
 
+  const handleActionSucceeded = useCallback((actionId: string) => {
+    const trimmed = actionId.trim();
+    if (!trimmed) return;
+    setExecutedActionIds((prev) => {
+      if (prev.has(trimmed)) return prev;
+      const next = new Set(prev);
+      next.add(trimmed);
+      return next;
+    });
+  }, []);
+
   const stream = useAISSEStream({
     open,
     a2uiEnabled,
@@ -164,6 +175,7 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
       hasUserInteractedRef.current = true;
     }, []),
     onClearInput: handleClearInput,
+    onActionSucceeded: handleActionSucceeded,
   });
 
   const { runStreamTurn, resetStreamVisuals, abortStream, isTyping, activeTools, executingActionId } = stream;
@@ -193,11 +205,6 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
         return;
       }
       await runStreamTurn({ kind: "action", action, inputs });
-      setExecutedActionIds((prev) => {
-        const next = new Set(prev);
-        next.add(aid);
-        return next;
-      });
     },
     [history.currentConversationIdRef, runStreamTurn],
   );
@@ -495,12 +502,38 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
         (actionKey === "confirm_action" ||
           actionKey === "execute_action" ||
           actionKey === "run_tool" ||
-          actionKey === "call_tool") &&
+          actionKey === "call_tool" ||
+          actionKey === "confirm" ||
+          actionKey === "submit" ||
+          actionKey === "save" ||
+          actionKey === "create") &&
         typeof ctx.action_id === "string" &&
         ctx.action_id.trim()
       ) {
+        const metaKeys = new Set([
+          "action_id",
+          "tool_name",
+          "title",
+          "contextPath",
+          "openPath",
+          "open_path",
+          "path",
+          "route",
+          "url",
+          "href",
+          "label",
+          "prompt",
+          "query",
+          "text",
+          "inlineFeedback",
+          "dry_run",
+        ]);
         const inputs =
-          ctx.inputs && typeof ctx.inputs === "object" ? (ctx.inputs as Record<string, unknown>) : ctx;
+          ctx.inputs && typeof ctx.inputs === "object" && !Array.isArray(ctx.inputs)
+            ? Object.fromEntries(
+                Object.entries(ctx.inputs as Record<string, unknown>).filter(([k]) => k !== "dry_run"),
+              )
+            : Object.fromEntries(Object.entries(ctx).filter(([k]) => !metaKeys.has(k)));
         void executeActionRef.current(
           {
             id: String(ctx.action_id),

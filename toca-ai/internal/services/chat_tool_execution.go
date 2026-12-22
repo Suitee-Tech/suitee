@@ -455,7 +455,22 @@ func (s *ChatService) tryExecutePendingToolCall(
 			baseArgs = shield.ResolvePendingActionInputs(tc.ID, baseMap)
 		}
 	}
-	llmOut, _ := s.executeMCPTool(ctx, session, shield, tenantID, accountID, conversationID, tc.Function.Name, tc.ID, baseArgs, confirm.Inputs, emit)
+	// A confirmação explícita do usuário deve persistir a ação real — nunca
+	// herdar dry_run: true vindo de um preview/tool_call anterior do modelo.
+	if baseMap, ok := baseArgs.(map[string]any); ok && baseMap != nil {
+		delete(baseMap, "dry_run")
+	}
+	var confirmedInputs map[string]any
+	if confirm.Inputs != nil {
+		confirmedInputs = make(map[string]any, len(confirm.Inputs))
+		for k, v := range confirm.Inputs {
+			if k == "dry_run" {
+				continue
+			}
+			confirmedInputs[k] = v
+		}
+	}
+	llmOut, _ := s.executeMCPTool(ctx, session, shield, tenantID, accountID, conversationID, tc.Function.Name, tc.ID, baseArgs, confirmedInputs, emit)
 	if shield != nil {
 		_ = shield.Save(ctx)
 	}

@@ -70,13 +70,6 @@ func errString(err error) string {
 	return err.Error()
 }
 
-func isErrorTexto(isErr bool) string {
-	if isErr {
-		return "tool_is_error=true"
-	}
-	return ""
-}
-
 func NewMCPClient(serverURL string) *MCPClient {
 	return &MCPClient{serverURL: normalizeMCPServerURL(serverURL)}
 }
@@ -331,7 +324,7 @@ func (c *MCPClient) CallTool(ctx context.Context, session *MCPSession, name stri
 		"tool", name, "seq", seq,
 		"ms", duracao.Milliseconds(),
 		"session_id", session.id,
-		isErrorTexto(res.IsError),
+		"tool_is_error", res.IsError,
 	)
 
 	var b strings.Builder

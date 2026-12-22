@@ -28,6 +28,7 @@ interface UseAISSEStreamOptions {
   onStandaloneA2UIEnvelope: (envelope: A2UISurfaceEnvelope) => void;
   onUserInteracted: () => void;
   onClearInput: () => void;
+  onActionSucceeded?: (actionId: string) => void;
 }
 
 /**
@@ -48,6 +49,7 @@ export function useAISSEStream({
   onStandaloneA2UIEnvelope,
   onUserInteracted,
   onClearInput,
+  onActionSucceeded,
 }: UseAISSEStreamOptions) {
   const [isTyping, setIsTyping] = useState(false);
   const [activeTools, setActiveTools] = useState<ToolEvent[]>([]);
@@ -219,6 +221,12 @@ export function useAISSEStream({
       const controller = new AbortController();
       abortRef.current = controller;
       let watchdog: number | undefined;
+      let turnFailed = false;
+      let turnAborted = false;
+      const actionId =
+        retryPayload.kind === "action"
+          ? (retryPayload.action.action_id || retryPayload.action.id || "").trim()
+          : "";
 
       const handleEvent = (evt: ChatStreamEvent) => {
         lastEventAtRef.current = Date.now();
@@ -344,6 +352,7 @@ export function useAISSEStream({
             return prev;
           });
           if (!gotAssistantMessageRef.current) {
+            turnFailed = true;
             gotAssistantMessageRef.current = true;
             replaceOrAppendAssistant({
               content:
@@ -360,6 +369,7 @@ export function useAISSEStream({
         }
 
         if (evt.type === "error") {
+          turnFailed = true;
           erroRecebidoRef.current = true;
           conclusaoRecebidaRef.current = true;
           console.error("[Suitee IA] SSE error:", JSON.stringify(evt.data || {}));
@@ -413,8 +423,10 @@ export function useAISSEStream({
       } catch (e: unknown) {
         const errObj = e as { name?: string; status?: number; message?: string } | null;
         if (errObj?.name === "AbortError" && watchdogAbortedRef.current) {
+          turnAborted = true;
           gotAssistantMessageRef.current = false;
         } else if (errObj?.name === "AbortError") {
+          turnAborted = true;
           gotAssistantMessageRef.current = true;
           setMessages((prev) => {
             const last = prev[prev.length - 1];
@@ -447,6 +459,7 @@ export function useAISSEStream({
             ];
           });
         } else if (errObj?.status === 429) {
+          turnFailed = true;
           limiteAtingidoRef.current = true;
           gotAssistantMessageRef.current = true;
           const msg = "O assistente atingiu o limite de uso por agora. Aguarde alguns segundos e tente novamente.";
@@ -457,6 +470,11 @@ export function useAISSEStream({
             streaming: false,
           });
         } else {
+          turnFailed = true;
+          if (typeof errObj?.status === "number" && errObj.status >= 400) {
+            // Erro HTTP explícito (ex.: 503/504) encerra o turno sem polling de resposta incompleta.
+            erroRecebidoRef.current = true;
+          }
           console.error("[Suitee IA] stream failed:", errObj?.message || "unknown error");
           onConnectionChange(false);
           gotAssistantMessageRef.current = true;
@@ -494,6 +512,19 @@ export function useAISSEStream({
               abortadoPorWatchdog: watchdogAbortedRef.current,
               temConteudo: gotAssistantMessageRef.current,
             });
+
+        if (
+          actionId &&
+          desfecho === "concluido" &&
+          !turnFailed &&
+          !turnAborted &&
+          !erroRecebidoRef.current &&
+          !limiteAtingidoRef.current &&
+          !watchdogAbortedRef.current &&
+          gotAssistantMessageRef.current
+        ) {
+          onActionSucceeded?.(actionId);
+        }
 
         if (desfecho === "reconectar") {
           void (async () => {
@@ -556,6 +587,7 @@ export function useAISSEStream({
       a2uiEnabled,
       currentConversationIdRef,
       onClearInput,
+      onActionSucceeded,
       onConnectionChange,
       onHideSuggestions,
       onShowSuggestions,
