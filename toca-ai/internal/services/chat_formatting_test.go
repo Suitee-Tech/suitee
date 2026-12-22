@@ -43,6 +43,31 @@ func TestSanitizeAssistantOutput_PreservesNormalContent(t *testing.T) {
 	assert.Contains(t, out, "R$ 450.000")
 }
 
+func TestSanitizeAssistantOutput_StripsExecutableCodeBlocks(t *testing.T) {
+	in := strings.Join([]string{
+		"Não executo código.",
+		"```python",
+		"print(sum([2, 3, 5]))",
+		"```",
+		"```BASH",
+		"rm -rf /",
+		"```",
+		"```suitee_a2ui",
+		`[{"version":"1.0","surfaceId":"s1"}]`,
+		"```",
+		"```sql",
+		"SELECT * FROM leads;",
+	}, "\n")
+	out := sanitizeAssistantOutput(in)
+	assert.NotContains(t, out, "print(sum")
+	assert.NotContains(t, out, "rm -rf")
+	assert.NotContains(t, out, "SELECT * FROM leads")
+	assert.Contains(t, out, blockedCodeBlockPlaceholder)
+	assert.Contains(t, out, "```suitee_a2ui")
+	assert.Contains(t, out, `"surfaceId":"s1"`)
+	assert.Contains(t, out, "Não executo código.")
+}
+
 // ── humanizePropertyType ─────────────────────────────────────────────────────
 
 func TestHumanizePropertyType_KnownTypes(t *testing.T) {

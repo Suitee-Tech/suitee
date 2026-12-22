@@ -158,7 +158,15 @@ export function PermissionsProvider({
 
   const can = useCallback(
     (permissionId: string) => {
-      if (!hasCurrentScope) return false;
+      if (!currentScope || !hasCurrentScope) return false;
+      if (
+        effectiveProfile === "cliente" ||
+        effectiveFunctionalRole === "cliente" ||
+        user?.permission === "cliente" ||
+        user?.functional_role === "cliente"
+      ) {
+        return false;
+      }
       if (
         effectiveProfile === "owner" ||
         effectiveProfile === "admin" ||
@@ -171,7 +179,7 @@ export function PermissionsProvider({
       }
       return effectivePermissions.has(permissionId);
     },
-    [effectiveFunctionalRole, effectivePermissions, effectiveProfile, hasCurrentScope, user],
+    [currentScope, effectiveFunctionalRole, effectivePermissions, effectiveProfile, hasCurrentScope, user],
   );
 
   const value = useMemo(

@@ -30,7 +30,7 @@ export function MaintenanceProvider({ children }: { children: ReactNode }) {
   const [tickets, setTickets] = useState<MaintenanceTicket[]>([]);
   const [isTicketsLoading, setIsTicketsLoading] = useState(false);
   const [ticketsError, setTicketsError] = useState<string | null>(null);
-  const companyId = user?.current_company_id || user?.companies?.[0]?.id;
+  const companyId = user?.current_company_id;
   const beginScopedRequest = useRequestScopeGuard(`${isAuthenticated}:${companyId ?? ""}`);
   const previousScopeRef = useRef(`${isAuthenticated}:${companyId ?? ""}`);
   const ticketMutationGenerationRef = useRef<Map<string, number>>(new Map());
@@ -194,7 +194,7 @@ export function MaintenanceProvider({ children }: { children: ReactNode }) {
   useDataChangeRefresh(["maintenance"], fetchTickets, {
     enabled:
       isAuthenticated &&
-      Boolean(user?.current_company_id || user?.companies?.[0]?.id) &&
+      Boolean(user?.current_company_id) &&
       !permissionsLoading &&
       can("rentals:inspect"),
   });

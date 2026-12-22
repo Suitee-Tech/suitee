@@ -36,13 +36,13 @@ export function AdminProviders({ children }: { children: ReactNode }) {
 
 function AdminProvidersInner({ children }: { children: ReactNode }) {
   const { isAuthenticated, user } = useAuth();
-  const companyId = user?.current_company_id || user?.companies?.[0]?.id;
+  const companyId = user?.current_company_id;
 
   return (
     <SharedAuthUserProvider user={user}>
       <SharedCurrentUserProvider userId={user?.id}>
         <SharedPermissionsProvider user={user} getMyPermissions={settingsService.getMyPermissions}>
-          <SubscriptionAccessProvider active={isAuthenticated} companyId={companyId}>
+          <SubscriptionAccessProviderBridge isAuthenticated={isAuthenticated} companyId={companyId}>
             <FocusModeProvider>
               <SharedViewPreferencesProvider
                 userId={user?.id}
@@ -54,10 +54,36 @@ function AdminProvidersInner({ children }: { children: ReactNode }) {
                 </AdminDomainProviders>
               </SharedViewPreferencesProvider>
             </FocusModeProvider>
-          </SubscriptionAccessProvider>
+          </SubscriptionAccessProviderBridge>
         </SharedPermissionsProvider>
       </SharedCurrentUserProvider>
     </SharedAuthUserProvider>
+  );
+}
+
+function SubscriptionAccessProviderBridge({
+  children,
+  isAuthenticated,
+  companyId,
+}: {
+  children: ReactNode;
+  isAuthenticated: boolean;
+  companyId?: string;
+}) {
+  const { isLoading: permissionsLoading, functionalRole, profile } = usePermissionsContext();
+  const isRoot = profile === "owner" || profile === "admin";
+  const hasOperatorAccess =
+    isAuthenticated &&
+    Boolean(companyId) &&
+    !permissionsLoading &&
+    profile !== "cliente" &&
+    functionalRole !== "cliente" &&
+    (Boolean(functionalRole) || isRoot);
+
+  return (
+    <SubscriptionAccessProvider active={hasOperatorAccess} companyId={companyId}>
+      {children}
+    </SubscriptionAccessProvider>
   );
 }
 

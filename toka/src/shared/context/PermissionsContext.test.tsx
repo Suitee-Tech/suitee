@@ -160,4 +160,42 @@ describe("PermissionsProvider — falha transitória", () => {
     expect(getMyPermissions).toHaveBeenCalledTimes(1);
     expect(screen.getByText(/"canA":false/)).toBeInTheDocument();
   });
+
+  it("nega permissões sem empresa ativa mesmo com flag owner/admin no usuário", async () => {
+    const getMyPermissions = vi.fn<() => Promise<PermissionsPayload>>();
+
+    render(
+      <PermissionsProvider
+        user={{ current_company_id: undefined, permission: "owner", functional_role: "admin" }}
+        getMyPermissions={getMyPermissions}
+      >
+        <Probe />
+      </PermissionsProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByText(/"isLoading":false/)).toBeInTheDocument());
+    expect(getMyPermissions).not.toHaveBeenCalled();
+    expect(screen.getByText(/"canA":false/)).toBeInTheDocument();
+    expect(screen.getByText(/"canC":false/)).toBeInTheDocument();
+  });
+
+  it("nega permissões para perfil ou papel funcional cliente", async () => {
+    const getMyPermissions = vi.fn<() => Promise<PermissionsPayload>>().mockResolvedValue({
+      functional_role: "",
+      profile: "cliente",
+      permissions: ["deals:read"],
+    });
+
+    render(
+      <PermissionsProvider
+        user={{ current_company_id: "tenant-a", permission: "owner" }}
+        getMyPermissions={getMyPermissions}
+      >
+        <Probe />
+      </PermissionsProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByText(/"isLoading":false/)).toBeInTheDocument());
+    expect(screen.getByText(/"canC":false/)).toBeInTheDocument();
+  });
 });

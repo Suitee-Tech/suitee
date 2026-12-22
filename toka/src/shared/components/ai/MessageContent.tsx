@@ -173,8 +173,38 @@ function RevealableCode({ children, className }: { children?: React.ReactNode; c
   return <code className="rounded bg-muted px-1 py-0.5 font-mono text-caption break-all">{children}</code>;
 }
 
+const BLOCKED_CODE_LANGS = new Set([
+  'python', 'py', 'python3',
+  'bash', 'sh', 'zsh', 'shell', 'console',
+  'powershell', 'ps1', 'pwsh', 'cmd', 'bat',
+  'javascript', 'js', 'jsx', 'mjs', 'cjs',
+  'typescript', 'ts', 'tsx',
+  'sql', 'plsql', 'pgsql',
+  'php', 'ruby', 'rb', 'go', 'golang',
+  'java', 'kotlin', 'swift',
+  'c', 'cpp', 'cc', 'cxx', 'csharp', 'cs',
+  'rust', 'rs', 'perl', 'r', 'lua',
+  'html', 'htm', 'xml', 'svg',
+]);
+
+function extractCodeLanguage(children: React.ReactNode): string {
+  if (!React.isValidElement(children)) return '';
+  const className = (children.props as { className?: unknown })?.className;
+  if (typeof className !== 'string') return '';
+  const match = className.match(/language-([a-zA-Z0-9_-]+)/);
+  return match?.[1]?.toLowerCase() ?? '';
+}
+
 function RevealablePre({ children }: { children?: React.ReactNode }) {
   const { revealablePii, conversationId } = useContext(MessageRevealContext);
+  const lang = extractCodeLanguage(children);
+  if (lang && BLOCKED_CODE_LANGS.has(lang)) {
+    return (
+      <p className="my-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs italic text-muted-foreground">
+        Bloco de código omitido por política de segurança.
+      </p>
+    );
+  }
   const text = extractTextFromChildren(children).trim();
   if (text && isJsonArray(text)) {
     const strictEnvs = tryParseStrictA2UIPayload(text, "pre-inline");
@@ -227,11 +257,21 @@ function RevealableAnchor({ href, children }: { href?: string; children?: React.
   );
 }
 
+function SafeMarkdownImage({ src, alt }: { src?: string; alt?: string }) {
+  const normalized = typeof src === 'string' ? src.trim() : '';
+  // Bloqueia imagens externas vindas do Markdown (previne tracking pixels e exfiltração por URL).
+  if (normalized.startsWith('/') && !normalized.startsWith('//')) {
+    return <img src={normalized} alt={alt ?? ''} loading="lazy" className="my-2 max-w-full rounded-lg border border-border" />;
+  }
+  return alt ? <span className="text-caption text-muted-foreground">[{alt}]</span> : null;
+}
+
 const MARKDOWN_COMPONENTS: Components = {
   h1: ({ children }) => <h1 className="mb-2 mt-4 text-base font-bold text-foreground">{children}</h1>,
   h2: ({ children }) => <h2 className="mb-2 mt-4 text-sm font-bold text-foreground">{children}</h2>,
   h3: ({ children }) => <h3 className="mb-1.5 mt-3 text-sm font-semibold text-foreground">{children}</h3>,
   a: RevealableAnchor,
+  img: SafeMarkdownImage,
   p: RevealableParagraph,
   strong: RevealableStrong,
   table: ({ children }) => <MarkdownTable>{children}</MarkdownTable>,

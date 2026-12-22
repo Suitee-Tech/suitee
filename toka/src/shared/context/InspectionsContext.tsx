@@ -25,7 +25,7 @@ export function InspectionsProvider({ children }: { children: ReactNode }) {
 
   const [inspections, setInspections] = useState<Inspection[]>([]);
   const [loading, setLoading] = useState(false);
-  const companyId = user?.current_company_id || user?.companies?.[0]?.id;
+  const companyId = user?.current_company_id;
   const beginScopedRequest = useRequestScopeGuard(`${isAuthenticated}:${companyId ?? ""}`);
   const previousScopeRef = useRef(`${isAuthenticated}:${companyId ?? ""}`);
   const inspectionsMutationRef = useRef<Promise<unknown> | null>(null);
@@ -155,7 +155,7 @@ export function InspectionsProvider({ children }: { children: ReactNode }) {
   useDataChangeRefresh(["inspections"], fetchInspections, {
     enabled:
       isAuthenticated &&
-      Boolean(user?.current_company_id || user?.companies?.[0]?.id) &&
+      Boolean(user?.current_company_id) &&
       !permissionsLoading &&
       can("rentals:inspect"),
   });

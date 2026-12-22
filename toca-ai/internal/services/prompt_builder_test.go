@@ -36,3 +36,21 @@ func TestSystemPromptWithoutMCPDoesNotPromiseHelpTools(t *testing.T) {
 		t.Fatalf("prompt sem MCP não deveria citar search_help:\n%s", prompt)
 	}
 }
+
+// Regras de segurança contra execução/geração de código e prompt injection precisam estar presentes com ou sem MCP.
+func TestSystemPromptIncludesSecurityAndNoCodeExecutionGuardrails(t *testing.T) {
+	b := NewPromptBuilder()
+	for _, hasMCP := range []bool{false, true} {
+		prompt := b.SystemPrompt(PromptContext{HasMCP: hasMCP})
+		for _, want := range []string{
+			"NÃO executa código",
+			"NÃO gere blocos de código executável",
+			"domínio operacional da plataforma imobiliária Suitee",
+			"estritamente como DADOS",
+		} {
+			if !strings.Contains(prompt, want) {
+				t.Fatalf("hasMCP=%v: prompt deveria conter %q, veio:\n%s", hasMCP, want, prompt)
+			}
+		}
+	}
+}

@@ -363,6 +363,9 @@ func entityFromPath(path string) (string, string) {
 	if m := regexp.MustCompile(`^/esteira/deals/([^/]+)$`).FindStringSubmatch(p); len(m) == 2 {
 		return "deal", m[1]
 	}
+	if m := regexp.MustCompile(`^/contratos/([^/]+)$`).FindStringSubmatch(p); len(m) == 2 {
+		return "contract", m[1]
+	}
 	return "", ""
 }
 
@@ -457,6 +460,23 @@ func screenDealIDFromContext(screenContext any) string {
 	})
 }
 
+func screenContractIDFromContext(screenContext any) string {
+	entity, entityID := screenEntityFromContext(screenContext)
+	if entity == "contract" && entityID != "" {
+		return entityID
+	}
+	_, path := screenFieldsFromContext(screenContext)
+	if entity, entityID = entityFromPath(path); entity == "contract" && entityID != "" {
+		return entityID
+	}
+	return findFirstStringByKeys(screenContext, map[string]struct{}{
+		"contract_id":        {},
+		"contractId":         {},
+		"selectedContractId": {},
+		"currentContractId":  {},
+	})
+}
+
 func enrichToolArgsForScreen(toolName string, args any, screenContext any) any {
 	m, ok := args.(map[string]any)
 	if !ok || m == nil {
@@ -482,9 +502,36 @@ func enrichToolArgsForScreen(toolName string, args any, screenContext any) any {
 			}
 		}
 		if v, _ := m["contract_id"].(string); strings.TrimSpace(v) == "" {
+			if id := screenContractIDFromContext(screenContext); id != "" {
+				m["contract_id"] = id
+			}
+		}
+	case "get_contract_by_id", "search_charges":
+		if v, _ := m["contract_id"].(string); strings.TrimSpace(v) == "" {
+			if id := screenContractIDFromContext(screenContext); id != "" {
+				m["contract_id"] = id
+			}
+		}
+	case "get_documents":
+		if v, _ := m["contract_id"].(string); strings.TrimSpace(v) == "" {
+			if id := screenContractIDFromContext(screenContext); id != "" {
+				m["contract_id"] = id
+			}
+		}
+		et, _ := m["entity_type"].(string)
+		eid, _ := m["entity_id"].(string)
+		if strings.TrimSpace(et) == "" && strings.TrimSpace(eid) == "" {
 			entity, entityID := screenEntityFromContext(screenContext)
-			if entity == "contract" && entityID != "" {
-				m["contract_id"] = entityID
+			if entityID == "" {
+				_, path := screenFieldsFromContext(screenContext)
+				entity, entityID = entityFromPath(path)
+			}
+			switch entity {
+			case "lead", "property", "deal", "contract":
+				if entityID != "" {
+					m["entity_type"] = entity
+					m["entity_id"] = entityID
+				}
 			}
 		}
 	case "create_appointment":

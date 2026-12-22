@@ -28,7 +28,6 @@ import { ChatInput } from "./components/ChatInput";
 import { ChatMessageItem } from "./components/ChatMessageItem";
 import { ChatTypingIndicator } from "./components/ChatTypingIndicator";
 import { ChatWelcome } from "./components/ChatWelcome";
-import { toolPrompt } from "./components/chatConstants";
 import { extractAvailableToolNames, useAIChatContext } from "./hooks/useAIChatContext";
 import { formatConversationTime, useAIChatHistory } from "./hooks/useAIChatHistory";
 import { useAISSEStream } from "./hooks/useAISSEStream";
@@ -71,7 +70,6 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
   const [isConnected, setIsConnected] = useState<boolean | null>(null);
   const [availableTools, setAvailableTools] = useState<MCPTool[] | null>(null);
   const [toolsError, setToolsError] = useState<string | null>(null);
-  const [showAllTools, setShowAllTools] = useState(false);
   const [showSuggestions, setShowSuggestions] = useState(true);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [confirmState, setConfirmState] = useState<ConfirmState>({ open: false });
@@ -101,7 +99,7 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
   }, [open]);
 
   const availableToolNames = useMemo(() => extractAvailableToolNames(availableTools), [availableTools]);
-  const { contextLabel, screenContext, screenShortcutTools } = useAIChatContext(
+  const { contextLabel, screenContext } = useAIChatContext(
     location.pathname,
     location.search,
     availableToolNames,
@@ -762,15 +760,10 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
                 isConnected={isConnected}
                 aiPlanLocked={aiLockedByPlan}
                 mcpPlanLocked={mcpLockedByPlan}
-                availableToolNames={availableToolNames}
-                screenShortcutTools={screenShortcutTools}
                 toolsError={toolsError}
                 suggestions={suggestions}
                 isLoadingSuggestions={isLoadingSuggestions}
-                showAllTools={showAllTools}
-                onToggleShowAllTools={() => setShowAllTools((v) => !v)}
                 onSuggestionClick={(p) => void sendMessage(p)}
-                onToolClick={(name) => void sendMessage(toolPrompt(name))}
               />
             )}
 

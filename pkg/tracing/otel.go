@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"go.opentelemetry.io/contrib/instrumentation/github.com/gin-gonic/gin/otelgin"
@@ -15,22 +16,12 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.24.0"
 )
 
-// InitProvider initializes an OTLP exporter, and configures the corresponding trace provider.
+// InitProvider initializes an OTLP exporter when OTEL_EXPORTER_OTLP_ENDPOINT is
+// configured (and OTEL_TRACES_EXPORTER is not "none"). Without an explicit
+// endpoint it configures a local TracerProvider with no exporter so production
+// deployments do not dial a nonexistent jaeger host or spam export timeouts.
 func InitProvider(serviceName string) (func(context.Context) error, error) {
 	ctx := context.Background()
-
-	endpoint := os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT")
-	if endpoint == "" {
-		endpoint = "jaeger:4317" // Default Jaeger endpoint
-	}
-
-	// Remove http:// or https:// prefix for grpc exporter
-	// It expects just host:port if insecure
-	if len(endpoint) > 7 && endpoint[:7] == "http://" {
-		endpoint = endpoint[7:]
-	} else if len(endpoint) > 8 && endpoint[:8] == "https://" {
-		endpoint = endpoint[8:]
-	}
 
 	res, err := resource.New(ctx,
 		resource.WithAttributes(
@@ -40,6 +31,22 @@ func InitProvider(serviceName string) (func(context.Context) error, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to create resource: %w", err)
 	}
+
+	exporterMode := strings.TrimSpace(os.Getenv("OTEL_TRACES_EXPORTER"))
+	endpoint := strings.TrimSpace(os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"))
+	if strings.EqualFold(exporterMode, "none") || endpoint == "" {
+		tracerProvider := sdktrace.NewTracerProvider(
+			sdktrace.WithResource(res),
+		)
+		otel.SetTracerProvider(tracerProvider)
+		otel.SetTextMapPropagator(propagation.TraceContext{})
+		return tracerProvider.Shutdown, nil
+	}
+
+	// Remove http:// or https:// prefix for grpc exporter
+	// It expects just host:port if insecure
+	endpoint = strings.TrimPrefix(endpoint, "http://")
+	endpoint = strings.TrimPrefix(endpoint, "https://")
 
 	// Set up a trace exporter
 	traceExporter, err := otlptracegrpc.New(ctx,
