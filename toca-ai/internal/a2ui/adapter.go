@@ -393,6 +393,42 @@ func normalizeComponentFields(comp map[string]any) {
 		if ap := stringFromAny(comp["action_prompt"]); ap != "" && stringFromAny(comp["actionPrompt"]) == "" {
 			comp["actionPrompt"] = ap
 		}
+	case "TextField", "DateTimeInput", "CheckBox", "ChoicePicker", "Slider":
+		if stringFromAny(comp["label"]) == "" {
+			if title := stringFromAny(comp["title"]); title != "" {
+				comp["label"] = title
+			}
+		}
+		if stringFromAny(comp["valuePath"]) == "" {
+			alias := firstNonEmptyStr(
+				stringFromAny(comp["path"]),
+				stringFromAny(comp["dataPath"]),
+				stringFromAny(comp["bind"]),
+				stringFromAny(comp["name"]),
+				stringFromAny(comp["field"]),
+				stringFromAny(comp["key"]),
+			)
+			if alias == "" {
+				if valMap, ok := comp["value"].(map[string]any); ok {
+					alias = stringFromAny(valMap["@path"])
+				}
+			}
+			if alias != "" {
+				if !strings.HasPrefix(alias, "/") {
+					alias = "/" + strings.ReplaceAll(alias, ".", "/")
+				}
+				comp["valuePath"] = alias
+			}
+		}
+		if name == "ChoicePicker" {
+			if _, hasOpts := comp["options"].([]any); !hasOpts {
+				if items, ok := comp["items"].([]any); ok {
+					comp["options"] = items
+				} else if choices, ok := comp["choices"].([]any); ok {
+					comp["options"] = choices
+				}
+			}
+		}
 	}
 }
 

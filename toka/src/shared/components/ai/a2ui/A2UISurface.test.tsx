@@ -613,4 +613,94 @@ describe("A2UI v1.0 Protocol Conformance & Native Surface Renderer", () => {
     expect(screen.getByText("Status")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Confirmar" })).toBeInTheDocument();
   });
+
+  it("recognizes input field aliases, inline defaults, object ChoicePicker options, and merges form values on Button submit without contextPath", () => {
+    const raw = [
+      "Preencha:",
+      "```suitee_a2ui",
+      JSON.stringify([
+        {
+          version: A2UI_PROTOCOL_VERSION,
+          catalogId: SUITE_CATALOG_ID,
+          surfaceId: "form-aliases",
+          createSurface: { surfaceId: "form-aliases", catalogId: SUITE_CATALOG_ID, title: "Novo Lead" },
+        },
+        {
+          version: A2UI_PROTOCOL_VERSION,
+          catalogId: SUITE_CATALOG_ID,
+          surfaceId: "form-aliases",
+          updateComponents: {
+            surfaceId: "form-aliases",
+            components: [
+              { id: "root", component: "Column", children: ["f_name", "f_email", "f_role", "f_save"] },
+              { id: "f_name", component: "TextField", label: "Nome", bind: "form.name", defaultValue: "Ana" },
+              { id: "f_email", component: "TextField", title: "E-mail", type: "email", value: { "@path": "/form/email" } },
+              {
+                id: "f_role",
+                component: "ChoicePicker",
+                label: "Perfil",
+                name: "role",
+                items: [{ label: "Comprador", value: "buyer" }, { label: "Inquilino", value: "tenant" }],
+                defaultValue: "buyer",
+              },
+              {
+                id: "f_save",
+                component: "Button",
+                label: "Salvar",
+                action: {
+                  name: "confirm_action",
+                  context: { action_id: "act-1", tool_name: "create_lead", email: { "@path": "/form/email" } },
+                },
+              },
+            ],
+          },
+        },
+      ]),
+      "```",
+    ].join("\n");
+
+    const parsed = parseSuiteeA2UIFences(raw, "alias");
+    expect(parsed.envelopes).toHaveLength(2);
+    const { result } = renderHook(() => useA2UISurfaces());
+    act(() => {
+      result.current.dispatchEnvelopes(parsed.envelopes);
+    });
+    const onAction = vi.fn();
+    const { rerender } = render(
+      <MemoryRouter>
+        <A2UISurface
+          surface={result.current.surfaces["form-aliases"]}
+          onUpdateData={result.current.updateDataValue}
+          onAction={onAction}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByDisplayValue("Ana")).toBeInTheDocument();
+    const emailInput = screen.getByLabelText("E-mail");
+    fireEvent.change(emailInput, { target: { value: "ana@exemplo.com" } });
+    rerender(
+      <MemoryRouter>
+        <A2UISurface
+          surface={result.current.surfaces["form-aliases"]}
+          onUpdateData={result.current.updateDataValue}
+          onAction={onAction}
+        />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    expect(onAction).toHaveBeenCalledWith({
+      surfaceId: "form-aliases",
+      componentId: "f_save",
+      actionName: "confirm_action",
+      context: {
+        name: "Ana",
+        email: "ana@exemplo.com",
+        role: "buyer",
+        action_id: "act-1",
+        tool_name: "create_lead",
+      },
+    });
+  });
 });

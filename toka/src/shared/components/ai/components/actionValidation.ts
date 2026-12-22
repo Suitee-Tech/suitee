@@ -252,6 +252,8 @@ export function normalizeActionSubmitValues(
   values: Record<string, unknown>,
 ): Record<string, unknown> {
   const out: Record<string, unknown> = { ...values };
+  // Ao confirmar no card, nunca propague dry_run vindo de um preview anterior do modelo.
+  delete out.dry_run;
   for (const key of Object.keys(properties)) {
     const val = out[key];
     if (isPhoneFieldKey(key) && typeof val === "string" && val.trim() && !val.includes("*")) {

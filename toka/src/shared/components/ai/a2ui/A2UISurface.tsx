@@ -122,6 +122,134 @@ const CHART_PALETTE = [
   "hsl(var(--status-warning))",
 ];
 
+type NormalizedChoiceOption = {
+  value: string;
+  label: string;
+};
+
+function ensurePointerPath(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  return trimmed.startsWith("/") ? trimmed : `/${trimmed.replace(/\./g, "/")}`;
+}
+
+function resolveA2UIFieldPath(def: Record<string, unknown>, fallbackId: string): string {
+  for (const key of ["valuePath", "path", "dataPath", "bind", "name", "field", "key"] as const) {
+    const candidate = def[key];
+    if (typeof candidate === "string" && candidate.trim()) {
+      return ensurePointerPath(candidate);
+    }
+  }
+  if (def.value && typeof def.value === "object" && !Array.isArray(def.value)) {
+    const ptr = (def.value as Record<string, unknown>)["@path"];
+    if (typeof ptr === "string" && ptr.trim()) {
+      return ensurePointerPath(ptr);
+    }
+  }
+  return `/${fallbackId}`;
+}
+
+function resolveA2UIFieldValue(
+  def: Record<string, unknown>,
+  path: string,
+  dataModel: Record<string, unknown>,
+): unknown {
+  const fromModel = getByPointer(dataModel, path);
+  if (fromModel !== undefined) return fromModel;
+  if (def.defaultValue !== undefined) return def.defaultValue;
+  if (def.value !== undefined) {
+    if (def.value && typeof def.value === "object" && !Array.isArray(def.value) && typeof (def.value as Record<string, unknown>)["@path"] === "string") {
+      return resolveBinding(def.value, dataModel);
+    }
+    return def.value;
+  }
+  if (def.component === "CheckBox" && def.checked !== undefined) return def.checked;
+  if (def.selected !== undefined) return def.selected;
+  return undefined;
+}
+
+function normalizeChoiceOptions(def: Record<string, unknown>): NormalizedChoiceOption[] {
+  const raw = Array.isArray(def.options)
+    ? def.options
+    : Array.isArray(def.items)
+      ? def.items
+      : Array.isArray(def.choices)
+        ? def.choices
+        : [];
+  const out: NormalizedChoiceOption[] = [];
+  for (const entry of raw) {
+    if (typeof entry === "string" || typeof entry === "number") {
+      const s = String(entry);
+      out.push({
+        value: s,
+        label: translateStatusTokenPtBR(s) === s ? translateStatusTextPtBR(s) : translateStatusTokenPtBR(s),
+      });
+      continue;
+    }
+    if (entry && typeof entry === "object" && !Array.isArray(entry)) {
+      const m = entry as Record<string, unknown>;
+      const rawVal = m.value ?? m.id ?? m.key ?? m.label ?? m.title;
+      if (rawVal === undefined || rawVal === null || String(rawVal).trim() === "") continue;
+      const value = String(rawVal);
+      const rawLbl = m.label ?? m.title ?? m.name ?? value;
+      const lblStr = String(rawLbl);
+      out.push({
+        value,
+        label: translateStatusTokenPtBR(lblStr) === lblStr ? translateStatusTextPtBR(lblStr) : translateStatusTokenPtBR(lblStr),
+      });
+    }
+  }
+  return out;
+}
+
+function resolveDeepBindings(node: unknown, dataModel: Record<string, unknown>): unknown {
+  if (Array.isArray(node)) {
+    return node.map((item) => resolveDeepBindings(item, dataModel));
+  }
+  if (node && typeof node === "object") {
+    const rec = node as Record<string, unknown>;
+    if (Object.keys(rec).length === 1 && typeof rec["@path"] === "string") {
+      return getByPointer(dataModel, rec["@path"]);
+    }
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(rec)) {
+      out[k] = resolveDeepBindings(v, dataModel);
+    }
+    return out;
+  }
+  return node;
+}
+
+const INPUT_COMPONENT_TYPES = new Set(["TextField", "DateTimeInput", "CheckBox", "ChoicePicker", "Slider"]);
+const FORM_SUBMIT_ACTION_NAMES = new Set([
+  "confirm_action",
+  "execute_action",
+  "run_tool",
+  "call_tool",
+  "confirm",
+  "submit",
+  "save",
+  "create",
+  "send_prompt",
+]);
+
+function collectSurfaceInputValues(
+  components: Record<string, Record<string, unknown>>,
+  dataModel: Record<string, unknown>,
+): Record<string, unknown> {
+  const collected: Record<string, unknown> = {};
+  for (const [cid, comp] of Object.entries(components)) {
+    if (!INPUT_COMPONENT_TYPES.has(String(comp.component ?? ""))) continue;
+    const path = resolveA2UIFieldPath(comp, cid);
+    const val = resolveA2UIFieldValue(comp, path, dataModel);
+    if (val === undefined) continue;
+    const segs = path.replace(/^\/+/, "").split("/").filter(Boolean);
+    const key = segs[segs.length - 1] || cid;
+    collected[key] = val;
+  }
+  return collected;
+}
+
 function ChoicePickerField({
   label,
   val,
@@ -130,7 +258,7 @@ function ChoicePickerField({
 }: {
   label: string;
   val: string;
-  options: string[];
+  options: NormalizedChoiceOption[];
   onSelect: (next: string) => void;
 }) {
   const fieldId = useId();
@@ -145,8 +273,8 @@ function ChoicePickerField({
         </SelectTrigger>
         <SelectContent>
           {options.map((opt) => (
-            <SelectItem key={opt} value={opt}>
-              {translateStatusTokenPtBR(opt) === opt ? translateStatusTextPtBR(opt) : translateStatusTokenPtBR(opt)}
+            <SelectItem key={opt.value} value={opt.value}>
+              {opt.label}
             </SelectItem>
           ))}
         </SelectContent>
@@ -361,15 +489,21 @@ export function A2UISurface({
                 : "default";
         const disabled = Boolean(resolveBinding(def.disabled, surface.dataModel));
         const contextPath = typeof actionDef.contextPath === "string" ? actionDef.contextPath : undefined;
-        const baseCtx =
+        const baseCtxRaw =
           actionDef.context && typeof actionDef.context === "object"
-            ? (actionDef.context as Record<string, unknown>)
+            ? (resolveDeepBindings(actionDef.context, surface.dataModel) as Record<string, unknown>)
             : {};
         const pointerVal = contextPath ? getByPointer(surface.dataModel, contextPath) : undefined;
         const pathCtx = pointerVal && typeof pointerVal === "object" && !Array.isArray(pointerVal)
           ? (pointerVal as Record<string, unknown>)
           : {};
-        const resolvedCtx: Record<string, unknown> = { ...baseCtx, ...pathCtx };
+        const shouldMergeSurfaceInputs =
+          !contextPath &&
+          FORM_SUBMIT_ACTION_NAMES.has(actionName.trim().toLowerCase());
+        const surfaceInputs = shouldMergeSurfaceInputs
+          ? collectSurfaceInputValues(surface.components as Record<string, Record<string, unknown>>, surface.dataModel)
+          : {};
+        const resolvedCtx: Record<string, unknown> = { ...surfaceInputs, ...baseCtxRaw, ...pathCtx };
         const hasPointerData = Boolean(pointerVal && typeof pointerVal === "object");
         if (!hasPointerData && contextPath && typeof contextPath === "string") {
           resolvedCtx.contextPath = contextPath;
@@ -409,13 +543,18 @@ export function A2UISurface({
       }
 
       case "TextField": {
-        const label = resolveA2UIFieldLabel(resolveBinding(def.label, surface.dataModel), def.id);
-        const path = typeof def.valuePath === "string" ? def.valuePath : `/${def.id}`;
-        const val = String(getByPointer(surface.dataModel, path) ?? "");
+        const label = resolveA2UIFieldLabel(resolveBinding(def.label ?? def.title ?? def.placeholder, surface.dataModel), def.id);
+        const path = resolveA2UIFieldPath(def, def.id);
+        const val = String(resolveA2UIFieldValue(def, path, surface.dataModel) ?? "");
+        const placeholder = typeof def.placeholder === "string" ? def.placeholder : undefined;
+        const rawType = typeof def.type === "string" ? def.type.toLowerCase() : typeof def.inputType === "string" ? def.inputType.toLowerCase() : "text";
+        const inputType = ["email", "tel", "number", "url", "password", "text"].includes(rawType) ? rawType : "text";
         return (
           <label className="block space-y-1">
             <span className="text-caption font-medium text-muted-foreground">{label}</span>
             <Input
+              type={inputType}
+              placeholder={placeholder}
               value={val}
               onChange={(e) => onUpdateData(surface.surfaceId, path, e.target.value)}
               className="h-9"
@@ -425,11 +564,11 @@ export function A2UISurface({
       }
 
       case "DateTimeInput": {
-        const label = resolveA2UIFieldLabel(resolveBinding(def.label, surface.dataModel), def.id);
-        const path = typeof def.valuePath === "string" ? def.valuePath : `/${def.id}`;
+        const label = resolveA2UIFieldLabel(resolveBinding(def.label ?? def.title, surface.dataModel), def.id);
+        const path = resolveA2UIFieldPath(def, def.id);
         const mode = typeof def.mode === "string" ? def.mode : "date";
         const inputType = mode === "datetime" ? "datetime-local" : mode === "time" ? "time" : "date";
-        const val = String(getByPointer(surface.dataModel, path) ?? "");
+        const val = String(resolveA2UIFieldValue(def, path, surface.dataModel) ?? "");
         return (
           <label className="block space-y-1">
             <span className="text-caption font-medium text-muted-foreground">{label}</span>
@@ -444,9 +583,9 @@ export function A2UISurface({
       }
 
       case "CheckBox": {
-        const label = resolveA2UIFieldLabel(resolveBinding(def.label, surface.dataModel), def.id);
-        const path = typeof def.valuePath === "string" ? def.valuePath : `/${def.id}`;
-        const checked = Boolean(getByPointer(surface.dataModel, path));
+        const label = resolveA2UIFieldLabel(resolveBinding(def.label ?? def.title, surface.dataModel), def.id);
+        const path = resolveA2UIFieldPath(def, def.id);
+        const checked = Boolean(resolveA2UIFieldValue(def, path, surface.dataModel));
         return (
           <label className="flex cursor-pointer items-center gap-2 text-xs text-foreground">
             <Checkbox
@@ -459,10 +598,10 @@ export function A2UISurface({
       }
 
       case "ChoicePicker": {
-        const label = resolveA2UIFieldLabel(resolveBinding(def.label, surface.dataModel), def.id);
-        const path = typeof def.valuePath === "string" ? def.valuePath : `/${def.id}`;
-        const options = Array.isArray(def.options) ? (def.options as string[]) : [];
-        const val = String(getByPointer(surface.dataModel, path) ?? "");
+        const label = resolveA2UIFieldLabel(resolveBinding(def.label ?? def.title, surface.dataModel), def.id);
+        const path = resolveA2UIFieldPath(def, def.id);
+        const options = normalizeChoiceOptions(def);
+        const val = String(resolveA2UIFieldValue(def, path, surface.dataModel) ?? "");
         return (
           <ChoicePickerField
             label={label}
@@ -474,12 +613,12 @@ export function A2UISurface({
       }
 
       case "Slider": {
-        const label = resolveA2UIFieldLabel(resolveBinding(def.label, surface.dataModel), def.id);
-        const path = typeof def.valuePath === "string" ? def.valuePath : `/${def.id}`;
+        const label = resolveA2UIFieldLabel(resolveBinding(def.label ?? def.title, surface.dataModel), def.id);
+        const path = resolveA2UIFieldPath(def, def.id);
         const min = typeof def.min === "number" ? def.min : 0;
         const max = typeof def.max === "number" ? def.max : 100;
         const step = typeof def.step === "number" ? def.step : 1;
-        const raw = Number(getByPointer(surface.dataModel, path) ?? min);
+        const raw = Number(resolveA2UIFieldValue(def, path, surface.dataModel) ?? min);
         const current = Number.isFinite(raw) ? raw : min;
         return (
           <div className="space-y-2">

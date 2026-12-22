@@ -94,6 +94,40 @@ function normalizeComponentDef(raw: Record<string, unknown>, idx: number): Recor
     if (!comp.statusColor && comp.status_color) comp.statusColor = comp.status_color;
     if (!comp.actionPrompt && comp.action_prompt) comp.actionPrompt = comp.action_prompt;
   }
+  if (
+    comp.component === "TextField" ||
+    comp.component === "DateTimeInput" ||
+    comp.component === "CheckBox" ||
+    comp.component === "ChoicePicker" ||
+    comp.component === "Slider"
+  ) {
+    if (!comp.label && comp.title) comp.label = comp.title;
+    if (typeof comp.valuePath !== "string" || !comp.valuePath.trim()) {
+      const alias =
+        typeof comp.path === "string" && comp.path.trim()
+          ? comp.path
+          : typeof comp.dataPath === "string" && comp.dataPath.trim()
+            ? comp.dataPath
+            : typeof comp.bind === "string" && comp.bind.trim()
+              ? comp.bind
+              : typeof comp.name === "string" && comp.name.trim()
+                ? comp.name
+                : typeof comp.field === "string" && comp.field.trim()
+                  ? comp.field
+                  : typeof comp.key === "string" && comp.key.trim()
+                    ? comp.key
+                    : comp.value && typeof comp.value === "object" && !Array.isArray(comp.value) && typeof (comp.value as Record<string, unknown>)["@path"] === "string"
+                      ? String((comp.value as Record<string, unknown>)["@path"])
+                      : "";
+      if (alias.trim()) {
+        comp.valuePath = alias.trim().startsWith("/") ? alias.trim() : `/${alias.trim().replace(/\./g, "/")}`;
+      }
+    }
+    if (comp.component === "ChoicePicker" && !Array.isArray(comp.options)) {
+      if (Array.isArray(comp.items)) comp.options = comp.items;
+      else if (Array.isArray(comp.choices)) comp.options = comp.choices;
+    }
+  }
   return comp;
 }
 

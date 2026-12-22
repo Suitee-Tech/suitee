@@ -963,4 +963,181 @@ describe("Suitee IA UI/UX & Accessibility Contracts", () => {
     expect(resolveContextLabel("/vistorias")).toBe("Vistorias");
     expect(TOOL_LABELS.get_financial_dashboard).toBe("Painel de inadimplência");
   });
+
+  it("does not mark ActionCard as Enviada when confirmAction fails (503/504/SSE error/empty done) and marks it after retry succeeds", async () => {
+    const httpError = (status: number, message: string) =>
+      Object.assign(new Error(message), { status });
+
+    const onActionSucceeded = vi.fn();
+    const listMessagesSpy = vi.spyOn(aiService, "listMessages").mockResolvedValue([]);
+    const confirmSpy = vi
+      .spyOn(aiService, "confirmAction")
+      .mockRejectedValueOnce(httpError(503, "plan_access_unavailable"))
+      .mockRejectedValueOnce(httpError(504, "Gateway Timeout"))
+      .mockImplementationOnce(async (_convId, _actionId, _inputs, _ctx, onEvent) => {
+        onEvent({ type: "error", data: { message: "Erro ao criar lead" } });
+      })
+      .mockImplementationOnce(async (_convId, _actionId, _inputs, _ctx, onEvent) => {
+        onEvent({ type: "done", data: { conversation_id: "conv-act" } });
+      })
+      .mockImplementationOnce(async (_convId, _actionId, _inputs, _ctx, onEvent) => {
+        onEvent({
+          type: "message",
+          data: { conversation_id: "conv-act", content: "Lead cadastrado com sucesso." },
+        });
+        onEvent({ type: "done", data: { conversation_id: "conv-act" } });
+      });
+
+    const messages: ChatMessage[] = [];
+    const setMessages = vi.fn((updater) => {
+      if (typeof updater === "function") {
+        const next = updater(messages);
+        messages.splice(0, messages.length, ...next);
+      }
+    });
+
+    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const action = { id: "create-lead-1", action_id: "create-lead-1", tool_name: "create_lead", title: "Cadastrar lead" };
+
+    try {
+      const { result } = renderHook(() => {
+        const convRef = useRef<string | null>("conv-act");
+        return useAISSEStream({
+          open: true,
+          a2uiEnabled: true,
+          screenContext: {},
+          currentConversationIdRef: convRef,
+          setCurrentConversationId: vi.fn(),
+          setMessages,
+          onConnectionChange: vi.fn(),
+          onHideSuggestions: vi.fn(),
+          onShowSuggestions: vi.fn(),
+          onStandaloneA2UIEnvelope: vi.fn(),
+          onUserInteracted: vi.fn(),
+          onClearInput: vi.fn(),
+          onActionSucceeded,
+        });
+      });
+
+      // 503 -> sem callback de sucesso e sem polling de listMessages
+      await act(async () => {
+        await result.current.runStreamTurn({ kind: "action", action, inputs: { name: "Teste" } });
+      });
+      // 504 -> sem callback de sucesso e sem polling de listMessages
+      await act(async () => {
+        await result.current.runStreamTurn({ kind: "action", action, inputs: { name: "Teste" } });
+      });
+      // SSE error -> sem callback de sucesso
+      await act(async () => {
+        await result.current.runStreamTurn({ kind: "action", action, inputs: { name: "Teste" } });
+      });
+      // done vazio -> sem callback de sucesso
+      await act(async () => {
+        await result.current.runStreamTurn({ kind: "action", action, inputs: { name: "Teste" } });
+      });
+
+      expect(onActionSucceeded).not.toHaveBeenCalled();
+      expect(listMessagesSpy).not.toHaveBeenCalled();
+
+      // Tentativa bem-sucedida -> marca exatamente uma vez
+      await act(async () => {
+        await result.current.runStreamTurn({ kind: "action", action, inputs: { name: "Teste" } });
+      });
+      expect(confirmSpy).toHaveBeenCalledTimes(5);
+      expect(onActionSucceeded).toHaveBeenCalledTimes(1);
+      expect(onActionSucceeded).toHaveBeenCalledWith("create-lead-1");
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  it("keeps ActionCard executable in AIChat after 503 and flips to Enviada only when Tentar novamente succeeds", async () => {
+    const actionBlock = [
+      "Confirme o cadastro:",
+      "```suitee_action",
+      JSON.stringify({
+        action_id: "create-lead-503",
+        tool_name: "create_lead",
+        title: "Cadastrar lead",
+        primary_label: "Executar",
+        inputs_schema: {
+          type: "object",
+          properties: { name: { type: "string", title: "Nome" } },
+          required: ["name"],
+        },
+        inputs_default: { name: "Lead Retry" },
+      }),
+      "```",
+    ].join("\n");
+
+    const now = new Date().toISOString();
+    vi.spyOn(aiService, "listConversations").mockResolvedValue([
+      {
+        id: "conv-retry-ui",
+        tenant_id: "t1",
+        account_id: "a1",
+        title: "Lead Retry",
+        created_at: now,
+        updated_at: now,
+      },
+    ]);
+    vi.spyOn(aiService, "listMessages").mockResolvedValue([
+      {
+        id: "m1",
+        conversation_id: "conv-retry-ui",
+        role: "assistant",
+        content: actionBlock,
+        created_at: now,
+      },
+    ]);
+    vi.spyOn(aiService, "getSuggestions").mockResolvedValue([]);
+    vi.spyOn(aiService, "listTools").mockResolvedValue({ mcp_connected: true, tools: [] });
+    const confirmSpy = vi
+      .spyOn(aiService, "confirmAction")
+      .mockRejectedValueOnce(Object.assign(new Error("plan_access_unavailable"), { status: 503 }))
+      .mockImplementationOnce(async (_convId, _actionId, _inputs, _ctx, onEvent) => {
+        onEvent({
+          type: "message",
+          data: { conversation_id: "conv-retry-ui", content: "Lead cadastrado." },
+        });
+        onEvent({ type: "done", data: { conversation_id: "conv-retry-ui" } });
+      });
+    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      render(
+        <TooltipProvider>
+          <MemoryRouter>
+            <AIChat
+              isOpen={true}
+              onClose={vi.fn()}
+              user={{ email: "corretor@exemplo.com.br", fullname: "Corretor Exemplo" }}
+            />
+          </MemoryRouter>
+        </TooltipProvider>,
+      );
+
+      await waitFor(() => {
+        expect(screen.getByRole("button", { name: "Executar" })).toBeInTheDocument();
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: "Executar" }));
+
+      await waitFor(() => {
+        expect(screen.getByText(/Não consegui executar essa ação agora/i)).toBeInTheDocument();
+      });
+      expect(screen.queryByText("Enviada")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Executar" })).not.toBeDisabled();
+
+      fireEvent.click(screen.getByRole("button", { name: /Tentar novamente/i }));
+
+      await waitFor(() => {
+        expect(screen.getByText("Enviada")).toBeInTheDocument();
+      });
+      expect(confirmSpy).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole("button", { name: "Executar" })).toBeDisabled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
 });

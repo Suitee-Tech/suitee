@@ -158,3 +158,22 @@ func TestExtractAndBuildSurfaces_PreservesNonA2UIJSONFence(t *testing.T) {
 		t.Fatalf("expected non-A2UI JSON fence untouched, got %s", cleaned)
 	}
 }
+
+func TestExtractAndBuildSurfaces_NormalizesInputFieldAliases(t *testing.T) {
+	raw := "```suitee_a2ui\n" +
+		`[{"version":"1.0","catalogId":"suitee.imob.v1","surfaceId":"f1","createSurface":{"surfaceId":"f1","catalogId":"suitee.imob.v1"}},{"version":"1.0","catalogId":"suitee.imob.v1","surfaceId":"f1","updateComponents":{"surfaceId":"f1","components":[{"id":"root","component":"Column","children":["n","r"]},{"id":"n","component":"TextField","title":"Nome","bind":"form.name"},{"id":"r","component":"ChoicePicker","label":"Perfil","name":"role","items":[{"label":"Comprador","value":"buyer"}]}]}}]` +
+		"\n```"
+
+	_, envs := ExtractAndBuildSurfaces("fields", raw)
+	if len(envs) != 2 {
+		t.Fatalf("expected 2 envelopes, got %d", len(envs))
+	}
+	comps := envs[1].UpdateComponents.Components
+	if comps[1]["label"] != "Nome" || comps[1]["valuePath"] != "/form/name" {
+		t.Fatalf("expected TextField normalized label/valuePath, got %#v", comps[1])
+	}
+	opts, ok := comps[2]["options"].([]any)
+	if !ok || len(opts) != 1 || comps[2]["valuePath"] != "/role" {
+		t.Fatalf("expected ChoicePicker normalized options/valuePath, got %#v", comps[2])
+	}
+}
