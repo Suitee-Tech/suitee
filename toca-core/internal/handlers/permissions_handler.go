@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	service "github.com/oginoino/toca-core/internal/services"
@@ -26,11 +27,20 @@ func (h *PermissionsHandler) GetMyPermissions(c *gin.Context) {
 	}
 
 	functionalRole, _ := appCtx.GetFunctionalRole(ctx)
-	if functionalRole == "" {
-		functionalRole = "corretor" // default fallback
-	}
-
 	profile, _ := appCtx.GetUserPermission(ctx) // Profile
+
+	// Keep /me/permissions aligned with pkg/auth.RejectFunctionalRole:
+	// empty functional_role (personal/client/unassigned scope) must never
+	// inherit "corretor" permissions on the client.
+	if strings.TrimSpace(functionalRole) == "" || functionalRole == "cliente" || profile == "cliente" {
+		c.JSON(http.StatusOK, gin.H{
+			"functional_role": functionalRole,
+			"base_role":       "",
+			"profile":         profile,
+			"permissions":     []string{},
+		})
+		return
+	}
 
 	permissions, err := h.settingsService.GetEffectivePermissions(ctx, tenantID, functionalRole)
 	if err != nil {

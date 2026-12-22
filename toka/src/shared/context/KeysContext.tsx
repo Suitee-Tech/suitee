@@ -22,7 +22,7 @@ export function KeysProvider({ children }: { children: ReactNode }) {
   const { can, isLoading: permissionsLoading } = usePermissionsContext();
 
   const [keys, setKeys] = useState<Key[]>([]);
-  const companyId = user?.current_company_id || user?.companies?.[0]?.id;
+  const companyId = user?.current_company_id;
   const beginScopedRequest = useRequestScopeGuard(`${isAuthenticated}:${companyId ?? ""}`);
   const previousScopeRef = useRef(`${isAuthenticated}:${companyId ?? ""}`);
   const keysMutationRef = useRef<Promise<unknown> | null>(null);
@@ -171,7 +171,7 @@ export function KeysProvider({ children }: { children: ReactNode }) {
   useDataChangeRefresh(["keys"], fetchKeys, {
     enabled:
       isAuthenticated &&
-      Boolean(user?.current_company_id || user?.companies?.[0]?.id) &&
+      Boolean(user?.current_company_id) &&
       !permissionsLoading &&
       can("rentals:inspect"),
   });

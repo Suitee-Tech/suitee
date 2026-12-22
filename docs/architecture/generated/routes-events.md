@@ -577,7 +577,7 @@
 | ANY | `/health` | [toca-ops/internal/handlers/router.go:48](../../../toca-ops/internal/handlers/router.go#L48) |
 | ANY | `/health` | [toca-portal/internal/handlers/router.go:52](../../../toca-portal/internal/handlers/router.go#L52) |
 | ANY | `/health` | [toca-signature/internal/api/v1/routes/routes.go:85](../../../toca-signature/internal/api/v1/routes/routes.go#L85) |
-| GET | `/health` | [toca-mcp/cmd/toca-mcp/main.go:3190](../../../toca-mcp/cmd/toca-mcp/main.go#L3190) |
+| GET | `/health` | [toca-mcp/cmd/toca-mcp/main.go:3250](../../../toca-mcp/cmd/toca-mcp/main.go#L3250) |
 | GET | `/health` | [toca-sites/internal/api/routes/routes.go:66](../../../toca-sites/internal/api/routes/routes.go#L66) |
 | GET | `/health/deep` | [pkg/health/gin.go:51](../../../pkg/health/gin.go#L51) |
 | POST | `/import` | [toca-financial/internal/handlers/router.go:630](../../../toca-financial/internal/handlers/router.go#L630) |
@@ -632,7 +632,7 @@
 | PATCH | `/me/qualification` | [toca-crm/internal/api/v1/routes/routes.go:314](../../../toca-crm/internal/api/v1/routes/routes.go#L314) |
 | GET | `/me/readiness` | [toca-sites/internal/api/routes/routes.go:114](../../../toca-sites/internal/api/routes/routes.go#L114) |
 | POST | `/me/reconcile` | [toca-sites/internal/api/routes/routes.go:116](../../../toca-sites/internal/api/routes/routes.go#L116) |
-| POST | `/messages` | [toca-mcp/cmd/toca-mcp/main.go:3258](../../../toca-mcp/cmd/toca-mcp/main.go#L3258) |
+| POST | `/messages` | [toca-mcp/cmd/toca-mcp/main.go:3318](../../../toca-mcp/cmd/toca-mcp/main.go#L3318) |
 | GET | `/messages/search` | [toca-comm/internal/api/v1/routes/routes.go:157](../../../toca-comm/internal/api/v1/routes/routes.go#L157) |
 | GET | `/metrics` | [gateway/internal/handlers/infra.go:45](../../../gateway/internal/handlers/infra.go#L45) |
 | GET | `/metrics` | [toca-ai/internal/handlers/router.go:129](../../../toca-ai/internal/handlers/router.go#L129) |
@@ -644,7 +644,7 @@
 | GET | `/metrics` | [toca-crm/internal/api/v1/routes/routes.go:57](../../../toca-crm/internal/api/v1/routes/routes.go#L57) |
 | GET | `/metrics` | [toca-deal/internal/api/v1/routes/routes.go:72](../../../toca-deal/internal/api/v1/routes/routes.go#L72) |
 | GET | `/metrics` | [toca-financial/internal/handlers/router.go:64](../../../toca-financial/internal/handlers/router.go#L64) |
-| GET | `/metrics` | [toca-mcp/cmd/toca-mcp/main.go:3137](../../../toca-mcp/cmd/toca-mcp/main.go#L3137) |
+| GET | `/metrics` | [toca-mcp/cmd/toca-mcp/main.go:3197](../../../toca-mcp/cmd/toca-mcp/main.go#L3197) |
 | GET | `/metrics` | [toca-ops/internal/handlers/router.go:35](../../../toca-ops/internal/handlers/router.go#L35) |
 | GET | `/metrics` | [toca-portal/internal/handlers/router.go:49](../../../toca-portal/internal/handlers/router.go#L49) |
 | GET | `/metrics` | [toca-signature/internal/api/v1/routes/routes.go:83](../../../toca-signature/internal/api/v1/routes/routes.go#L83) |
@@ -720,7 +720,7 @@
 | GET | `/signed-pdf/:envelopeId` | [toca-signature/internal/api/v1/routes/routes.go:147](../../../toca-signature/internal/api/v1/routes/routes.go#L147) |
 | POST | `/simulate` | [toca-financial/internal/handlers/router.go:587](../../../toca-financial/internal/handlers/router.go#L587) |
 | GET | `/site` | [toca-sites/internal/api/routes/routes.go:97](../../../toca-sites/internal/api/routes/routes.go#L97) |
-| GET | `/sse` | [toca-mcp/cmd/toca-mcp/main.go:3223](../../../toca-mcp/cmd/toca-mcp/main.go#L3223) |
+| GET | `/sse` | [toca-mcp/cmd/toca-mcp/main.go:3283](../../../toca-mcp/cmd/toca-mcp/main.go#L3283) |
 | GET | `/stats` | [toca-crm/internal/api/v1/routes/routes.go:222](../../../toca-crm/internal/api/v1/routes/routes.go#L222) |
 | GET | `/stats` | [toca-deal/internal/api/v1/routes/routes.go:268](../../../toca-deal/internal/api/v1/routes/routes.go#L268) |
 | GET | `/stats` | [toca-financial/internal/handlers/router.go:869](../../../toca-financial/internal/handlers/router.go#L869) |

@@ -12,6 +12,7 @@ export interface SlashCommand {
   submitOnSelect?: boolean;
   requiresTool?: string;
   entityScopes?: Array<"lead" | "property" | "deal" | "contract">;
+  requireActiveEntity?: boolean;
   routeHints?: string[];
   keywords?: string[];
   action?: "clear";
@@ -37,6 +38,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     category: "Contexto",
     requiresTool: "get_matched_properties",
     entityScopes: ["lead"],
+    requireActiveEntity: true,
     routeHints: ["/leads"],
     keywords: ["compativel", "compativeis", "combinar", "recomendados", "imoveis"],
     expand: "Encontre os imóveis mais compatíveis com o perfil e faixa de interesse deste lead.",
@@ -49,11 +51,11 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     category: "Contexto",
     requiresTool: "add_lead_note_from_screen",
     entityScopes: ["lead"],
+    requireActiveEntity: true,
     routeHints: ["/leads"],
     submitOnSelect: false,
     template: "Registre esta nota no histórico do lead atual: ",
     keywords: ["observacao", "comentario", "historico", "anotacao"],
-    expand: "Quero adicionar uma nota no histórico deste lead. Pergunte o conteúdo da anotação e prepare a confirmação.",
   },
   {
     command: "checklist",
@@ -63,6 +65,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     category: "Contexto",
     requiresTool: "get_deal_by_id",
     entityScopes: ["deal"],
+    requireActiveEntity: true,
     routeHints: ["/esteira"],
     keywords: ["documentos", "pendencias", "esteira", "aprovacao"],
     expand: "Liste todos os itens e pendências do checklist desta negociação e sugira o próximo passo.",
@@ -75,6 +78,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     category: "Contexto",
     requiresTool: "update_deal_status",
     entityScopes: ["deal"],
+    requireActiveEntity: true,
     routeHints: ["/esteira"],
     keywords: ["etapa", "mover", "proposta", "fechar", "esteira"],
     expand: "Analise o estágio atual desta negociação e prepare a movimentação para a próxima etapa da Esteira Digital.",
@@ -228,7 +232,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     description: "Equipe de corretores da imobiliária",
     kind: "prompt",
     category: "Consultas",
-    requiresTool: "get_brokers",
+    requiresTool: "search_brokers",
     routeHints: ["/roleta", "/relatorios", "/configuracoes"],
     keywords: ["equipe", "agentes", "time"],
     expand: "Liste os corretores cadastrados com papel e disponibilidade.",
@@ -239,10 +243,21 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     description: "Resumo financeiro do mês",
     kind: "prompt",
     category: "Consultas",
-    requiresTool: "get_financial_dashboard",
+    requiresTool: "get_financial_summary",
     routeHints: ["/financeiro", "/relatorios"],
     keywords: ["receita", "despesa", "caixa", "saldo"],
     expand: "Mostre o resumo financeiro consolidado e os principais indicadores do mês.",
+  },
+  {
+    command: "fiscal",
+    label: "/fiscal",
+    description: "Relatórios fiscais (DIMOB e DRE)",
+    kind: "prompt",
+    category: "Consultas",
+    requiresTool: "get_fiscal_reports",
+    routeHints: ["/fiscal", "/relatorios"],
+    keywords: ["dimob", "dre", "imposto", "sped"],
+    expand: "Mostre os relatórios fiscais disponíveis (DIMOB/DRE) e o status de cada um.",
   },
   {
     command: "cobrancas",
@@ -269,13 +284,13 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   {
     command: "inadimplencia",
     label: "/inadimplencia",
-    description: "Cobranças em atraso",
+    description: "Inadimplência por faixa de atraso",
     kind: "prompt",
     category: "Consultas",
-    requiresTool: "search_charges",
+    requiresTool: "get_delinquency_aging",
     routeHints: ["/financeiro", "/inadimplencia"],
-    keywords: ["atraso", "vencido", "devedores"],
-    expand: "Liste as cobranças em atraso, ordenadas por dias de atraso, mostrando contraparte, valor e vencimento.",
+    keywords: ["atraso", "vencido", "devedores", "aging"],
+    expand: "Mostre a inadimplência por faixa de atraso e destaque os casos prioritários.",
   },
   {
     command: "criar lead",
@@ -285,9 +300,10 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     category: "Ações",
     requiresTool: "create_lead",
     routeHints: ["/leads"],
-    template: "Criar novo lead: nome ",
+    submitOnSelect: false,
+    template: "Criar novo lead: nome , e-mail , telefone ",
     keywords: ["novo lead", "cadastrar", "cliente"],
-    expand: "Quero criar um novo lead. Pergunte os dados necessários (nome, telefone, e-mail, origem) e prepare a confirmação.",
+    expand: "Quero criar um novo lead. Peça nome, e-mail completo e telefone completo (obrigatórios), além de origem opcional, e prepare a confirmação.",
   },
   {
     command: "criar agendamento",
@@ -297,6 +313,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     category: "Ações",
     requiresTool: "create_appointment",
     routeHints: ["/agenda", "/leads", "/imoveis"],
+    submitOnSelect: false,
     template: "Agendar visita para ",
     keywords: ["agendar", "visita", "reuniao", "compromisso"],
     expand: "Quero agendar uma visita. Pergunte os dados necessários (lead/cliente, imóvel, data e horário) e prepare a confirmação.",
@@ -328,9 +345,9 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     kind: "prompt",
     category: "Ajuda",
     requiresTool: "search_help",
+    submitOnSelect: false,
     template: "Como faço para ",
     keywords: ["manual", "tutorial", "passo a passo", "dimob", "roleta"],
-    expand: "Explique como usar a plataforma: consulte a Central de Ajuda (search_help / get_help_topic) e responda com o passo a passo.",
   },
   {
     command: "clear",
@@ -368,6 +385,12 @@ export function filterSlashCommands(
 
   const eligible = SLASH_COMMANDS.filter((c) => {
     if (restrictByTools && c.requiresTool && !available.includes(c.requiresTool)) {
+      return false;
+    }
+    if (
+      c.requireActiveEntity &&
+      (!activeEntity || !c.entityScopes?.includes(activeEntity as NonNullable<SlashCommand["entityScopes"]>[number]))
+    ) {
       return false;
     }
     return true;

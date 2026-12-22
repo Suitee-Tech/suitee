@@ -29,7 +29,7 @@ function CRMProvidersInner({ children }: { children: ReactNode }) {
   const { isAuthenticated, user } = useAuth();
   const { can, isLoading: permissionsLoading } = usePermissionsContext();
 
-  const companyId = user?.current_company_id || user?.companies?.[0]?.id;
+  const companyId = user?.current_company_id;
   const me = useMemo(
     () =>
       user

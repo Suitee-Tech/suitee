@@ -103,13 +103,13 @@ class PortalWebSocketManager {
       return;
     }
 
-    const token = getPortalAccessToken();
+    const token = getPortalAccessToken()?.trim();
     if (!token) return;
     this.activeToken = token;
 
     let socket: WebSocket;
     try {
-      socket = new WebSocket(`${getWsUrl()}?token=${encodeURIComponent(token)}`);
+      socket = new WebSocket(getWsUrl(), [`Bearer.${token}`]);
     } catch {
       this.scheduleReconnect();
       return;

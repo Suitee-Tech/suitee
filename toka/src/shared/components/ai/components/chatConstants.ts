@@ -48,7 +48,7 @@ export const TOOL_LABELS: Record<string, string> = {
   search_transfers: "Buscar repasses",
   search_invoices: "Buscar faturas",
   get_financial_summary: "Indicadores financeiros",
-  get_financial_dashboard: "Resumo financeiro",
+  get_financial_dashboard: "Painel de inadimplência",
   get_financial_transactions: "Transações financeiras",
   get_financial_charges: "Cobranças financeiras",
   get_financial_transfers: "Repasses financeiros",
@@ -779,7 +779,7 @@ export const toolPrompt = (name: string): string => {
     case "get_financial_summary":
       return "Mostre o resumo financeiro consolidado (recebimentos, repasses e inadimplência).";
     case "get_financial_dashboard":
-      return "Mostre o resumo financeiro do mês corrente e os indicadores de inadimplência.";
+      return "Mostre o painel e os indicadores de inadimplência.";
     case "get_lead_by_id":
       return "Resuma este lead em detalhes, incluindo notas e próxima ação.";
     case "get_lead_by_email":
@@ -798,7 +798,7 @@ export const toolPrompt = (name: string): string => {
       return "Mostre os detalhes deste compromisso da agenda.";
     case "search_charges":
     case "get_financial_charges":
-      return "Mostre as cobranças em atraso com valor, cliente e dias de atraso.";
+      return "Mostre as cobranças recentes e pendentes com cliente, vencimento, valor e status.";
     case "search_transfers":
     case "get_financial_transfers":
       return "Mostre os repasses pendentes com valor, proprietário e competência.";
@@ -815,7 +815,7 @@ export const toolPrompt = (name: string): string => {
     case "list_checklist_templates":
       return "Liste os templates de checklist disponíveis para negociações.";
     case "get_documents":
-      return "Liste os documentos disponíveis na central de arquivos.";
+      return "Liste os documentos vinculados a este contexto (ou os mais recentes na central de arquivos).";
     case "get_fiscal_reports":
       return "Mostre os relatórios fiscais disponíveis (DIMOB/DRE).";
     case "get_delinquency_aging":
@@ -826,6 +826,7 @@ export const toolPrompt = (name: string): string => {
     case "search_brokers":
       return "Liste os corretores ativos da equipe.";
     case "get_broker_by_id":
+      return "Resuma os dados e disponibilidade deste corretor.";
     case "get_broker_performance":
       return "Mostre os indicadores de desempenho do corretor.";
     case "search_inspections":

@@ -277,7 +277,7 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 				Content: "Entidade aberta na tela:\n" +
 					"- entity: " + entity + "\n" +
 					"- entity_id: " + entityID + "\n" +
-					"Quando uma ferramenta aceitar lead_id/property_id/deal_id e o pedido não especificar outro ID, use entity_id como padrão.",
+					"Quando uma ferramenta aceitar lead_id/property_id/deal_id/contract_id e o pedido não especificar outro ID, use entity_id como padrão.",
 			})
 		}
 	}

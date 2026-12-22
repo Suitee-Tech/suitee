@@ -95,7 +95,7 @@ function scheduleReconnect() {
 }
 
 function connect() {
-  const token = getAccessToken();
+  const token = getAccessToken()?.trim();
   const url = getWsUrl();
   if (!token || !url) {
     disconnect();
@@ -118,8 +118,7 @@ function connect() {
     }
   }
 
-  const wsUrl = `${url}?token=${token}`;
-  const socket = new WebSocket(wsUrl);
+  const socket = new WebSocket(url, [`Bearer.${token}`]);
   ws = socket;
 
   socket.onopen = () => {

@@ -99,20 +99,17 @@ describe("Suitee IA UI/UX & Accessibility Contracts", () => {
         contextLabel="Painel"
         isPage={false}
         isConnected={true}
-        availableToolNames={["search_leads"]}
-        screenShortcutTools={["search_leads"]}
         toolsError={null}
         suggestions={[]}
         isLoadingSuggestions={false}
-        showAllTools={false}
-        onToggleShowAllTools={vi.fn()}
         onSuggestionClick={vi.fn()}
-        onToolClick={vi.fn()}
       />,
     );
 
     expect(screen.getByText(/Olá, Bruno/)).toBeInTheDocument();
     expect(screen.getByText("Painel")).toBeInTheDocument();
+    expect(screen.queryByText(/Ferramentas do sistema/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Atalhos rápidos/i)).not.toBeInTheDocument();
   });
 
   it("renders ChatHeader status colors and Voltar ao painel in page mode", () => {
@@ -312,7 +309,7 @@ describe("Suitee IA UI/UX & Accessibility Contracts", () => {
         <ToolCallBadge toolName="get_financial_dashboard" status="done" resultPreview='{"message":"Contracts retrieved successfully"}' />
       </TooltipProvider>,
     );
-    expect(screen.getByText("Resumo financeiro")).toBeInTheDocument();
+    expect(screen.getByText("Painel de inadimplência")).toBeInTheDocument();
 
     render(
       <ActionCard
@@ -860,6 +857,13 @@ describe("Suitee IA UI/UX & Accessibility Contracts", () => {
 
     const aliasMatch = filterSlashCommands("limpar");
     expect(aliasMatch.some((c) => c.command === "clear")).toBe(true);
+
+    // Comandos dependentes de entidade aberta não aparecem fora da tela de detalhe.
+    const globalCommands = filterSlashCommands("", { screenPath: "/painel" });
+    expect(globalCommands.some((c) => c.command === "match")).toBe(false);
+    expect(globalCommands.some((c) => c.command === "nota")).toBe(false);
+    expect(globalCommands.some((c) => c.command === "checklist")).toBe(false);
+    expect(globalCommands.some((c) => c.command === "avancar")).toBe(false);
   });
 
   it("supports SlashMenu category badges, ChatInput '/' toggle button, and Tab template fill", () => {
@@ -954,6 +958,9 @@ describe("Suitee IA UI/UX & Accessibility Contracts", () => {
     expect(result.current.screenContext.entity).toBe("contract");
     expect(result.current.screenContext.entity_id).toBe("ctr-9");
     expect(result.current.screenShortcutTools).toEqual(["get_contract_by_id", "search_inspections"]);
+    expect(resolveContextLabel("/contratos/ctr-9")).toBe("Contratos · Detalhes");
+    expect(resolveContextLabel("/esteira/deals/deal-1")).toBe("Esteira · Detalhes");
     expect(resolveContextLabel("/vistorias")).toBe("Vistorias");
+    expect(TOOL_LABELS.get_financial_dashboard).toBe("Painel de inadimplência");
   });
 });

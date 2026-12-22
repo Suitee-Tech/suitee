@@ -676,6 +676,42 @@ func requireStringArg(args map[string]interface{}, key string) (string, *mcp.Cal
 	return v, nil
 }
 
+func validateSafePathSegment(val, fieldName string) *mcp.CallToolResult {
+	low := strings.ToLower(val)
+	if val == "" || val == "." || val == ".." ||
+		strings.ContainsAny(val, `/\`) ||
+		strings.Contains(low, "%2f") || strings.Contains(low, "%5c") {
+		return mcp.NewToolResultError("invalid " + fieldName)
+	}
+	for _, r := range val {
+		if r < 0x20 || r == 0x7f {
+			return mcp.NewToolResultError("invalid " + fieldName)
+		}
+	}
+	return nil
+}
+
+func validateReportURL(raw string) *mcp.CallToolResult {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return nil
+	}
+	for _, r := range s {
+		if r <= 0x20 || r == 0x7f {
+			return mcp.NewToolResultError("invalid report_url")
+		}
+	}
+	u, err := url.Parse(s)
+	if err != nil || u.Host == "" {
+		return mcp.NewToolResultError("invalid report_url")
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "https" && scheme != "http" {
+		return mcp.NewToolResultError("invalid report_url scheme")
+	}
+	return nil
+}
+
 func boundedPagination(args map[string]interface{}, defaultLimit, maxLimit float64) (float64, float64) {
 	limit, ok := args["limit"].(float64)
 	if !ok || limit <= 0 {
@@ -1778,6 +1814,12 @@ func registerCoreToolsAndResources(s *server.MCPServer, gatewayURL string) {
 		eType := strings.TrimSpace(getStringArg(args, "entity_type"))
 		eID := strings.TrimSpace(getStringArg(args, "entity_id"))
 		if eType != "" && eID != "" {
+			if errRes := validateSafePathSegment(eType, "entity_type"); errRes != nil {
+				return errRes, nil
+			}
+			if errRes := validateSafePathSegment(eID, "entity_id"); errRes != nil {
+				return errRes, nil
+			}
 			endpoint := fmt.Sprintf("/api/v1/documents/entity/%s/%s", url.PathEscape(eType), url.PathEscape(eID))
 			return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
 		}
@@ -1872,6 +1914,9 @@ func registerCoreToolsAndResources(s *server.MCPServer, gatewayURL string) {
 		args := requestArgs(request)
 		inspectionID, errRes := requireStringArg(args, "inspection_id")
 		if errRes != nil {
+			return errRes, nil
+		}
+		if errRes := validateSafePathSegment(inspectionID, "inspection_id"); errRes != nil {
 			return errRes, nil
 		}
 		endpoint := fmt.Sprintf("/api/v1/inspections/%s", url.PathEscape(inspectionID))
@@ -2420,11 +2465,14 @@ func registerCoreToolsAndResources(s *server.MCPServer, gatewayURL string) {
 			return mcp.NewToolResultError("forbidden"), nil
 		}
 		args := requestArgs(request)
-		if maskedErr := rejectMaskedLeadArgs(args, "name", "email", "phone", "document", "address", "company_name"); maskedErr != "" {
+		if maskedErr := rejectMaskedLeadArgs(args, "name", "email", "phone", "document", "address", "company_name", "qualification_json", "property_interest_json"); maskedErr != "" {
 			return mcp.NewToolResultError(maskedErr), nil
 		}
 		leadID, errRes := requireStringArg(args, "lead_id")
 		if errRes != nil {
+			return errRes, nil
+		}
+		if errRes := validateSafePathSegment(leadID, "lead_id"); errRes != nil {
 			return errRes, nil
 		}
 		dryRun, _ := args["dry_run"].(bool)
@@ -2440,12 +2488,18 @@ func registerCoreToolsAndResources(s *server.MCPServer, gatewayURL string) {
 			if err := json.Unmarshal([]byte(v), &q); err != nil {
 				return mcp.NewToolResultError("invalid qualification_json"), nil
 			}
+			if containsMaskedPlaceholderRecursive(q) {
+				return mcp.NewToolResultError("invalid qualification_json: masked placeholder cannot be persisted"), nil
+			}
 			payload["qualification"] = q
 		}
 		if v := strings.TrimSpace(getStringArg(args, "property_interest_json")); v != "" {
 			var pi any
 			if err := json.Unmarshal([]byte(v), &pi); err != nil {
 				return mcp.NewToolResultError("invalid property_interest_json"), nil
+			}
+			if containsMaskedPlaceholderRecursive(pi) {
+				return mcp.NewToolResultError("invalid property_interest_json: masked placeholder cannot be persisted"), nil
 			}
 			payload["property_interest"] = pi
 		}
@@ -2877,6 +2931,12 @@ func registerCoreToolsAndResources(s *server.MCPServer, gatewayURL string) {
 		args := requestArgs(request)
 		inspectionID, errRes := requireStringArg(args, "inspection_id")
 		if errRes != nil {
+			return errRes, nil
+		}
+		if errRes := validateSafePathSegment(inspectionID, "inspection_id"); errRes != nil {
+			return errRes, nil
+		}
+		if errRes := validateReportURL(getStringArg(args, "report_url")); errRes != nil {
 			return errRes, nil
 		}
 		dryRun, _ := args["dry_run"].(bool)

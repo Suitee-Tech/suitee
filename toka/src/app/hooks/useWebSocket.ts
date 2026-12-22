@@ -14,14 +14,14 @@ export function useWebSocket(url: string, token: string | null) {
  const onMessageRef = useRef<((event: WebSocketEvent) => void) | undefined>(undefined);
 
  const connect = useCallback(() => {
- if (!token || !url) return;
+ const normalizedToken = token?.trim();
+ if (!normalizedToken || !url) return;
 
  if (wsRef.current?.readyState === WebSocket.OPEN) {
  return;
  }
 
- const wsUrl = `${url}?token=${token}`;
- const ws = new WebSocket(wsUrl);
+ const ws = new WebSocket(url, [`Bearer.${normalizedToken}`]);
 
  ws.onopen = () => {
  logger.debug('WebSocket connected');

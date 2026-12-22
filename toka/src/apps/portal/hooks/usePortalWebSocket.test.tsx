@@ -33,6 +33,7 @@ class MockWebSocket {
   static instances: MockWebSocket[] = [];
 
   readonly url: string;
+  readonly protocols?: string | string[];
   readyState = MockWebSocket.CONNECTING;
   onopen: ((event: Event) => void) | null = null;
   onmessage: ((event: MessageEvent) => void) | null = null;
@@ -43,8 +44,9 @@ class MockWebSocket {
     this.onclose?.(new Event("close") as CloseEvent);
   });
 
-  constructor(url: string | URL) {
+  constructor(url: string | URL, protocols?: string | string[]) {
     this.url = String(url);
+    this.protocols = protocols;
     MockWebSocket.instances.push(this);
   }
 
@@ -93,9 +95,8 @@ describe("usePortalWebSocket", () => {
     const second = renderHook(() => useConsumer(secondHandler));
 
     expect(MockWebSocket.instances).toHaveLength(1);
-    expect(MockWebSocket.instances[0].url).toBe(
-      "ws://localhost:8080/api/v1/ws?token=portal-token",
-    );
+    expect(MockWebSocket.instances[0].url).toBe("ws://localhost:8080/api/v1/ws");
+    expect(MockWebSocket.instances[0].protocols).toEqual(["Bearer.portal-token"]);
 
     act(() => {
       MockWebSocket.instances[0].open();
@@ -178,9 +179,8 @@ describe("usePortalWebSocket", () => {
       });
 
       expect(MockWebSocket.instances).toHaveLength(1);
-      expect(MockWebSocket.instances[0].url).toBe(
-        "ws://localhost:8080/api/v1/ws?token=otp-fresh-jwt",
-      );
+      expect(MockWebSocket.instances[0].url).toBe("ws://localhost:8080/api/v1/ws");
+      expect(MockWebSocket.instances[0].protocols).toEqual(["Bearer.otp-fresh-jwt"]);
       view.unmount();
     } finally {
       portalMock.token = "portal-token";

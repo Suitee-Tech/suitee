@@ -70,6 +70,23 @@ func TestFallbackReadToolAndEnrichScreenContext(t *testing.T) {
 	if apptEnriched["lead_id"] != "lead-42" {
 		t.Fatalf("expected injected lead_id 'lead-42', got %#v", apptEnriched)
 	}
+
+	contractCtx := map[string]any{"path": "/contratos/ctr-77"}
+	if ent, entID := entityFromPath("/contratos/ctr-77"); ent != "contract" || entID != "ctr-77" {
+		t.Fatalf("expected contract/ctr-77, got %q/%q", ent, entID)
+	}
+	ctrEnriched := enrichToolArgsForScreen("get_contract_by_id", map[string]any{}, contractCtx).(map[string]any)
+	if ctrEnriched["contract_id"] != "ctr-77" {
+		t.Fatalf("expected injected contract_id 'ctr-77', got %#v", ctrEnriched)
+	}
+	docsEnriched := enrichToolArgsForScreen("get_documents", map[string]any{}, contractCtx).(map[string]any)
+	if docsEnriched["contract_id"] != "ctr-77" || docsEnriched["entity_type"] != "contract" || docsEnriched["entity_id"] != "ctr-77" {
+		t.Fatalf("expected contract document enrichment, got %#v", docsEnriched)
+	}
+	dealDocs := enrichToolArgsForScreen("get_documents", map[string]any{}, map[string]any{"path": "/esteira/deals/deal-99"}).(map[string]any)
+	if dealDocs["entity_type"] != "deal" || dealDocs["entity_id"] != "deal-99" {
+		t.Fatalf("expected deal document enrichment, got %#v", dealDocs)
+	}
 }
 
 func TestFormatDateTimePtBRAndToolSummaries(t *testing.T) {
