@@ -41,6 +41,7 @@ import { useSubscriptionAccess } from "../../shared/context/SubscriptionAccessCo
 import { SidebarPlanIndicator, planIndicatorView } from "../../shared/components/subscription/SidebarPlanIndicator";
 import { SubscriptionStatusBanner } from "../../shared/components/subscription/SubscriptionStatusBanner";
 import { UpgradePromptDialog } from "../../shared/components/subscription/UpgradePromptDialog";
+import { AdminMobileBottomNav, shouldHideAdminMobileNav } from "./AdminMobileBottomNav";
 
 export function Layout() {
   const location = useLocation();
@@ -62,6 +63,7 @@ export function Layout() {
     location.pathname.startsWith("/financeiro/") ||
     location.pathname === "/inadimplencia" ||
     location.pathname === "/fiscal";
+  const showMobileBottomNav = !shouldHideAdminMobileNav(location.pathname);
   const mobileNavOpen = !isDesktop && sidebarOpen;
   const [isAIPanelOpen, setIsAIPanelOpen] = useState(false);
   const [hasOpenedAI, setHasOpenedAI] = useState(false);
@@ -746,7 +748,10 @@ export function Layout() {
             id="admin-content"
             tabIndex={-1}
             inert={isAIPanelOpen && canUseAI && !isAtLeastMd}
-            className="flex-1 min-w-0 overflow-auto relative focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60"
+            className={clsx(
+              "flex-1 min-w-0 overflow-auto relative focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60",
+              showMobileBottomNav && "pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-0",
+            )}
           >
             <SubscriptionStatusBanner />
             <UpgradePromptDialog />
@@ -812,7 +817,10 @@ export function Layout() {
                     onClick={() => handleAIToggle("bubble")}
                     disabled={isScanning}
                     className={clsx(
-                      "ai-blob-shape fixed bottom-5 right-5 sm:bottom-6 sm:right-6 z-40 group flex h-16 w-16 items-center justify-center overflow-visible bg-transparent border-0 shadow-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+                      "ai-blob-shape fixed right-4 sm:right-6 z-40 group flex h-14 w-14 sm:h-16 sm:w-16 items-center justify-center overflow-visible bg-transparent border-0 shadow-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+                      showMobileBottomNav
+                        ? "bottom-[calc(5.25rem+env(safe-area-inset-bottom))] sm:bottom-6"
+                        : "bottom-5 sm:bottom-6",
                       "transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
                       isAIPanelOpen
                         ? "pointer-events-none scale-75 opacity-0"
@@ -846,6 +854,7 @@ export function Layout() {
               <AIChat isOpen={isAIPanelOpen} onClose={handleCloseAI} />
             </Suspense>
           )}
+          <AdminMobileBottomNav can={can} />
         </div>
       </div>
     </div>

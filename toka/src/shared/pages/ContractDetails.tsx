@@ -82,6 +82,7 @@ import { ReadjustContractPanel } from "../components/ReadjustContractPanel";
 import { AmendDocumentPanel } from "../components/AmendDocumentPanel";
 import { ContractRentalTab } from "../components/ContractRentalTab";
 import { BillingPlanWizard } from "../components/BillingPlanWizard";
+import { RentalFiscalClassificationCard } from "../components/RentalFiscalClassificationCard";
 import { ResponsiveTable } from "../ui/responsive-table";
 
 import { canAmendContractStatus, canHaveSignedDocument, isRentalContractType } from "../contracts/contractSelection";
@@ -1106,7 +1107,13 @@ export function ContractDetails() {
                 </div>
               </div>
 
-              <div className="lg:col-span-1">
+              <div className="lg:col-span-1 space-y-6">
+                {isRentalContract && (
+                  <RentalFiscalClassificationCard
+                    contract={contract}
+                    onUpdated={(next) => setContract(next)}
+                  />
+                )}
                 <div className="bg-card rounded-xl border border-border p-6 shadow-sm sticky top-6">
                   <h3 className="text-lg font-bold text-foreground mb-6 flex items-center gap-2">
                     <History className="w-5 h-5 text-primary-600" />

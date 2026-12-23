@@ -359,6 +359,8 @@ func (h *ContractHandler) Update(c *gin.Context) {
 			response.Unauthorized(c, err.Error())
 		case errors.Is(err, service.ErrContractLockedForSignature), errors.Is(err, contract.ErrConcurrentModification):
 			response.Conflict(c, err.Error())
+		case errors.Is(err, contract.ErrInvalidRentalFiscalCode), errors.Is(err, contract.ErrFiscalClassificationRequiresRental):
+			response.ValidationError(c, err.Error())
 		default:
 			response.InternalError(c, err)
 		}
@@ -366,6 +368,39 @@ func (h *ContractHandler) Update(c *gin.Context) {
 	}
 
 	response.Success(c, "Contract updated successfully", updated)
+}
+
+// UpdateFiscalClassification atualiza os metadados fiscais (código 99.03.xx e
+// flag de serviço misto com ISSQN) de contratos de locação, mesmo assinados.
+func (h *ContractHandler) UpdateFiscalClassification(c *gin.Context) {
+	id := c.Param("id")
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	var req contract.UpdateContractFiscalRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+	if !h.enforceContractBrokerScope(c, tenantID, id) {
+		return
+	}
+	updated, err := h.service.UpdateContractFiscalClassification(c.Request.Context(), tenantID, id, &req)
+	if err != nil {
+		switch {
+		case err.Error() == "contract not found":
+			response.NotFound(c, err.Error())
+		case errors.Is(err, contract.ErrConcurrentModification):
+			response.Conflict(c, err.Error())
+		case errors.Is(err, contract.ErrInvalidRentalFiscalCode), errors.Is(err, contract.ErrFiscalClassificationRequiresRental):
+			response.ValidationError(c, err.Error())
+		default:
+			response.InternalError(c, err)
+		}
+		return
+	}
+	response.Success(c, "Contract fiscal classification updated successfully", updated)
 }
 
 // Regenerate replaces the unsigned draft while retaining its previous version.

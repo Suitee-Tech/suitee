@@ -631,6 +631,21 @@ func (s *ContractService) CreateContract(ctx context.Context, tenantID string, r
 	c.AutoAdjust = req.AutoAdjust
 	c.NextAdjustment = req.NextAdjustment
 	c.SaleDimobKind = strings.TrimSpace(req.SaleDimobKind)
+	if trimmedFiscal := strings.TrimSpace(req.RentalFiscalCode); trimmedFiscal != "" {
+		if c.Type != contract.TypeLocacao {
+			return nil, contract.ErrFiscalClassificationRequiresRental
+		}
+		if !contract.IsValidRentalFiscalCode(trimmedFiscal) {
+			return nil, contract.ErrInvalidRentalFiscalCode
+		}
+		c.RentalFiscalCode = trimmedFiscal
+	}
+	if req.HasMixedISSQNService {
+		if c.Type != contract.TypeLocacao {
+			return nil, contract.ErrFiscalClassificationRequiresRental
+		}
+		c.HasMixedISSQNService = true
+	}
 
 	if err := s.contractRepo.Create(ctx, c); err != nil {
 		return nil, err
@@ -1276,6 +1291,30 @@ func (s *ContractService) UpdateContract(ctx context.Context, tenantID, id strin
 	if strings.TrimSpace(req.SaleDimobKind) != "" {
 		c.SaleDimobKind = strings.TrimSpace(req.SaleDimobKind)
 	}
+	if strings.TrimSpace(req.RentalFiscalCode) != "" {
+		effectiveType := c.Type
+		if req.Type != "" {
+			effectiveType = req.Type
+		}
+		if effectiveType != contract.TypeLocacao {
+			return nil, contract.ErrFiscalClassificationRequiresRental
+		}
+		trimmedFiscal := strings.TrimSpace(req.RentalFiscalCode)
+		if !contract.IsValidRentalFiscalCode(trimmedFiscal) {
+			return nil, contract.ErrInvalidRentalFiscalCode
+		}
+		c.RentalFiscalCode = trimmedFiscal
+	}
+	if req.HasMixedISSQNService {
+		effectiveType := c.Type
+		if req.Type != "" {
+			effectiveType = req.Type
+		}
+		if effectiveType != contract.TypeLocacao {
+			return nil, contract.ErrFiscalClassificationRequiresRental
+		}
+		c.HasMixedISSQNService = true
+	}
 	if req.Content != "" {
 		c.Content = req.Content
 	}
@@ -1316,6 +1355,44 @@ func (s *ContractService) UpdateContract(ctx context.Context, tenantID, id strin
 
 func (s *ContractService) DeleteContract(ctx context.Context, tenantID, id string) error {
 	return s.contractRepo.Delete(ctx, id, tenantID)
+}
+
+// UpdateContractFiscalClassification atualiza apenas a classificação fiscal
+// (código 99.03.xx e flag de serviço misto com ISSQN) de contratos de locação,
+// mesmo quando já assinados/ativos — não altera texto, partes nem assinatura.
+func (s *ContractService) UpdateContractFiscalClassification(
+	ctx context.Context,
+	tenantID, id string,
+	req *contract.UpdateContractFiscalRequest,
+) (*contract.Contract, error) {
+	if req == nil {
+		return nil, contract.ErrInvalidRentalFiscalCode
+	}
+	c, err := s.contractRepo.GetByID(ctx, id, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	if c == nil || c.TenantID != tenantID {
+		return nil, errors.New("contract not found")
+	}
+	if c.Type != contract.TypeLocacao {
+		return nil, contract.ErrFiscalClassificationRequiresRental
+	}
+	expectedUpdatedAt := c.UpdatedAt
+	if req.RentalFiscalCode != nil {
+		trimmed := strings.TrimSpace(*req.RentalFiscalCode)
+		if !contract.IsValidRentalFiscalCode(trimmed) {
+			return nil, contract.ErrInvalidRentalFiscalCode
+		}
+		c.RentalFiscalCode = trimmed
+	}
+	if req.HasMixedISSQNService != nil {
+		c.HasMixedISSQNService = *req.HasMixedISSQNService
+	}
+	if err := s.contractRepo.UpdateIfUnchanged(ctx, c, expectedUpdatedAt); err != nil {
+		return nil, err
+	}
+	return c, nil
 }
 
 // SendForSignatureRequest is the operator-supplied configuration for kicking

@@ -13,7 +13,7 @@ Leia também os [Termos de Uso](/terms), que regulam o acesso e a utilização d
 O produto é oferecido por **61.343.036 Ginaldo Laranjeiras Junior**, empresário individual, inscrito no CNPJ sob nº **61.343.036/0001-62**. O nome do produto é uma designação comercial e não altera a razão social do fornecedor.
 
 - **Endereço cadastral:** Rua Emílio de Sousa Docca, nº 834, Vila Santa Catarina, São Paulo/SP, CEP 04379-028.
-- **Canal de contato e privacidade:** ginaldolaranjeiras@gmail.com · (11) 2089-7534.
+- **Canal de contato e privacidade:** suporte@suitee.com.br · (11) 2089-7534.
 
 O canal acima recebe solicitações de titulares e dúvidas sobre privacidade.
 
@@ -118,6 +118,6 @@ Podemos atualizar esta Política para refletir mudanças legais ou do produto. M
 
 ## 14. Contato
 
-Para exercer direitos ou esclarecer dúvidas sobre dados tratados pelo fornecedor, contate **61.343.036 Ginaldo Laranjeiras Junior**, CNPJ **61.343.036/0001-62**, pelo e-mail **ginaldolaranjeiras@gmail.com** ou telefone **(11) 2089-7534**. Para dados inseridos por uma imobiliária ou outro cliente, o pedido também pode ser encaminhado a esse controlador.
+Para exercer direitos ou esclarecer dúvidas sobre dados tratados pelo fornecedor, contate **61.343.036 Ginaldo Laranjeiras Junior**, CNPJ **61.343.036/0001-62**, pelo e-mail **suporte@suitee.com.br** ou telefone **(11) 2089-7534**. Para dados inseridos por uma imobiliária ou outro cliente, o pedido também pode ser encaminhado a esse controlador.
 
 Esta Política considera a Lei nº 13.709/2018 (LGPD), a Lei nº 12.965/2014 (Marco Civil da Internet) quando aplicável, e os regulamentos pertinentes da ANPD.

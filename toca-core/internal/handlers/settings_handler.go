@@ -96,7 +96,7 @@ func (h *SettingsHandler) UpdateCompanySettings(c *gin.Context) {
 		return
 	}
 	if err := h.settingsService.PatchCompanySettings(c.Request.Context(), tenantID, &patch); err != nil {
-		if errors.Is(err, service.ErrInvalidTimezone) {
+		if errors.Is(err, service.ErrInvalidTimezone) || errors.Is(err, service.ErrInvalidMonthlySalesGoal) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}

@@ -124,7 +124,7 @@
     "tailwindcss": "4.3.3",
     "terser": "^5.51.3",
     "typescript": "^7.0.2",
-    "vite": "8.3.5",
+    "vite": "8.3.7",
     "vite-plugin-image-optimizer": "^2.0.3",
     "vite-plugin-pwa": "^2.0.0",
     "vitest": "^4.1.12",
@@ -137,7 +137,9 @@
       "dompurify": ">=3.5.0",
       "ws": ">=8.23.0",
       "cross-spawn": ">=7.1.1",
-      "glob": ">=14.0.6"
+      "glob": ">=14.0.6",
+      "es-toolkit": ">=1.53.1",
+      "parse5": ">=8.1.1"
     },
     "patchedDependencies": {
       "eslint-plugin-jsx-a11y@6.10.2": "patches/eslint-plugin-jsx-a11y@6.10.2.patch"

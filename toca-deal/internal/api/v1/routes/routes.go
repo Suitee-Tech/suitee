@@ -343,6 +343,7 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 		contracts.GET("", auth.RequirePermission(permissionProvider, "contracts:read"), contractHandler.List)
 		contracts.GET("/:id", auth.RequirePermission(permissionProvider, "contracts:read"), contractHandler.GetByID)
 		contracts.PUT("/:id", auth.RequirePermission(permissionProvider, "contracts:write"), contractHandler.Update)
+		contracts.PATCH("/:id/fiscal-classification", auth.RequirePermission(permissionProvider, "contracts:write"), contractHandler.UpdateFiscalClassification)
 		contracts.DELETE("/:id", auth.RequirePermission(permissionProvider, "contracts:delete"), contractHandler.Delete)
 		// P0/C12: assinar é uma capacidade própria (`contracts:sign`, matriz:
 		// admin/gestor/operacoes) e não um efeito de `contracts:write`. O

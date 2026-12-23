@@ -964,7 +964,7 @@ export function LeadsProvider({
         void queryClient.removeQueries({ queryKey: ["lead"] });
       } catch (err) {
         if (isCurrent()) {
-          notifyApiError(err, "Não foi possível excluir o lead.");
+          notifyApiError(err, { context: "Excluir lead" });
         }
         throw err;
       }

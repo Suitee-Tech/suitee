@@ -102,6 +102,68 @@ export interface FiscalReportHistoryDTO {
   status: "READY" | "ERROR";
 }
 
+export interface RentalFiscalCodeInfoDTO {
+  code: string;
+  label: string;
+  description: string;
+  issqn_applicable: boolean;
+}
+
+export interface ReadinessContractItemDTO {
+  contract_id: string;
+  display_id?: string;
+  property_id?: string;
+  property_title?: string;
+  client?: string;
+  rental_fiscal_code?: string;
+  has_mixed_issqn_service: boolean;
+  status: "ok" | "missing_code" | "mixed_service";
+}
+
+export interface ReadinessChargeItemDTO {
+  charge_id: string;
+  contract_id?: string;
+  reference_month?: string;
+  description?: string;
+  amount: number;
+  reason: string;
+}
+
+export interface ReadinessPFOwnerItemDTO {
+  owner_id: string;
+  owner_name: string;
+  document_masked: string;
+  annual_gross_rent: number;
+  distinct_properties: number;
+  status: "above_threshold" | "approaching" | "below_threshold";
+}
+
+export interface NfseReadiness2027DTO {
+  year: number;
+  effective_date: string;
+  summary: {
+    total_rental_contracts: number;
+    classified_contracts: number;
+    missing_fiscal_code: number;
+    mixed_service_contracts: number;
+    charges_missing_breakdown: number;
+    pf_owners_evaluated: number;
+    pf_owners_above_threshold: number;
+    pf_owners_approaching: number;
+  };
+  code_catalog: RentalFiscalCodeInfoDTO[];
+  rental_contracts: ReadinessContractItemDTO[];
+  unseparated_charges: ReadinessChargeItemDTO[];
+  pf_owners_watch: ReadinessPFOwnerItemDTO[];
+  data_sources: {
+    deals_loaded: boolean;
+    crm_loaded: boolean;
+    charges_loaded: boolean;
+  };
+  warnings?: string[];
+  disclaimer: string;
+}
+
 class FiscalService {
   private readonly baseUrl = "/fiscal";
 
@@ -110,6 +172,16 @@ class FiscalService {
     if (year) params.year = String(year);
     const response = await api.get<{ data: FiscalDeadlineDTO[] }>(
       `${this.baseUrl}/calendar`,
+      { params },
+    );
+    return response.data;
+  }
+
+  async getReadiness2027(year?: number) {
+    const params: Record<string, string> = {};
+    if (year) params.year = String(year);
+    const response = await api.get<{ data: NfseReadiness2027DTO }>(
+      `${this.baseUrl}/readiness-2027`,
       { params },
     );
     return response.data;

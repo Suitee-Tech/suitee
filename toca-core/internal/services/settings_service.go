@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/url"
 	"os"
@@ -105,6 +106,16 @@ const DefaultTimezone = "America/Sao_Paulo"
 // silêncio e o operador acharia que configurou.
 var ErrInvalidTimezone = errors.New("invalid timezone")
 
+// ErrInvalidMonthlySalesGoal recusa metas negativas ou não finitas.
+var ErrInvalidMonthlySalesGoal = errors.New("monthly sales goal must be a non-negative finite number")
+
+func validateMonthlySalesGoal(value float64) error {
+	if math.IsNaN(value) || math.IsInf(value, 0) || value < 0 {
+		return fmt.Errorf("%w: %v", ErrInvalidMonthlySalesGoal, value)
+	}
+	return nil
+}
+
 func normalizeTimezone(value string) (string, error) {
 	trimmed := strings.TrimSpace(value)
 	if trimmed == "" {
@@ -137,6 +148,14 @@ func (s *SettingsService) UpdateCompanySettings(ctx context.Context, tenantID st
 		return err
 	}
 	req.Timezone = normalized
+	if req.MonthlySalesGoal != nil {
+		if err := validateMonthlySalesGoal(*req.MonthlySalesGoal); err != nil {
+			return err
+		}
+		if *req.MonthlySalesGoal == 0 {
+			req.MonthlySalesGoal = nil
+		}
+	}
 	if idStr, ok := req.ID.(string); ok && idStr == "" {
 		req.ID = nil
 	}
@@ -158,6 +177,11 @@ func (s *SettingsService) PatchCompanySettings(ctx context.Context, tenantID str
 			return err
 		}
 		normalizedTimezone = normalized
+	}
+	if patch.MonthlySalesGoal != nil {
+		if err := validateMonthlySalesGoal(*patch.MonthlySalesGoal); err != nil {
+			return err
+		}
 	}
 
 	existing, err := s.companyRepo.GetByTenantID(ctx, tenantID)
@@ -209,6 +233,14 @@ func (s *SettingsService) PatchCompanySettings(ctx context.Context, tenantID str
 	}
 	if patch.CompactTables != nil {
 		existing.CompactTables = *patch.CompactTables
+	}
+	if patch.MonthlySalesGoal != nil {
+		if *patch.MonthlySalesGoal == 0 {
+			existing.MonthlySalesGoal = nil
+		} else {
+			v := *patch.MonthlySalesGoal
+			existing.MonthlySalesGoal = &v
+		}
 	}
 
 	return s.companyRepo.Upsert(ctx, existing)

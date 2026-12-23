@@ -189,8 +189,64 @@ func (s *FiscalService) ListNfse(ctx context.Context, tenantID, referenceMonth, 
 // autoridade e links (danfe/xml) e marca ISSUED; falha marca ERROR e devolve
 // o erro tipado para o operador corrigir/reemitir. Sem provedor (legado),
 // a nota é emitida localmente como antes.
+// IssueNfseOptions agrupa os campos da emissão de NFS-e (incluindo os campos
+// da NFS-e nacional de locação — Grupo 99.03, LC 214/2025).
+type IssueNfseOptions struct {
+	ReferenceMonth      string
+	RecipientID         string
+	RecipientDocument   string
+	IssuerDocument      string
+	ContractID          string
+	ChargeID            string
+	PropertyID          string
+	CTribNac            string
+	ISSQNApplicable     *bool
+	Amount              float64
+	TaxableAmount       float64
+	ReimbursementAmount float64
+	IBSAmount           float64
+	CBSAmount           float64
+	ServiceDescription  string
+}
+
+// IssueNfse mantém a assinatura legada delegando para IssueNfseWithOptions.
 func (s *FiscalService) IssueNfse(ctx context.Context, tenantID, referenceMonth, recipientID string, amount float64, serviceDescription string) (*fiscal.Nfse, error) {
-	nfse := fiscal.NewNfse(tenantID, referenceMonth, recipientID, amount, serviceDescription)
+	return s.IssueNfseWithOptions(ctx, tenantID, IssueNfseOptions{
+		ReferenceMonth:     referenceMonth,
+		RecipientID:        recipientID,
+		Amount:             amount,
+		ServiceDescription: serviceDescription,
+	})
+}
+
+// IssueNfseWithOptions emite a NFS-e do mês propagando documento do tomador e
+// metadados do Grupo 99.03 (sem ISSQN). Com provedor (P1-05): grava rascunho →
+// chama provedor → marca ISSUED ou ERROR auditável. Sem provedor (legado), a
+// nota nasce emitida localmente.
+func (s *FiscalService) IssueNfseWithOptions(ctx context.Context, tenantID string, opts IssueNfseOptions) (*fiscal.Nfse, error) {
+	ctrib := strings.TrimSpace(opts.CTribNac)
+	if !fiscal.IsValidRentalCTribNac(ctrib) {
+		return nil, fiscal.ErrInvalidCTribNac
+	}
+
+	nfse := fiscal.NewNfse(tenantID, opts.ReferenceMonth, opts.RecipientID, opts.Amount, opts.ServiceDescription)
+	nfse.RecipientDocument = strings.TrimSpace(opts.RecipientDocument)
+	nfse.IssuerDocument = strings.TrimSpace(opts.IssuerDocument)
+	nfse.ContractID = strings.TrimSpace(opts.ContractID)
+	nfse.ChargeID = strings.TrimSpace(opts.ChargeID)
+	nfse.PropertyID = strings.TrimSpace(opts.PropertyID)
+	nfse.CTribNac = ctrib
+	nfse.TaxableAmount = opts.TaxableAmount
+	nfse.ReimbursementAmount = opts.ReimbursementAmount
+	nfse.IBSAmount = opts.IBSAmount
+	nfse.CBSAmount = opts.CBSAmount
+	if opts.ISSQNApplicable != nil {
+		v := *opts.ISSQNApplicable
+		nfse.ISSQNApplicable = &v
+	} else if fiscal.IsGroup99CTribNac(ctrib) {
+		issqn := false
+		nfse.ISSQNApplicable = &issqn
+	}
 
 	if s.nfseProvider == nil {
 		// Legado: sem provedor a nota nasce emitida localmente (mesma
@@ -205,12 +261,23 @@ func (s *FiscalService) IssueNfse(ctx context.Context, tenantID, referenceMonth,
 			return nil, err
 		}
 		receipt, err := s.nfseProvider.IssueNfse(ctx, providers.NfseIssueInput{
-			TenantID:           tenantID,
-			ReferenceMonth:     referenceMonth,
-			RecipientName:      recipientID,
-			AmountCents:        int64(math.Round(amount * 100)),
-			ServiceDescription: serviceDescription,
-			IdempotencyKey:     nfse.ID,
+			TenantID:                 tenantID,
+			ReferenceMonth:           opts.ReferenceMonth,
+			RecipientName:            opts.RecipientID,
+			RecipientDocument:        nfse.RecipientDocument,
+			IssuerDocument:           nfse.IssuerDocument,
+			ContractID:               nfse.ContractID,
+			ChargeID:                 nfse.ChargeID,
+			PropertyID:               nfse.PropertyID,
+			CTribNac:                 nfse.CTribNac,
+			ISSQNApplicable:          nfse.ISSQNApplicable,
+			AmountCents:              int64(math.Round(opts.Amount * 100)),
+			TaxableAmountCents:       int64(math.Round(opts.TaxableAmount * 100)),
+			ReimbursementAmountCents: int64(math.Round(opts.ReimbursementAmount * 100)),
+			IBSAmountCents:           int64(math.Round(opts.IBSAmount * 100)),
+			CBSAmountCents:           int64(math.Round(opts.CBSAmount * 100)),
+			ServiceDescription:       opts.ServiceDescription,
+			IdempotencyKey:           nfse.ID,
 		})
 		if err != nil {
 			nfse.Status = fiscal.NfseStatusError
@@ -218,9 +285,9 @@ func (s *FiscalService) IssueNfse(ctx context.Context, tenantID, referenceMonth,
 			if saveErr := s.repo.SaveNfse(ctx, nfse); saveErr != nil {
 				return nil, fmt.Errorf("nfse provider failed (%v) and error state could not be saved: %w", err, saveErr)
 			}
-			history := fiscal.NewReportHistory(tenantID, "NFSE", fmt.Sprintf("NFS-e %s/%s — falha de emissão no provedor", referenceMonth, recipientID), err.Error())
+			history := fiscal.NewReportHistory(tenantID, "NFSE", fmt.Sprintf("NFS-e %s/%s — falha de emissão no provedor", opts.ReferenceMonth, opts.RecipientID), err.Error())
 			_ = s.repo.SaveReport(ctx, history)
-			return nfse, fmt.Errorf("nfse provider rejected/unavailable for %s/%s: %w", referenceMonth, recipientID, err)
+			return nfse, fmt.Errorf("nfse provider rejected/unavailable for %s/%s: %w", opts.ReferenceMonth, opts.RecipientID, err)
 		}
 		nfse.Number = receipt.AuthorityNumber
 		nfse.PDFURL = receipt.AuthorityURL
@@ -236,7 +303,7 @@ func (s *FiscalService) IssueNfse(ctx context.Context, tenantID, referenceMonth,
 	}
 
 	// Save to report history — o recibo do provedor traz o link da DANFE.
-	history := fiscal.NewReportHistory(tenantID, "NFSE", fmt.Sprintf("NFS-e #%s - %s", nfse.Number, referenceMonth), nfse.PDFURL)
+	history := fiscal.NewReportHistory(tenantID, "NFSE", fmt.Sprintf("NFS-e #%s - %s", nfse.Number, opts.ReferenceMonth), nfse.PDFURL)
 	_ = s.repo.SaveReport(ctx, history)
 
 	return nfse, nil

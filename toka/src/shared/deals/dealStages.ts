@@ -101,3 +101,37 @@ export function getStageMetaByLabel(label: string): StageMeta | undefined {
 
 export const MAIN_STAGE_METAS: readonly StageMeta[] = MAIN_STAGES.map(getStageMeta);
 export const ALL_STAGE_METAS: readonly StageMeta[] = [...MAIN_STAGE_METAS, STAGE_META.CANCELLED];
+
+export const PROGRESS_STAGES = [
+  "Em Negociação",
+  "Proposta",
+  "Análise",
+  "Contrato",
+] as const;
+
+export function getDealNextStep(stage: string, allSignersSigned?: boolean): string {
+  switch (stage) {
+    case "Em Negociação":
+      return "Registrar ou enviar proposta";
+    case "Proposta":
+      return "Aguardando aceite das partes";
+    case "Análise":
+      return "Validar documentos para minuta";
+    case "Contrato":
+      return allSignersSigned
+        ? "Contrato assinado — pronto para concluir"
+        : "Aguardando assinaturas digitais";
+    case "Concluído":
+      return "Negócio concluído";
+    case "Perdido":
+      return "Negócio cancelado";
+    default:
+      return "Acompanhar andamento na esteira";
+  }
+}
+
+export function getDealProgressStepCount(stage: string): number {
+  if (stage === "Concluído") return PROGRESS_STAGES.length;
+  const idx = PROGRESS_STAGES.indexOf(stage as (typeof PROGRESS_STAGES)[number]);
+  return idx >= 0 ? idx + 1 : 0;
+}

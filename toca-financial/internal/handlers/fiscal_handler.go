@@ -320,10 +320,21 @@ func (h *FiscalHandler) ListNfse(c *gin.Context) {
 }
 
 type IssueNfseRequest struct {
-	ReferenceMonth     string  `json:"reference_month" binding:"required"`
-	RecipientID        string  `json:"recipient_id" binding:"required"`
-	Amount             float64 `json:"amount" binding:"required,gt=0"`
-	ServiceDescription string  `json:"service_description" binding:"required"`
+	ReferenceMonth      string  `json:"reference_month" binding:"required"`
+	RecipientID         string  `json:"recipient_id" binding:"required"`
+	RecipientDocument   string  `json:"recipient_document"`
+	IssuerDocument      string  `json:"issuer_document"`
+	ContractID          string  `json:"contract_id"`
+	ChargeID            string  `json:"charge_id"`
+	PropertyID          string  `json:"property_id"`
+	CTribNac            string  `json:"c_trib_nac"`
+	ISSQNApplicable     *bool   `json:"issqn_applicable"`
+	Amount              float64 `json:"amount" binding:"required,gt=0"`
+	TaxableAmount       float64 `json:"taxable_amount"`
+	ReimbursementAmount float64 `json:"reimbursement_amount"`
+	IBSAmount           float64 `json:"ibs_amount"`
+	CBSAmount           float64 `json:"cbs_amount"`
+	ServiceDescription  string  `json:"service_description" binding:"required"`
 }
 
 // IssueNfse godoc
@@ -351,13 +362,50 @@ func (h *FiscalHandler) IssueNfse(c *gin.Context) {
 		return
 	}
 
-	nfse, err := h.service.IssueNfse(c.Request.Context(), tenantID, req.ReferenceMonth, req.RecipientID, req.Amount, req.ServiceDescription)
+	nfse, err := h.service.IssueNfseWithOptions(c.Request.Context(), tenantID, service.IssueNfseOptions{
+		ReferenceMonth:      req.ReferenceMonth,
+		RecipientID:         req.RecipientID,
+		RecipientDocument:   req.RecipientDocument,
+		IssuerDocument:      req.IssuerDocument,
+		ContractID:          req.ContractID,
+		ChargeID:            req.ChargeID,
+		PropertyID:          req.PropertyID,
+		CTribNac:            req.CTribNac,
+		ISSQNApplicable:     req.ISSQNApplicable,
+		Amount:              req.Amount,
+		TaxableAmount:       req.TaxableAmount,
+		ReimbursementAmount: req.ReimbursementAmount,
+		IBSAmount:           req.IBSAmount,
+		CBSAmount:           req.CBSAmount,
+		ServiceDescription:  req.ServiceDescription,
+	})
 	if err != nil {
+		if errors.Is(err, fiscal.ErrInvalidCTribNac) {
+			response.ValidationError(c, err.Error())
+			return
+		}
 		respondInternalError(c, err)
 		return
 	}
 
 	response.Created(c, "NFS-e issued successfully", nfse)
+}
+
+// GetReadiness2027 devolve o diagnóstico informativo de preparação para a
+// NFS-e de locação em 2027 (Ato Conjunto RFB/CGIBS nº 7/2026 e LC 214/2025).
+func (h *FiscalHandler) GetReadiness2027(c *gin.Context) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	year, _ := strconv.Atoi(c.Query("year"))
+	report, err := h.service.GetReadiness2027(c.Request.Context(), tenantID, year)
+	if err != nil {
+		respondInternalError(c, err)
+		return
+	}
+	response.Success(c, "NFS-e 2027 readiness retrieved successfully", report)
 }
 
 // ── Informes ──

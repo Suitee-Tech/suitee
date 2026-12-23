@@ -1084,6 +1084,7 @@ describe("Suitee IA UI/UX & Accessibility Contracts", () => {
     vi.spyOn(aiService, "listMessages").mockResolvedValue([
       {
         id: "m1",
+        tenant_id: "t1",
         conversation_id: "conv-retry-ui",
         role: "assistant",
         content: actionBlock,

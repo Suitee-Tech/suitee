@@ -10,6 +10,7 @@ import { Button } from "../ui/button";
 import { ResponsiveTable } from "../ui/responsive-table";
 import { Progress } from "../ui/progress";
 import { PlanCard, money, planPeriod } from "../components/subscription/PlanCard";
+import { SuiteeContactChannels } from "../components/SuiteeContactChannels";
 import { CancelSubscriptionDialog } from "../components/subscription/CancelSubscriptionDialog";
 import { ChangePlanDialog } from "../components/subscription/ChangePlanDialog";
 import { PaymentMethodPanel } from "../components/subscription/PaymentMethodPanel";
@@ -702,6 +703,8 @@ export function Subscription() {
               ]}
             /><p className="mt-3 text-xs text-muted-foreground">Últimos 100 pagamentos confirmados.</p></div>}
           </section>
+
+          <SuiteeContactChannels variant="grid" />
         </>}
       </div>
       {confirmationDialog}

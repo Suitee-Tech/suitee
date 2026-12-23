@@ -9,7 +9,7 @@ Estes Termos regulam o acesso e o uso do produto **Suitee IA**. Leia-os antes de
 **Suitee IA** é o nome do produto e serviço digital. Não é uma pessoa jurídica distinta nem a razão social do fornecedor. O produto é oferecido por **61.343.036 Ginaldo Laranjeiras Junior**, empresário individual, CNPJ **61.343.036/0001-62**.
 
 - **Endereço cadastral:** Rua Emílio de Sousa Docca, nº 834, Vila Santa Catarina, São Paulo/SP, CEP 04379-028.
-- **Contato:** ginaldolaranjeiras@gmail.com · (11) 2089-7534.
+- **Contato:** suporte@suitee.com.br · (11) 2089-7534.
 
 ## 2. Quem usa o serviço
 
@@ -79,4 +79,4 @@ O fornecedor pode atualizar estes Termos para refletir alterações no produto, 
 
 Estes Termos são regidos pelas leis da República Federativa do Brasil. Eventual foro será definido conforme a legislação aplicável, preservadas as regras de competência e os direitos de consumidores.
 
-Dúvidas, reclamações, cancelamento ou solicitações relacionadas ao produto podem ser encaminhados a **61.343.036 Ginaldo Laranjeiras Junior**, CNPJ **61.343.036/0001-62**, pelo e-mail **ginaldolaranjeiras@gmail.com** ou telefone **(11) 2089-7534**.
+Dúvidas, reclamações, cancelamento ou solicitações relacionadas ao produto podem ser encaminhados a **61.343.036 Ginaldo Laranjeiras Junior**, CNPJ **61.343.036/0001-62**, pelo e-mail **suporte@suitee.com.br** ou telefone **(11) 2089-7534**.

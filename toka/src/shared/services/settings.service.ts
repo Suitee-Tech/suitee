@@ -77,6 +77,8 @@ export interface CompanySettings {
   currency: string;
   autoSave: boolean;
   compactTables: boolean;
+  /** Meta mensal de VGV da imobiliária (0/ausente = sem meta configurada). */
+  monthlySalesGoal?: number | null;
 }
 
 export interface AppearanceSettings {

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { Badge } from "../../ui/badge";
 import { Button } from "../../ui/button";
+import { SUITEE_COMMERCIAL_EMAIL, buildMailtoHref } from "../../config/contact";
 import { planAddsBenefits, planRemovesBenefits, type PlatformPlan, type PlatformSubscription } from "../../services/platformSubscription.service";
 import { formatISODateBR } from "../../utils/format";
 
@@ -40,7 +41,7 @@ export function PlanCard({ plan, trialDays, monthlyPlan, state, entitled: resolv
         ];
     const copyContactEmail = () => {
       if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-        void navigator.clipboard.writeText("comercial@suitee.com.br").then(() => {
+        void navigator.clipboard.writeText(SUITEE_COMMERCIAL_EMAIL).then(() => {
           setCopiedContact(true);
           window.setTimeout(() => setCopiedContact(false), 2500);
         }).catch(() => undefined);
@@ -64,7 +65,7 @@ export function PlanCard({ plan, trialDays, monthlyPlan, state, entitled: resolv
         </ul>
         <div className="mt-auto space-y-2 pt-6">
           <Button className="w-full" variant="outline" asChild>
-            <a href="mailto:comercial@suitee.com.br?subject=Plano%20Enterprise%20Suitee">
+            <a href={buildMailtoHref(SUITEE_COMMERCIAL_EMAIL, "Plano Enterprise Suitee")}>
               Falar com consultor
             </a>
           </Button>
@@ -74,7 +75,7 @@ export function PlanCard({ plan, trialDays, monthlyPlan, state, entitled: resolv
             className="flex w-full items-center justify-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
           >
             <Copy className="h-3 w-3" />
-            {copiedContact ? "E-mail copiado: comercial@suitee.com.br" : "comercial@suitee.com.br"}
+            {copiedContact ? `E-mail copiado: ${SUITEE_COMMERCIAL_EMAIL}` : SUITEE_COMMERCIAL_EMAIL}
           </button>
           <p className="text-xs text-muted-foreground">
             Atendimento direto para redes acima de 20 membros ou com domínio próprio no site.

@@ -2,6 +2,12 @@
 
 **Plataforma moderna de gestão imobiliária baseada em microsserviços.**
 
+<p>
+  <a href="https://buymeacoffee.com/oginoino">
+    <img src="./docs/assets/buymeacoffee-button.png" alt="Buy me a coffee" height="40" />
+  </a>
+</p>
+
 ![Fluxo principal do Suitee — Painel, CRM, Imóveis, Esteira Digital, Portal do Cliente, Assinatura Eletrônica e Financeiro](./docs/assets/suitee-main-flow-10s.gif)
 
 *Captura de 10 segundos do fluxo principal: painel executivo, CRM de leads, portfólio de imóveis, agenda, esteira digital com proposta e comissão, portal do cliente, assinatura eletrônica (Documenso) e painel financeiro.*
@@ -281,3 +287,21 @@ Para adicionar uma nova funcionalidade:
 4. Gere a documentação Swagger (`swag init`).
 5. Atualize o `docker-compose.yml` se houver novas dependências de infraestrutura ou variáveis.
 6. Atualize as rotas no **Gateway**.
+
+## ☕ Apoie o projeto
+
+Se o **Suitee** ajudou você, sua equipe ou inspirou algum projeto, considere apoiar o desenvolvimento contínuo pagando um café:
+
+<p>
+  <a href="https://buymeacoffee.com/oginoino">
+    <img src="./docs/assets/buymeacoffee-button.png" alt="Buy me a coffee" height="48" />
+  </a>
+</p>
+
+<p>
+  <a href="https://buymeacoffee.com/oginoino">
+    <img src="./docs/assets/buymeacoffee-qr.jpg" alt="QR Code Buy me a coffee — oginoino" width="200" />
+  </a>
+</p>
+
+Ou acesse diretamente: [buymeacoffee.com/oginoino](https://buymeacoffee.com/oginoino)

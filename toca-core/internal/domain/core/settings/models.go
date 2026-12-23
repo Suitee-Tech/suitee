@@ -33,8 +33,9 @@ type CompanySettings struct {
 	// sem ele o sistema usaria o dia UTC e uma baixa às 22h em Brasília cairia
 	// no dia seguinte. Vazio = padrão do ambiente (America/Sao_Paulo).
 	Timezone      string `json:"timezone,omitempty" bson:"timezone,omitempty"`
-	AutoSave      bool   `json:"autoSave" bson:"auto_save"`
-	CompactTables bool   `json:"compactTables" bson:"compact_tables"`
+	AutoSave         bool     `json:"autoSave" bson:"auto_save"`
+	CompactTables    bool     `json:"compactTables" bson:"compact_tables"`
+	MonthlySalesGoal *float64 `json:"monthlySalesGoal,omitempty" bson:"monthly_sales_goal,omitempty"`
 }
 
 // CompanySettingsPatch carrega campos opcionais para atualização parcial de
@@ -51,8 +52,9 @@ type CompanySettingsPatch struct {
 	LogoURL       *string        `json:"logoPreview"`
 	Currency      *string        `json:"currency"`
 	Timezone      *string        `json:"timezone"`
-	AutoSave      *bool          `json:"autoSave"`
-	CompactTables *bool          `json:"compactTables"`
+	AutoSave         *bool          `json:"autoSave"`
+	CompactTables    *bool          `json:"compactTables"`
+	MonthlySalesGoal *float64       `json:"monthlySalesGoal"`
 }
 
 type AppearanceSettings struct {

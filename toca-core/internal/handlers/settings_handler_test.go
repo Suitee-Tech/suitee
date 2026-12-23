@@ -451,3 +451,80 @@ func TestSettingsHandler_InternalRoutes_PropagateTenantContextForRLS(t *testing.
 		t.Fatalf("notification-settings: code=%d sawTenant=%q body=%s", recNotif.Code, notifRepo.sawTenant, recNotif.Body.String())
 	}
 }
+
+type statefulCompanyRepo struct {
+	stored *settings.CompanySettings
+}
+
+func (r *statefulCompanyRepo) GetByTenantID(context.Context, string) (*settings.CompanySettings, error) {
+	if r.stored == nil {
+		return nil, nil
+	}
+	copyVal := *r.stored
+	if r.stored.MonthlySalesGoal != nil {
+		goal := *r.stored.MonthlySalesGoal
+		copyVal.MonthlySalesGoal = &goal
+	}
+	return &copyVal, nil
+}
+
+func (r *statefulCompanyRepo) Upsert(_ context.Context, s *settings.CompanySettings) error {
+	copyVal := *s
+	if s.MonthlySalesGoal != nil {
+		goal := *s.MonthlySalesGoal
+		copyVal.MonthlySalesGoal = &goal
+	}
+	r.stored = &copyVal
+	return nil
+}
+
+func TestSettingsHandler_UpdateCompanySettings_MonthlySalesGoal(t *testing.T) {
+	repo := &statefulCompanyRepo{}
+	svc := service.NewSettingsService(repo, fakeAppearanceRepo{}, &fakePermissionsRepo{}, fakeNotificationRepo{}, newFakeWebhookRepo(), newFakeAPIKeyRepo(), nil)
+	r := newSettingsRouter(NewSettingsHandler(svc), tenantTeste)
+
+	// Rejeita meta negativa com 400.
+	negReq := httptest.NewRequest(http.MethodPut, "/company-settings", bytes.NewBufferString(`{"monthlySalesGoal":-500}`))
+	negReq.Header.Set("Content-Type", "application/json")
+	negRec := httptest.NewRecorder()
+	r.ServeHTTP(negRec, negReq)
+	if negRec.Code != http.StatusBadRequest {
+		t.Fatalf("esperava 400 para meta negativa, obteve %d: %s", negRec.Code, negRec.Body.String())
+	}
+
+	// Salva meta positiva.
+	saveReq := httptest.NewRequest(http.MethodPut, "/company-settings", bytes.NewBufferString(`{"monthlySalesGoal":2500000}`))
+	saveReq.Header.Set("Content-Type", "application/json")
+	saveRec := httptest.NewRecorder()
+	r.ServeHTTP(saveRec, saveReq)
+	if saveRec.Code != http.StatusOK {
+		t.Fatalf("esperava 200 ao salvar meta, obteve %d: %s", saveRec.Code, saveRec.Body.String())
+	}
+	if repo.stored == nil || repo.stored.MonthlySalesGoal == nil || *repo.stored.MonthlySalesGoal != 2500000 {
+		t.Fatalf("meta não persistida corretamente: %+v", repo.stored)
+	}
+
+	// Patch parcial sem monthlySalesGoal preserva o valor salvo.
+	partialReq := httptest.NewRequest(http.MethodPut, "/company-settings", bytes.NewBufferString(`{"currency":"BRL"}`))
+	partialReq.Header.Set("Content-Type", "application/json")
+	partialRec := httptest.NewRecorder()
+	r.ServeHTTP(partialRec, partialReq)
+	if partialRec.Code != http.StatusOK {
+		t.Fatalf("esperava 200 no patch parcial, obteve %d: %s", partialRec.Code, partialRec.Body.String())
+	}
+	if repo.stored.MonthlySalesGoal == nil || *repo.stored.MonthlySalesGoal != 2500000 {
+		t.Fatalf("patch parcial apagou monthlySalesGoal: %+v", repo.stored)
+	}
+
+	// Enviar 0 limpa a meta.
+	clearReq := httptest.NewRequest(http.MethodPut, "/company-settings", bytes.NewBufferString(`{"monthlySalesGoal":0}`))
+	clearReq.Header.Set("Content-Type", "application/json")
+	clearRec := httptest.NewRecorder()
+	r.ServeHTTP(clearRec, clearReq)
+	if clearRec.Code != http.StatusOK {
+		t.Fatalf("esperava 200 ao limpar meta, obteve %d: %s", clearRec.Code, clearRec.Body.String())
+	}
+	if repo.stored.MonthlySalesGoal != nil {
+		t.Fatalf("esperava monthlySalesGoal=nil após 0, obteve %v", *repo.stored.MonthlySalesGoal)
+	}
+}

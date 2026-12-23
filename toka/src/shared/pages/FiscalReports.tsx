@@ -26,7 +26,9 @@ import {
   type DimobReportDTO,
   type GenerateDimobOptions,
   type InformeDTO,
+  type NfseReadiness2027DTO,
 } from "../services/fiscal.service";
+import { NfseReadiness2027Section } from "../components/fiscal/NfseReadiness2027Section";
 import { Button } from "../ui/button";
 import { ResponsiveTable } from "../ui/responsive-table";
 import { useOptionalAuth } from "../context/AuthContext";
@@ -171,6 +173,8 @@ export function FiscalReports() {
   const [reportTotal, setReportTotal] = useState(0);
   const [dimobStatus, setDimobStatus] = useState<DimobReportDTO | null>(null);
   const [informes, setInformes] = useState<InformeDTO[]>([]);
+  const [readiness2027, setReadiness2027] = useState<NfseReadiness2027DTO | null>(null);
+  const [loadingReadiness, setLoadingReadiness] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadingMoreReports, setLoadingMoreReports] = useState(false);
   const [generatingDimob, setGeneratingDimob] = useState(false);
@@ -192,9 +196,12 @@ export function FiscalReports() {
   const [submittingDimob, setSubmittingDimob] = useState(false);
 
   const fetchData = useCallback(async (targetYear: number, type: string, offset = 0, append = false) => {
-    if (!append) setLoading(true);
+    if (!append) {
+      setLoading(true);
+      setLoadingReadiness(true);
+    }
     try {
-      const [calendarRes, historyRes, dimobRes, informesRes] = await Promise.allSettled([
+      const [calendarRes, historyRes, dimobRes, informesRes, readinessRes] = await Promise.allSettled([
         fiscalService.getCalendar(targetYear),
         fiscalService.getReportHistory({
           limit: HISTORY_PAGE_SIZE,
@@ -204,6 +211,7 @@ export function FiscalReports() {
         }),
         fiscalService.getDimobStatus(targetYear),
         fiscalService.listInformes(targetYear),
+        fiscalService.getReadiness2027(targetYear),
       ]);
 
       if (calendarRes.status === "fulfilled") setDeadlines(calendarRes.value.data);
@@ -215,6 +223,8 @@ export function FiscalReports() {
       }
       if (dimobRes.status === "fulfilled") setDimobStatus(dimobRes.value.data);
       if (informesRes.status === "fulfilled") setInformes(informesRes.value.data ?? []);
+      if (readinessRes.status === "fulfilled") setReadiness2027(readinessRes.value.data ?? null);
+      else if (!append) setReadiness2027(null);
 
       const failed = [calendarRes, historyRes, dimobRes, informesRes].filter((r) => r.status === "rejected").length;
       if (failed === 4) {
@@ -226,6 +236,7 @@ export function FiscalReports() {
       toast.error("Erro ao carregar dados fiscais.");
     } finally {
       setLoading(false);
+      setLoadingReadiness(false);
       setLoadingMoreReports(false);
     }
   }, []);
@@ -844,6 +855,8 @@ export function FiscalReports() {
                 </div>
               </div>
             </div>
+
+            <NfseReadiness2027Section report={readiness2027} loading={loadingReadiness} />
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <div className="bg-card rounded-2xl border border-border shadow-sm p-6">
