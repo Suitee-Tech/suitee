@@ -87,8 +87,31 @@ describe("ThemeProvider (troca de empresa)", () => {
       </ThemeProvider>,
     );
 
-    await waitFor(() => expect(document.body.style.fontFamily).toContain("Inter"));
+    await waitFor(() => expect(document.body.style.fontFamily).toContain("Figtree"));
     expect(document.documentElement.style.getPropertyValue("--icon-stroke")).toBe("2");
+    expect(document.getElementById("suitee-tenant-font")).toBeNull();
+  });
+
+  it("carrega Inter sob demanda quando selecionada explicitamente", async () => {
+    mocks.useOptionalAuth.mockReturnValue({ user: { id: "u1", current_company_id: "empresa-a" } });
+    mocks.getAppearance.mockResolvedValue({
+      primaryColor: "#1C905B",
+      theme: "light",
+      fontFamily: "Inter",
+      iconStyle: "regular",
+    });
+
+    render(
+      <ThemeProvider>
+        <Probe />
+      </ThemeProvider>,
+    );
+
+    await waitFor(() => expect(document.body.style.fontFamily).toContain("Inter"));
+    await waitFor(() => {
+      const link = document.getElementById("suitee-tenant-font") as HTMLLinkElement | null;
+      expect(link?.href).toContain("Inter");
+    });
   });
 
   it("atualiza a cor primária quando o usuário troca de empresa", async () => {

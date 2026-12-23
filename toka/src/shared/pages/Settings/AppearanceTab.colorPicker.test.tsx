@@ -37,7 +37,7 @@ const baseAppearance = {
   loginBannerUrl: "",
   loginBannerSource: "",
   emailFooter: "",
-  fontFamily: "Inter",
+  fontFamily: "Figtree",
 };
 
 async function renderTab(overrides: Record<string, unknown> = {}) {

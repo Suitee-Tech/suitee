@@ -121,8 +121,10 @@ func mergeVaultStatesLocked(dst *VaultState, src *VaultState) {
 		}
 	}
 	for tok, entry := range src.ByToken {
-		if _, exists := dst.ByToken[tok]; !exists {
+		if existing, exists := dst.ByToken[tok]; !exists {
 			dst.ByToken[tok] = entry
+		} else if promoteEntryMetadata(&existing, entry.TargetEntity, entry.TargetID) {
+			dst.ByToken[tok] = existing
 		}
 	}
 	for vk, tok := range src.ByValueKey {
@@ -891,6 +893,12 @@ func (s *Session) registerLocked(kind pii.Kind, raw, targetEntity, targetID stri
 
 	normKey := string(kind) + "|" + canonicalValueKey(kind, raw)
 	if existing, ok := s.state.ByValueKey[normKey]; ok {
+		if entry, exists := s.state.ByToken[existing]; exists {
+			if promoteEntryMetadata(&entry, targetEntity, targetID) {
+				s.state.ByToken[existing] = entry
+				s.changed = true
+			}
+		}
 		return existing
 	}
 
@@ -1082,6 +1090,31 @@ func isPublicListingField(key string) bool {
 	default:
 		return false
 	}
+}
+
+func isGenericSourceEntity(entity string) bool {
+	switch strings.ToLower(strings.TrimSpace(entity)) {
+	case "", "chat", "history", "screen":
+		return true
+	default:
+		return false
+	}
+}
+
+func promoteEntryMetadata(existing *VaultEntry, incomingEntity, incomingID string) bool {
+	changed := false
+	cleanEntity := strings.TrimSpace(incomingEntity)
+	cleanID := strings.TrimSpace(incomingID)
+	if isGenericSourceEntity(existing.TargetEntity) && !isGenericSourceEntity(cleanEntity) {
+		existing.TargetEntity = cleanEntity
+		existing.TargetID = cleanID
+		changed = true
+	} else if existing.TargetID == "" && cleanID != "" &&
+		strings.EqualFold(strings.TrimSpace(existing.TargetEntity), cleanEntity) {
+		existing.TargetID = cleanID
+		changed = true
+	}
+	return changed
 }
 
 func isTechnicalIDOrRoute(val string) bool {

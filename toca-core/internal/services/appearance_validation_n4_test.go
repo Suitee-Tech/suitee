@@ -178,7 +178,7 @@ func TestValidateAppearanceFields_StorageServiceAloneIsEnough(t *testing.T) {
 
 func TestValidateAppearanceFields_FontAndIconAllowlists(t *testing.T) {
 	svc := &SettingsService{}
-	for _, font := range []string{"Inter", "DM Sans", "Poppins", "Roboto", "Nunito", "Open Sans"} {
+	for _, font := range []string{"Figtree", "Inter", "DM Sans", "Poppins", "Roboto", "Nunito", "Open Sans"} {
 		if err := svc.validateAppearanceFields(&settings.AppearanceSettings{FontFamily: font}); err != nil {
 			t.Fatalf("fonte %q deveria ser aceita: %v", font, err)
 		}

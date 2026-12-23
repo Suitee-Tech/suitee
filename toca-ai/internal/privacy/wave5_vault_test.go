@@ -92,3 +92,51 @@ func TestMaskArgsForPersistence_MasksNestedVaultTokens(t *testing.T) {
 		t.Fatalf("expected nested vault token masked to Contato com B*** C***, got %q", notes)
 	}
 }
+
+func TestSession_PromotesGenericChatSourceToDomainEntityAndCASMerge(t *testing.T) {
+	sess := NewEphemeralSession()
+
+	chatTok := sess.TokenizeText("Cadastrar contato contato@exemplo.com.br tel (11) 98888-3843", "chat", "")
+	if chatTok == "" {
+		t.Fatal("expected tokenized chat message")
+	}
+	emailEntry, err := sess.PeekRevealable("«PII:EMAIL:1»")
+	if err != nil || emailEntry.TargetEntity != "chat" {
+		t.Fatalf("expected initial chat targetEntity, got entry=%+v err=%v", emailEntry, err)
+	}
+
+	// Tool output returns same email/phone under domain entity "lead" with record ID.
+	_ = sess.TokenizeJSON(map[string]any{
+		"id":    "lead-promo-1",
+		"email": "contato@exemplo.com.br",
+		"phone": "+5511988883843",
+	}, "lead")
+	for _, tok := range []string{"«PII:EMAIL:1»", "«PII:FONE:1»"} {
+		e, err := sess.PeekRevealable(tok)
+		if err != nil {
+			t.Fatalf("PeekRevealable(%s): %v", tok, err)
+		}
+		if e.TargetEntity != "lead" || e.TargetID != "lead-promo-1" {
+			t.Fatalf("expected %s promoted to lead/lead-promo-1, got %q/%q", tok, e.TargetEntity, e.TargetID)
+		}
+	}
+
+	// Later chat mention must NOT downgrade domain entity back to "chat".
+	_ = sess.TokenizeText("Confira contato@exemplo.com.br", "chat", "")
+	e, _ := sess.PeekRevealable("«PII:EMAIL:1»")
+	if e.TargetEntity != "lead" || e.TargetID != "lead-promo-1" {
+		t.Fatalf("domain entity was downgraded to %q/%q", e.TargetEntity, e.TargetID)
+	}
+
+	// CAS merge must also promote generic entry to domain entry.
+	dst := cloneVaultState(sess.state)
+	entry := dst.ByToken["«PII:EMAIL:1»"]
+	entry.TargetEntity = "chat"
+	entry.TargetID = ""
+	dst.ByToken["«PII:EMAIL:1»"] = entry
+
+	mergeVaultStatesLocked(dst, sess.state)
+	if got := dst.ByToken["«PII:EMAIL:1»"]; got.TargetEntity != "lead" || got.TargetID != "lead-promo-1" {
+		t.Fatalf("expected CAS merge promotion to lead/lead-promo-1, got %q/%q", got.TargetEntity, got.TargetID)
+	}
+}

@@ -136,7 +136,7 @@ export const DEFAULT_THEME: ThemeSettings = {
   accentColor: "#10b981",
   sidebarStyle: "default",
   theme: "light",
-  fontFamily: "Inter",
+  fontFamily: "Figtree",
   iconStyle: "regular",
   showLogoLogin: true,
   darkModeEnabled: true,
