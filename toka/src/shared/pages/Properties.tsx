@@ -15,14 +15,6 @@ import { Property, formatPropertyAddress, PropertyStatus } from "../data";
 import { formatMoneyBR } from "../utils/format";
 
 const BUSINESS_TYPE_LABEL: Record<string, string> = { sale: "Venda", venda: "Venda", rent: "Locação", locacao: "Locação", exchange: "Permuta", permuta: "Permuta" };
-const BUSINESS_TYPE_TONE: Record<string, string> = {
-  sale: "bg-status-info-soft text-status-info border-status-info/30",
-  venda: "bg-status-info-soft text-status-info border-status-info/30",
-  rent: "bg-status-ok-soft text-status-ok border-status-ok/30",
-  locacao: "bg-status-ok-soft text-status-ok border-status-ok/30",
-  exchange: "bg-status-warning-soft text-status-warning border-status-warning/30",
-  permuta: "bg-status-warning-soft text-status-warning border-status-warning/30",
-};
 import { usePropertiesContext } from "../context/PropertiesContext";
 import { usePermissionsContext } from "../context/PermissionsContext";
 import { PropertyMap } from "../components/PropertyMap";
@@ -151,8 +143,8 @@ export function Properties() {
             </div>
           </PageHeader>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative w-full sm:w-72">
+          <div className="flex flex-wrap lg:flex-nowrap items-center gap-2">
+            <div className="relative w-full sm:w-64 lg:w-64 lg:flex-1 lg:max-w-sm">
               <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
@@ -260,105 +252,144 @@ export function Properties() {
             onSelectProperty={(p) => navigate(`/imoveis/${p.id}`)}
           />
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
-            {filtered.map((p) => (
-              <div
-                key={p.id}
-                className="text-left bg-card rounded-2xl border border-border shadow-sm overflow-hidden hover:shadow-md transition-shadow group relative"
-              >
-                <div className="aspect-[16/10] bg-muted overflow-hidden">
-                  {p.image ? (
-                    <img src={toGatewayUrl(p.image)} alt={p.title} loading="lazy" decoding="async" className="w-full h-full object-cover" />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center text-muted-foreground/60">
-                      <Building2 className="w-8 h-8" />
-                    </div>
-                  )}
-                </div>
-                <div className="p-5 space-y-2">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+            {filtered.map((p) => {
+              const salePrice = p.salePrice ?? 0;
+              const rentPrice = p.rentPrice ?? 0;
+              const primaryPrice =
+                salePrice > 0
+                  ? { label: formatMoneyBR(salePrice), suffix: "" }
+                  : rentPrice > 0
+                    ? { label: formatMoneyBR(rentPrice), suffix: "/mês" }
+                    : null;
+              const secondaryPrice =
+                salePrice > 0 && rentPrice > 0
+                  ? `Locação ${formatMoneyBR(rentPrice)}/mês`
+                  : null;
+              const businessTypes = (
+                p.availableFor && p.availableFor.length > 0
+                  ? p.availableFor
+                  : p.listingType
+                    ? [p.listingType]
+                    : []
+              ).map((t) => BUSINESS_TYPE_LABEL[String(t).toLowerCase()] || t);
+              const subtitleParts = [
+                businessTypes.length > 0 ? businessTypes.join("/") : null,
+                p.address?.neighborhood || formatPropertyAddress(p.address),
+                p.area > 0 ? `${p.area} m²` : null,
+                p.beds > 0 ? `${p.beds} ${p.beds === 1 ? "qt" : "qts"}` : null,
+              ].filter(Boolean);
+              const statusMeta = [
+                secondaryPrice,
+                businessTypes.length > 0 ? businessTypes.join(" · ") : null,
+                p.status,
+              ]
+                .filter(Boolean)
+                .join(" · ");
+
+              return (
+                <article
+                  key={p.id}
+                  onClick={() => navigate(`/imoveis/${p.id}`)}
+                  className="text-left bg-card rounded-2xl border border-border overflow-hidden hover:border-primary/30 hover:shadow-sm transition-all group relative cursor-pointer"
+                >
+                  <div className="aspect-[16/10] bg-muted overflow-hidden rounded-t-2xl">
+                    {p.image ? (
+                      <img
+                        src={toGatewayUrl(p.image)}
+                        alt={p.title}
+                        loading="lazy"
+                        decoding="async"
+                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center text-muted-foreground/60">
+                        <Building2 className="w-8 h-8" />
+                      </div>
+                    )}
+                  </div>
+                  <div className="px-4 py-3.5 space-y-1">
+                    <div className="flex items-baseline justify-between gap-3">
                       <button
                         type="button"
-                        onClick={() => navigate(`/imoveis/${p.id}`)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          navigate(`/imoveis/${p.id}`);
+                        }}
                         title={p.title}
-                        className="text-base font-bold text-foreground truncate group-hover:text-primary-600 transition-colors"
+                        className="min-w-0 flex-1 text-left text-sm font-semibold text-foreground truncate group-hover:text-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 rounded"
                       >
                         {p.title}
                       </button>
-                      <p className="text-xs text-muted-foreground truncate">
-                        {formatPropertyAddress(p.address)}
-                      </p>
+                      {primaryPrice ? (
+                        <span className="shrink-0 text-sm font-bold text-foreground tabular-nums whitespace-nowrap">
+                          {primaryPrice.label}
+                          {primaryPrice.suffix ? (
+                            <span className="text-xs font-normal text-muted-foreground">{primaryPrice.suffix}</span>
+                          ) : null}
+                        </span>
+                      ) : null}
                     </div>
-                    {p.sharedFrom?.companyName ? (
-                      <SharedBadge companyName={p.sharedFrom.companyName} />
-                    ) : null}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                    {(p.availableFor && p.availableFor.length > 0 ? p.availableFor : p.listingType ? [p.listingType] : []).map((t) => (
+                    <div className="flex items-center justify-between gap-3 min-w-0">
+                      <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                        <p className="text-xs text-muted-foreground truncate">
+                          {subtitleParts.join(" · ") || p.type}
+                        </p>
+                        {p.sharedFrom?.companyName ? (
+                          <SharedBadge companyName={p.sharedFrom.companyName} />
+                        ) : null}
+                      </div>
                       <span
-                        key={t}
-                        className={"px-2 py-0.5 rounded-md text-caption font-bold uppercase tracking-wide " + (BUSINESS_TYPE_TONE[String(t).toLowerCase()] || "bg-status-info-soft text-status-info border-status-info/30")}
+                        title={statusMeta}
+                        className="shrink-0 text-xs font-medium text-muted-foreground whitespace-nowrap"
                       >
-                        {BUSINESS_TYPE_LABEL[String(t).toLowerCase()] || t}
+                        {p.status}
                       </span>
-                    ))}
+                    </div>
                   </div>
-                  {(p.salePrice ?? 0) > 0 && (
-                    <p className="text-sm font-bold text-foreground">Venda: {formatMoneyBR(p.salePrice)}</p>
-                  )}
-                  {(p.rentPrice ?? 0) > 0 && (
-                    <p className="text-sm font-bold text-foreground">Locação: {formatMoneyBR(p.rentPrice)}<span className="text-muted-foreground font-medium">/mês</span></p>
-                  )}
-                  {(p.beds > 0 || (p.parkingSpaces ?? 0) > 0 || p.area > 0) && (
-                    <p className="text-xs text-muted-foreground">
-                      {[
-                        p.beds > 0 ? `${p.beds} ${p.beds === 1 ? "quarto" : "quartos"}` : null,
-                        (p.suites ?? 0) > 0 ? `${p.suites} ${p.suites === 1 ? "suíte" : "suítes"}` : null,
-                        (p.parkingSpaces ?? 0) > 0 ? `${p.parkingSpaces} ${p.parkingSpaces === 1 ? "vaga" : "vagas"}` : null,
-                        p.area > 0 ? `${p.area} m²` : null,
-                      ].filter(Boolean).join(" · ")}
-                    </p>
-                  )}
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="text-xs text-muted-foreground">{p.type}</span>
-                    <span className="text-xs font-bold text-foreground">{p.status}</span>
+                  <div
+                    className="absolute top-2.5 right-2.5"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`Ações para ${p.title}`}
+                          className="size-8 rounded-full bg-card/85 hover:bg-card text-foreground backdrop-blur-sm shadow-sm"
+                        >
+                          <MoreVertical className="w-4 h-4" />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem onClick={() => navigate(`/imoveis/${p.id}`)}>
+                          Abrir detalhes
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onClick={async () => {
+                            if (!canWrite) return;
+                            try {
+                              setEditLoadingId(p.id);
+                              const res = await propertyService.getById(p.id);
+                              const dto = unwrapApiData<PropertyDTO>(res);
+                              setEditProperty(mapPropertyDtoToProperty(dto));
+                            } catch {
+                              toast.error("Não foi possível carregar os detalhes do imóvel.");
+                            } finally {
+                              setEditLoadingId(null);
+                            }
+                          }}
+                          disabled={!canWrite || editLoadingId === p.id}
+                        >
+                          Editar
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
                   </div>
-                </div>
-                <div className="absolute top-3 right-3">
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button variant="ghost" size="icon" className="bg-black/30 hover:bg-black/40 text-white">
-                        <MoreVertical className="w-4 h-4" />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuItem onClick={() => navigate(`/imoveis/${p.id}`)}>
-                        Abrir detalhes
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        onClick={async () => {
-                          if (!canWrite) return;
-                          try {
-                            setEditLoadingId(p.id);
-                            const res = await propertyService.getById(p.id);
-                            const dto = unwrapApiData<PropertyDTO>(res);
-                            setEditProperty(mapPropertyDtoToProperty(dto));
-                          } catch {
-                            toast.error("Não foi possível carregar os detalhes do imóvel.");
-                          } finally {
-                            setEditLoadingId(null);
-                          }
-                        }}
-                        disabled={!canWrite || editLoadingId === p.id}
-                      >
-                        Editar
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </div>
-              </div>
-            ))}
+                </article>
+              );
+            })}
           </div>
         )}
       </div>

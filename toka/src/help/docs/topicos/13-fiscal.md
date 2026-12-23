@@ -9,9 +9,12 @@ roles: [admin, operacoes, financeiro, auditor]
 
 ## O que é
 
-O Fiscal emite os documentos oficiais da imobiliária — DIMOB, NFS-e de
-administração e informes de rendimentos — e os Relatórios consolidam a operação
-comercial e financeira em painéis exportáveis.
+O Fiscal reúne os documentos e diagnósticos fiscais da imobiliária — **DIMOB**,
+**Informes de Rendimentos** e o painel de **Preparação NFS-e de Locação 2027**
+(códigos `99.03.01`–`99.03.05`). A emissão de **NFS-e** ainda **não está
+disponível** nesta versão (depende de integração com emissor municipal /
+emissor público nacional). Os **Relatórios** consolidam a operação comercial e
+financeira em painéis exportáveis.
 
 ## Onde fica
 
@@ -25,14 +28,20 @@ comercial e financeira em painéis exportáveis.
 
 ## Passo a passo: gerar e baixar um documento fiscal
 
-1. Em **Fiscal**, escolha o documento: **DIMOB**, **NFS-e de administração** ou
-   **Informe de Rendimentos**.
-2. Para NFS-e, clique em **Ir para Emissão**, confirme o serviço (ex.:
-   **Intermediação Imobiliária**) e o valor, e emita.
-3. Para informes, clique em **Gerar Informe** e aguarde a geração. Para a
+1. Em **Fiscal**, escolha o documento: **DIMOB** ou **Informe de Rendimentos**.
+2. Para **NFS-e**, a emissão direta ainda está indisponível nesta versão — use a
+   seção **Preparação NFS-e de Locação 2027** para revisar contratos sem código
+   `99.03.xx`, cobranças sem discriminação de reembolsos (IPTU/condomínio) e
+   proprietários PF próximos ou acima de R$ 240 mil e 3 imóveis distintos.
+3. Para classificar um contrato de locação (inclusive contratos já assinados),
+   abra `/contratos/:id` → **Classificação Fiscal (NFS-e 2027)** e escolha o
+   código `99.03.01`–`99.03.05` (Ato Conjunto RFB/CGIBS nº 7/2026; todos sem
+   destaque de ISSQN). Se o contrato misturar locação com serviço sujeito a
+   ISSQN no mesmo valor, marque a sinalização para revisão do contador.
+4. Para informes, clique em **Gerar Informes** e aguarde a geração. Para a
    DIMOB, siga o passo a passo a seguir: o CNPJ e a razão social da
    imobiliária são informados na geração.
-4. Depois de gerado, clique em **Baixar** e salve o arquivo.
+5. Depois de gerado, clique em **Baixar** e salve o arquivo.
 
 O download exige sessão autenticada e é baixado pelo navegador: abra o link na
 mesma janela em que você está logado na Suitee.
@@ -89,7 +98,10 @@ RFB aceita com aviso): o arquivo sai com as advertências no cabeçalho
 
 ## Dicas
 
-- Emita a NFS-e da comissão assim que o recebimento for baixado.
+- Use a seção **Preparação NFS-e de Locação 2027** para organizar contratos e
+  reembolsos antes de 1º de janeiro de 2027. O enquadramento final (inclusive
+  redução de 70%, redutor social de R$ 600 e Simples Nacional) deve sempre ser
+  confirmado pelo contador.
 - Use o **Calendário Fiscal** para acompanhar as obrigações por período.
 - O **Histórico de Relatórios** guarda as últimas gerações para rebaixar.
 - A DIMOB é anual: gere depois do fechamento do ano e entregue até o último

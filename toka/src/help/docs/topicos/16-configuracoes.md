@@ -63,7 +63,10 @@ da plataforma.
 - Permissões mexem no acesso de todos: altere com cuidado; a mudança fica
   registrada no Audit Trail.
 - Dúvidas sobre cobrança do plano? Confira o histórico em
-  **Assinatura & Consumo** antes de abrir chamado.
+  **Assinatura & Consumo** ou escreva para
+  [suporte@suitee.com.br](mailto:suporte@suitee.com.br?subject=Suporte%20Suitee).
+  Para propostas sob medida (Enterprise) e parcerias, fale com
+  [comercial@suitee.com.br](mailto:comercial@suitee.com.br?subject=Contato%20Comercial%20Suitee).
 
 ## Perfis e permissões
 

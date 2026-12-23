@@ -36,6 +36,7 @@ export interface GeneralSettings {
   autoSave: boolean;
   compactTables: boolean;
   focusMode: boolean;
+  monthlySalesGoal: number;
 }
 
 export const SETTINGS_TAB_GROUPS: ReadonlyArray<{ id: SettingsTabGroup; label: string }> = [

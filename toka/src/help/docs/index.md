@@ -44,3 +44,8 @@ no topo.
 | Clientes | [Portal do Cliente](topicos/18-portal-cliente.md) |
 | Compliance | [Privacidade e LGPD](topicos/19-seguranca-lgpd.md) |
 | Dúvidas rápidas | [Perguntas frequentes](topicos/20-faq.md) |
+
+## Canais de atendimento
+
+- **Suporte, dúvidas e sugestões:** [suporte@suitee.com.br](mailto:suporte@suitee.com.br?subject=Suporte%20Suitee)
+- **Comercial (planos, Enterprise e parcerias):** [comercial@suitee.com.br](mailto:comercial@suitee.com.br?subject=Contato%20Comercial%20Suitee)

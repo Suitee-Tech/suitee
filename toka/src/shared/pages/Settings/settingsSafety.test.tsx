@@ -44,6 +44,7 @@ describe("configurações carregadas antes de editar ou salvar", () => {
       autoSave: false,
       compactTables: true,
       timezone: "America/Manaus",
+      monthlySalesGoal: 0,
     });
     expect(screen.queryByRole("button", { name: /Exportar|Importar/ })).not.toBeInTheDocument();
   });

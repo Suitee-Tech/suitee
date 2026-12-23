@@ -53,6 +53,7 @@ import { useIsAtLeastMd } from "../../../shared/hooks/useMediaQuery";
 import { useEsteiraRealtimeSync } from "../hooks/esteira/useEsteiraRealtimeSync";
 import { useWsConnectionState } from "../../../shared/ws/useWsConnectionState";
 import { ALL_STAGE_METAS, MAIN_STAGE_METAS, type StageMeta } from "../../../shared/deals/dealStages";
+import { DealStageProgress } from "../components/esteira/DealStageProgress";
 
 type EsteiraStageDescriptor = { id: DealStage; label: string; icon: StageMeta['icon']; colorClass: string; bgClass: string };
 
@@ -164,29 +165,29 @@ function EsteiraBoard() {
  <p>{dealsError}</p><button type="button" onClick={() => void refreshDeals()} className="font-semibold underline">Tentar novamente</button>
  </div>}
  {dealsLoading && <p role="status" className="px-6 py-3 text-sm text-muted-foreground">Carregando negócios…</p>}
- <div className="flex-none px-6 py-4 lg:px-8 border-b border-border bg-card z-10">
- <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
- <div>
- <div className="flex items-center gap-2">
- <h1 className="text-2xl font-bold text-foreground tracking-tight font-sans">Esteira Digital</h1>
+ <div className="flex-none px-4 py-3 sm:px-6 lg:px-8 border-b border-border bg-card z-10">
+ <div className="flex flex-col 2xl:flex-row justify-between items-start 2xl:items-center gap-3">
+ <div className="min-w-0 shrink-0">
+ <div className="flex items-center gap-2 flex-nowrap">
+ <h1 className="text-2xl font-bold text-foreground tracking-tight font-sans whitespace-nowrap">Esteira Digital</h1>
  <span
  className={clsx(
- "inline-flex items-center gap-1.5 text-micro font-medium px-2 py-0.5 rounded-full border",
+ "inline-flex items-center gap-1.5 text-micro font-medium px-2 py-0.5 rounded-full border whitespace-nowrap shrink-0",
  wsConnected
  ? "bg-status-ok-soft text-status-ok border-status-ok/20"
  : "bg-muted text-muted-foreground border-border"
  )}
  title={wsConnected ? "Atualizações em tempo real ativas" : "Sem conexão em tempo real — eventos chegarão após o reconnect"}
  >
- <span className={clsx("w-1.5 h-1.5 rounded-full", wsConnected ? "bg-status-ok animate-pulse" : "bg-muted-foreground")} />
+ <span className={clsx("w-1.5 h-1.5 rounded-full shrink-0", wsConnected ? "bg-status-ok animate-pulse" : "bg-muted-foreground")} />
  {wsConnected ? "ao vivo" : "offline"}
  </span>
  </div>
  <p className="text-sm text-muted-foreground mt-1">Gestão de propostas, due diligence e assinaturas.</p>
  </div>
- <div className="flex flex-col sm:flex-row items-center gap-3 w-full sm:w-auto">
+ <div className="flex flex-wrap xl:flex-nowrap items-center gap-2 w-full 2xl:w-auto">
  {isAtLeastMd && (
- <div className="flex items-center bg-card border border-border rounded-lg p-0.5 shadow-sm">
+ <div className="flex shrink-0 items-center bg-card border border-border rounded-lg p-0.5 shadow-sm">
  <button
  onClick={() => setViewMode('kanban')}
  className={clsx("p-1.5 rounded-md transition-colors", savedViewMode === 'kanban' ? "bg-muted text-primary-600" : "text-muted-foreground hover:text-muted-foreground")}
@@ -204,7 +205,7 @@ function EsteiraBoard() {
  </div>
  )}
  
- <div className="relative w-full sm:w-64">
+ <div className="relative w-full sm:flex-1 sm:min-w-[12rem] 2xl:w-56 2xl:flex-none">
  <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
  <input 
  type="text" 
@@ -215,13 +216,13 @@ function EsteiraBoard() {
  />
  </div>
  
- <div className="flex bg-muted p-1 rounded-lg w-full sm:w-auto">
+ <div className="flex shrink-0 bg-muted p-1 rounded-lg w-full sm:w-auto">
  {(['Todos', 'Venda', 'Locação'] as const).map(type => (
  <button
  key={type}
  onClick={() => setFilterType(type)}
  className={clsx(
- "px-3 py-1.5 text-xs font-medium rounded-md flex-1 sm:flex-none transition-colors",
+ "px-3 py-1.5 text-xs font-medium rounded-md flex-1 sm:flex-none transition-colors whitespace-nowrap",
  filterType === type ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
  )}
  >
@@ -230,17 +231,18 @@ function EsteiraBoard() {
  ))}
  </div>
 
+ <div className="flex items-center gap-2 w-full sm:w-auto shrink-0">
  <Button
  variant="outline"
  onClick={() => setShowFilters(!showFilters)}
  className={clsx(
- "shadow-sm whitespace-nowrap w-full sm:w-auto relative",
+ "shadow-sm whitespace-nowrap flex-1 sm:flex-none sm:w-auto relative",
  (showFilters || dateFilter !== 'all' || sortBy !== 'recent') &&
  "bg-primary-50 text-primary-700 border-primary-200 hover:bg-primary-100 hover:text-primary-700"
  )}
  >
  <Filter className="w-4 h-4" />
- <span className="hidden sm:inline">Filtros</span>
+ <span>Filtros</span>
  {(dateFilter !== 'all' || sortBy !== 'recent') && (
  <span className="absolute -top-1 -right-1 w-3 h-3 bg-primary-600 rounded-full border-2 border-card"></span>
  )}
@@ -248,11 +250,12 @@ function EsteiraBoard() {
 
  <Button
  onClick={handleCreateNew}
- className="whitespace-nowrap w-full sm:w-auto"
+ className="whitespace-nowrap flex-1 sm:flex-none sm:w-auto"
  >
  <Plus className="w-4 h-4" />
- <span className="hidden sm:inline">Novo Negócio</span>
+ <span>Novo Negócio</span>
  </Button>
+ </div>
  </div>
  </div>
 
@@ -323,12 +326,12 @@ function EsteiraBoard() {
  </AnimatePresence>
  </div>
 
- <div className="flex-none px-6 lg:px-8 bg-card border-b border-border overflow-x-auto [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
- <div className="flex gap-6 min-w-max">
+ <div className="flex-none px-4 sm:px-6 lg:px-8 bg-card border-b border-border overflow-x-auto [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+ <div className="flex gap-4 lg:gap-5 min-w-max">
  <button
  onClick={() => setActiveTab('Consolidada')}
  className={clsx(
- "py-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap",
+ "py-2.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap",
  activeTab === 'Consolidada' ? "border-primary-600 text-primary-600" : "border-transparent text-muted-foreground hover:text-foreground hover:border-border"
  )}
  >
@@ -339,7 +342,7 @@ function EsteiraBoard() {
  key={stage.id}
  onClick={() => setActiveTab(stage.id)}
  className={clsx(
- "py-3 text-sm font-medium flex items-center gap-2 border-b-2 transition-colors whitespace-nowrap",
+ "py-2.5 text-sm font-medium flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap",
  activeTab === stage.id ? "border-primary-600 text-primary-600" : "border-transparent text-muted-foreground hover:text-foreground hover:border-border"
  )}
  >
@@ -384,7 +387,7 @@ function EsteiraBoard() {
  })}
  </div>
  </div>
- ) : (
+ ) : isAtLeastMd ? (
  <div className="flex-1 overflow-y-auto p-6 lg:p-8">
  <div className="bg-card border border-border rounded-2xl shadow-sm overflow-hidden">
  <ResponsiveTable<EsteiraDeal>
@@ -439,11 +442,16 @@ function EsteiraBoard() {
          const stageInfo = ALL_STAGES.find(s => s.id === deal.stage);
          const StageIcon = stageInfo?.icon || ArrowRightLeft;
          return (
-           <div className="flex flex-col gap-1.5 items-start">
+           <div className="flex flex-col gap-1.5 items-start min-w-[14rem]">
              <div className={clsx("flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold w-fit", stageInfo?.bgClass, stageInfo?.colorClass)}>
                <StageIcon className="w-3.5 h-3.5" />
                {deal.stage}
              </div>
+             <DealStageProgress
+               stage={deal.stage}
+               allSignersSigned={deal.allSignersSigned}
+               className="w-full"
+             />
              <div className="flex items-center gap-1 text-micro text-muted-foreground font-medium">
                <Clock className="w-3 h-3" /> Atualizado {deal.date.toLowerCase()}
              </div>
@@ -455,7 +463,7 @@ function EsteiraBoard() {
        key: "value",
        header: "Valor",
        cell: (deal) => (
-         <div className="font-bold text-foreground">{deal.type === 'Locação' ? `${formatCurrency(deal.value)}/mês` : formatCurrency(deal.value)}</div>
+         <div className="font-bold text-foreground tabular-nums whitespace-nowrap">{deal.type === 'Locação' ? `${formatCurrency(deal.value)}/mês` : formatCurrency(deal.value)}</div>
        ),
      },
      {
@@ -502,6 +510,169 @@ function EsteiraBoard() {
    }
  />
  </div>
+ </div>
+ ) : (
+ <div className="flex-1 overflow-y-auto p-4 space-y-3">
+ {filteredDeals.length === 0 ? (
+   <EmptyState
+     icon={Search}
+     title="Nenhum negócio encontrado"
+     message="Tente ajustar os filtros ou os termos de busca."
+     className="border-none bg-transparent my-12"
+   />
+ ) : (
+   filteredDeals.map((deal) => {
+     const stageInfo = ALL_STAGES.find((s) => s.id === deal.stage);
+     const StageIcon = stageInfo?.icon || ArrowRightLeft;
+     return (
+       <article
+         key={deal.id}
+         role="button"
+         tabIndex={0}
+         onClick={() => setSelectedDeal(deal)}
+         onKeyDown={(e) => {
+           if (e.key === "Enter" || e.key === " ") {
+             e.preventDefault();
+             setSelectedDeal(deal);
+           }
+         }}
+         className="rounded-2xl border border-border bg-card p-4 shadow-sm transition-colors hover:border-primary/40 active:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+       >
+         <div className="flex items-start justify-between gap-3">
+           <div className="flex items-center gap-3 min-w-0 flex-1">
+             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border bg-muted text-muted-foreground">
+               <FileText className="h-4 w-4" aria-hidden="true" />
+             </div>
+             <div className="min-w-0 flex-1">
+               <h3 className="truncate text-sm font-bold text-foreground">{deal.property}</h3>
+               <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                 <span className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-micro font-medium text-muted-foreground">
+                   {deal.displayId || deal.id.substring(0, 8)}
+                 </span>
+                 <span
+                   className={clsx(
+                     "rounded px-1.5 py-0.5 text-micro font-bold",
+                     deal.type === "Venda"
+                       ? "bg-status-ok-soft text-status-ok"
+                       : "bg-primary/10 text-primary",
+                   )}
+                 >
+                   {deal.type}
+                 </span>
+               </div>
+             </div>
+           </div>
+           <div className="shrink-0 text-right">
+             <span className="text-sm font-bold text-foreground tabular-nums whitespace-nowrap">
+               {formatCurrency(deal.value)}
+             </span>
+             {deal.type === "Locação" && (
+               <span className="block text-micro text-muted-foreground">/mês</span>
+             )}
+           </div>
+         </div>
+
+         <div className="mt-3 flex items-center justify-between gap-3">
+           <div className="flex items-center gap-2 min-w-0 flex-1">
+             {deal.avatarUrl ? (
+               <img
+                 src={getMediaUrl(deal.avatarUrl)}
+                 alt={deal.client}
+                 className="h-7 w-7 shrink-0 rounded-full object-cover"
+               />
+             ) : (
+               <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary">
+                 {deal.client?.charAt(0).toUpperCase() || "C"}
+               </div>
+             )}
+             <span className="truncate text-sm font-medium text-foreground">{deal.client}</span>
+           </div>
+           <div
+             className={clsx(
+               "inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-micro font-bold whitespace-nowrap",
+               stageInfo?.bgClass,
+               stageInfo?.colorClass,
+             )}
+           >
+             <StageIcon className="h-3 w-3 shrink-0" aria-hidden="true" />
+             {deal.stage}
+           </div>
+         </div>
+
+         <div className="mt-3 rounded-xl bg-muted/45 px-3 py-2.5">
+           <DealStageProgress
+             stage={deal.stage}
+             allSignersSigned={deal.allSignersSigned}
+             className="w-full"
+           />
+         </div>
+
+         <div
+           className="mt-3 flex items-center justify-between gap-2 border-t border-border/60 pt-2.5"
+           onClick={(e) => e.stopPropagation()}
+         >
+           <span className="flex items-center gap-1 text-micro font-medium text-muted-foreground tabular-nums">
+             <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
+             Atualizado {deal.date.toLowerCase()}
+           </span>
+           <div className="flex items-center gap-1">
+             <Can permission="deals:write">
+               <Button
+                 variant="ghost"
+                 size="icon"
+                 onClick={() => handleOpenEdit(deal)}
+                 className="size-8 text-muted-foreground hover:text-primary hover:bg-primary/10"
+                 aria-label="Editar Negócio"
+                 title="Editar Negócio"
+               >
+                 <PenTool className="h-3.5 w-3.5" />
+               </Button>
+             </Can>
+             <Can permission="system:view_audit_trail">
+               <Button
+                 variant="ghost"
+                 size="icon"
+                 onClick={() => setAuditDealId(deal.id)}
+                 className="size-8 text-muted-foreground hover:text-foreground hover:bg-muted"
+                 aria-label="Histórico de Alterações"
+                 title="Histórico de Alterações"
+               >
+                 <History className="h-3.5 w-3.5" />
+               </Button>
+             </Can>
+             {deal.stage !== "Perdido" ? (
+               <Can permission="deals:write">
+                 <Button
+                   variant="ghost"
+                   size="icon"
+                   onClick={() => moveDeal(deal.id, "Perdido")}
+                   className="size-8 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft"
+                   aria-label="Marcar como Perdido"
+                   title="Marcar como Perdido"
+                 >
+                   <XCircle className="h-3.5 w-3.5" />
+                 </Button>
+               </Can>
+             ) : (
+               <Can permission="deals:delete">
+                 <Button
+                   variant="ghost"
+                   size="icon"
+                   onClick={() => requestDelete(deal.id)}
+                   className="size-8 text-status-critical hover:text-white hover:bg-status-critical"
+                   aria-label="Excluir Definitivamente"
+                   title="Excluir Definitivamente"
+                 >
+                   <XCircle className="h-3.5 w-3.5" />
+                 </Button>
+               </Can>
+             )}
+           </div>
+         </div>
+       </article>
+     );
+   })
+ )}
  </div>
  )
  ) : (
@@ -822,7 +993,14 @@ function DraggableCard({ deal, formatCurrency, isMoving, onClick, onEdit, onDele
  </div>
  )}
 
- <div className="flex items-center justify-between mt-4 pt-3 border-t border-border">
+ <DealStageProgress
+   stage={deal.stage}
+   allSignersSigned={deal.allSignersSigned}
+   compact
+   className="mt-3"
+ />
+
+ <div className="flex items-center justify-between mt-3 pt-3 border-t border-border">
  <div>
  <span className={clsx(
  "text-micro font-bold px-2 py-0.5 rounded-full",

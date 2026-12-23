@@ -96,6 +96,8 @@ export interface Contract {
   late_fee_pct?: number;
   monthly_interest_pct?: number;
   security_deposit?: number;
+  rental_fiscal_code?: string;
+  has_mixed_issqn_service?: boolean;
   adjustments?: ContractAdjustmentEntry[];
   amendments?: ContractAmendmentEntry[];
   amends_contract_id?: string;

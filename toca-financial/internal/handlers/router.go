@@ -879,6 +879,7 @@ func SetupRouter(
 		fiscal.POST("/dimob/:year/submit", auth.RequirePermission(permissionProvider, "fiscal:generate"), fiscalHandler.SubmitDimob)
 		fiscal.GET("/nfse", auth.RequirePermission(permissionProvider, "fiscal:read"), fiscalHandler.ListNfse)
 		fiscal.POST("/nfse", auth.RequirePermission(permissionProvider, "fiscal:generate"), fiscalHandler.IssueNfse)
+		fiscal.GET("/readiness-2027", auth.RequirePermission(permissionProvider, "fiscal:read"), fiscalHandler.GetReadiness2027)
 		fiscal.GET("/informes", auth.RequirePermission(permissionProvider, "fiscal:read"), fiscalHandler.ListInformes)
 		fiscal.GET("/informes/:id/pdf", auth.RequirePermission(permissionProvider, "fiscal:read"), fiscalHandler.DownloadInformePDF)
 		fiscal.POST("/informes/generate", auth.RequirePermission(permissionProvider, "fiscal:generate"), fiscalHandler.GenerateInformes)

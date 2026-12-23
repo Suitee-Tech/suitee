@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 vi.mock('../services/fiscal.service', () => ({
   fiscalService: {
     getCalendar: vi.fn(),
+    getReadiness2027: vi.fn(),
     getReportHistory: vi.fn(),
     getDimobStatus: vi.fn(),
     generateDimob: vi.fn(),
@@ -40,6 +41,28 @@ function renderPage() {
 
 beforeEach(() => {
   vi.mocked(fiscalService.getCalendar).mockReset().mockResolvedValue({ data: [] });
+  vi.mocked(fiscalService.getReadiness2027).mockReset().mockResolvedValue({
+    data: {
+      year: 2026,
+      effective_date: '2027-01-01',
+      summary: {
+        total_rental_contracts: 0,
+        classified_contracts: 0,
+        missing_fiscal_code: 0,
+        mixed_service_contracts: 0,
+        charges_missing_breakdown: 0,
+        pf_owners_evaluated: 0,
+        pf_owners_above_threshold: 0,
+        pf_owners_approaching: 0,
+      },
+      code_catalog: [],
+      rental_contracts: [],
+      unseparated_charges: [],
+      pf_owners_watch: [],
+      data_sources: { deals_loaded: true, crm_loaded: true, charges_loaded: true },
+      disclaimer: 'Diagnóstico informativo.',
+    },
+  } as never);
   vi.mocked(fiscalService.getReportHistory).mockReset().mockResolvedValue({ data: [], meta: { total: 0 } });
   vi.mocked(fiscalService.getDimobStatus)
     .mockReset()

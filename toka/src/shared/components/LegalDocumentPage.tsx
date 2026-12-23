@@ -3,6 +3,7 @@ import { Link, useLocation } from "react-router";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { SUITEE_SUPPORT_EMAIL, buildMailtoHref } from "../config/contact";
 
 interface LegalDocumentPageProps {
   title: string;
@@ -88,7 +89,11 @@ export function LegalDocumentPage({ title, documentUrl, version }: LegalDocument
             <p className="font-bold text-status-critical">Não foi possível carregar este documento.</p>
             <p className="text-muted-foreground mt-1">{error}</p>
             <p className="text-muted-foreground mt-2 text-xs">
-              Tente recarregar ou contate <a className="underline" href="mailto:ginaldolaranjeiras@gmail.com">ginaldolaranjeiras@gmail.com</a>.
+              Tente recarregar ou contate{" "}
+              <a className="underline" href={buildMailtoHref(SUITEE_SUPPORT_EMAIL, "Suporte Suitee")}>
+                {SUITEE_SUPPORT_EMAIL}
+              </a>
+              .
             </p>
           </div>
         ) : !markdown ? (

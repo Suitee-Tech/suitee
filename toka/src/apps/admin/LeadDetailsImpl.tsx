@@ -97,7 +97,7 @@ import { maintenanceService, type MaintenanceTicket } from "../../shared/service
 import { unwrapApiData } from "../../shared/services/api";
 import { collectPages } from "../../shared/services/collectPages";
 import { formatBRL, formatLeadDate, isInternalPlaceholderEmail } from "../../shared/lib/leads/format";
-import { leadStatusLabel } from "../../shared/lib/leads/labels";
+import { buildWhatsAppHref, leadStatusLabel } from "../../shared/lib/leads/labels";
 import { resolveContractCommissionPct, resolveLeadChargeAmount } from "./leadFinancialReferences";
 import { NativeSelect } from "../../shared/ui/native-select";
 
@@ -609,6 +609,10 @@ export function LeadDetails() {
   const leadTypeConf = LEAD_TYPE_CONFIG[lead.leadType || "compra_venda"];
   const isClient = lead.isClient || lead.status === "Convertido";
   const budgetLabel = lead.leadType === "locacao" ? "Orçamento Mensal" : "Orçamento";
+  const whatsappHref = buildWhatsAppHref(lead.phone);
+  const phoneDigits = (lead.phone || "").replace(/\D/g, "");
+  const telHref = phoneDigits.length >= 8 ? `tel:${phoneDigits}` : null;
+  const showQuickContactBar = !isEditing && !(lead.sharedFrom && !lead.email && !lead.phone);
 
   return (
     <div className="flex flex-col h-full bg-muted overflow-x-hidden overflow-y-auto">
@@ -860,7 +864,7 @@ export function LeadDetails() {
         </div>
       </div>
 
-      <div className="flex-1 p-6 pb-24 lg:p-8 lg:pb-24">
+      <div className="flex-1 p-6 pb-[calc(6.5rem+env(safe-area-inset-bottom))] md:pb-24 lg:p-8 lg:pb-24">
         <div className="max-w-7xl mx-auto">
           {activeTab === "info" && (
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
@@ -1068,12 +1072,28 @@ export function LeadDetails() {
                       </div>
                     </div>
                   )}
-                  {!isEditing && !(lead.sharedFrom && !lead.email && !lead.phone) && (
+                  {showQuickContactBar && (
                     <div className="mt-6 flex gap-2">
-                      <Button variant="outline" disabled={!lead.phone} className="flex-1 bg-[#25D366]/10 text-[#075E54] border-transparent hover:bg-[#25D366]/20">
+                      <Button
+                        variant="ghost"
+                        disabled={!whatsappHref}
+                        title={whatsappHref ? "Abrir conversa no WhatsApp" : "Telefone não informado"}
+                        onClick={() => {
+                          if (whatsappHref) window.open(whatsappHref, "_blank", "noopener,noreferrer");
+                        }}
+                        className="flex-1 bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary"
+                      >
                         <MessageSquare className="w-4 h-4" /> WhatsApp
                       </Button>
-                      <Button variant="secondary" disabled={!lead.phone} className="flex-1">
+                      <Button
+                        variant="secondary"
+                        disabled={!telHref}
+                        title={telHref ? "Ligar para este contato" : "Telefone não informado"}
+                        onClick={() => {
+                          if (telHref) window.location.href = telHref;
+                        }}
+                        className="flex-1"
+                      >
                         <Phone className="w-4 h-4" /> Ligar
                       </Button>
                     </div>
@@ -1661,6 +1681,36 @@ export function LeadDetails() {
         leads={leads}
         onClose={() => setAppointmentPanel({ open: false, appointment: null })}
       />
+
+      {showQuickContactBar && (
+        <div
+          aria-label="Ações rápidas de contato"
+          className="fixed inset-x-0 bottom-0 z-30 border-t border-border/80 bg-card/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-lg md:hidden"
+        >
+          <div className="mx-auto flex max-w-md items-center gap-2.5">
+            <Button
+              variant="ghost"
+              disabled={!whatsappHref}
+              onClick={() => {
+                if (whatsappHref) window.open(whatsappHref, "_blank", "noopener,noreferrer");
+              }}
+              className="h-11 flex-1 rounded-xl bg-primary/10 font-semibold text-primary hover:bg-primary/15 hover:text-primary"
+            >
+              <MessageSquare className="w-4 h-4" /> WhatsApp
+            </Button>
+            <Button
+              variant="secondary"
+              disabled={!telHref}
+              onClick={() => {
+                if (telHref) window.location.href = telHref;
+              }}
+              className="h-11 flex-1 rounded-xl font-semibold"
+            >
+              <Phone className="w-4 h-4" /> Ligar
+            </Button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

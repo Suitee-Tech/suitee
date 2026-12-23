@@ -105,6 +105,14 @@ export const contractService = {
     return unwrapApiData<Contract>(response);
   },
 
+  updateFiscalClassification: async (
+    id: string,
+    data: { rental_fiscal_code?: string; has_mixed_issqn_service?: boolean },
+  ): Promise<Contract> => {
+    const response = await api.patch<any>(`/contracts/${id}/fiscal-classification`, data);
+    return unwrapApiData<Contract>(response);
+  },
+
   sendForSignature: async (id: string, data: SendForSignatureRequest): Promise<Contract> => {
     const response = await api.post<any>(`/contracts/${id}/send-for-signature`, data);
     return unwrapApiData<Contract>(response);

@@ -28,12 +28,14 @@ import { DocumentationTab } from "./esteira/DocumentationTab";
 import { AnalysisTab } from "./esteira/AnalysisTab";
 import { ContractTab } from "./esteira/ContractTab";
 import { FinanceiroTab } from "./esteira/FinanceiroTab";
+import { DealStageProgress, computeDealCommissionBreakdown } from "./esteira/DealStageProgress";
 import { ProposalSettingsDrawer } from "./esteira/ProposalSettingsDrawer";
 import { CounterpartyLancamentosLink } from "../../../shared/components/lancamentos/CounterpartyLancamentosLink";
 import { DealPanelSkeleton, PanelError } from "./esteira/PanelPrimitives";
 import { dealQueryKey, fetchDeal } from "../../../shared/deals/queries";
 import { contractsKeys, fetchContractsByDeal } from "../../../shared/contracts/queries";
 import { selectPrimaryEsteiraContract } from "../../../shared/contracts/contractSelection";
+import { getStageMeta } from "../../../shared/deals/dealStages";
 import { LAYER } from "../../../shared/ui/layers";
 
 interface EsteiraDealDetailsProps {
@@ -54,6 +56,8 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
   const { user } = useAuth();
   const { can, isLoading: permissionsLoading } = usePermissionsContext();
   const canReadContracts = !permissionsLoading && can("contracts:read");
+  const canViewCommissionSummary =
+    !permissionsLoading && (can("finance:read") || can("commissions:write"));
   const { agents } = useAgentsContext();
   const tenantId = getActiveCompanyId(user);
 
@@ -193,6 +197,18 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
   const hasPrimaryGap = isMultiParty && (!primaryCustomer || !primaryOwner);
   const hasPendingDocs = pendingDocs > 0 || uploadedDocs > 0 || rejectedDocs > 0;
   const hasPendingSigners = requiredSignersCount > 0 && signedRequiredCount < requiredSignersCount;
+  const liveStage = dealDetails?.status ? getStageMeta(dealDetails.status).label : contract.stage;
+  const allSignersSignedEffective =
+    contractFullySigned ||
+    (signersCount > 0 &&
+      (requiredSignersCount > 0 ? signedRequiredCount >= requiredSignersCount : signedCount >= signersCount));
+  const commissionSummary = canViewCommissionSummary && dealDetails
+    ? computeDealCommissionBreakdown({
+        dealValue: dealDetails.value ?? contract.value,
+        commissionPct: dealDetails.commission,
+        participations: dealDetails.broker_participations,
+      })
+    : null;
 
   return (
     <>
@@ -202,7 +218,7 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
       defaultSize="4xl"
       expandedSize="full"
       renderHeader={({ expandButton, closeButton }) => (
-        <div className="flex-none px-6 py-5 border-b border-border bg-card">
+        <div className="flex-none px-4 py-3.5 sm:px-6 sm:py-4 border-b border-border bg-card">
           {/* No celular esta linha agrupa título + controles. Sem `flex-wrap`
               + `min-w-0` no bloco de informação, o título (nome + UUID + tipo)
               não encolhe e empurrava os controles para fora da tela — o botão
@@ -238,7 +254,10 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
                   ) : (
                     <h2 className="text-xl font-bold text-foreground">{contract.client}</h2>
                   )}
-                  <span className="inline-block max-w-[8rem] truncate align-middle text-caption font-mono font-medium text-muted-foreground bg-muted px-2 py-0.5 rounded border border-border sm:max-w-none">
+                  <span
+                    title={contract.id}
+                    className="inline-block max-w-[8rem] truncate align-middle text-caption font-mono font-medium text-muted-foreground bg-muted px-2 py-0.5 rounded border border-border sm:max-w-[12rem] xl:max-w-none"
+                  >
                     {contract.id}
                   </span>
                   <span className={clsx(
@@ -317,10 +336,21 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
             </div>
           </div>
 
+          {/* Stepper horizontal em largura total no desktop + resumo compacto no mobile */}
+          <DealStageProgress
+            variant="stepper"
+            stage={liveStage}
+            allSignersSigned={allSignersSignedEffective}
+            onSelectTab={(tab) => setActiveTab(tab)}
+            commissionSummary={commissionSummary}
+            formatCurrency={formatCurrency}
+            className="mt-3 w-full"
+          />
+
           {/* Navigation Tabs */}
           {/* Abas rolam horizontalmente no celular: com as 6 abas a última
               ("Financeiro"/Prévia) ficava cortada na borda da tela. */}
-          <div className="mt-6 flex gap-1 overflow-x-auto rounded-xl bg-muted/50 p-1 scrollbar-none">
+          <div className="mt-3 flex gap-1 overflow-x-auto rounded-xl bg-muted/50 p-1 scrollbar-none">
             {[
               { id: 'proposta', label: 'Propostas', icon: FileCheck, badge: proposalsCount, warn: false },
               ...(flags.multiPartyUI ? [{ id: 'partes', label: 'Partes', icon: UserPlus, badge: partiesCount, warn: hasPrimaryGap }] : []),
@@ -335,6 +365,7 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
             ].map(tab => (
               <button
                 key={tab.id}
+                aria-label={tab.label}
                 onClick={() => setActiveTab(tab.id as TabType)}
                 className={clsx(
                   "shrink-0 sm:flex-1 whitespace-nowrap flex items-center justify-center gap-1 px-2 py-2 text-xs font-medium rounded-lg transition-all",

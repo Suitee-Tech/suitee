@@ -57,3 +57,12 @@ describe("busca e filtros recolhidos no mobile", () => {
     expect(source.includes("{searchTerm && (")).toBe(true);
   });
 });
+
+describe("cabeçalho de Leads no desktop padrão (Mac 1280px+)", () => {
+  it("empilha abaixo de xl e mantém as ações em linha única em xl+ sem isolar a engrenagem", () => {
+    expect(source.includes('className="mb-4 sm:flex-col sm:items-start xl:flex-row xl:items-center"')).toBe(true);
+    expect(source.includes("xl:flex-nowrap xl:shrink-0")).toBe(true);
+    expect(source.includes('aria-label="Exportar leads"')).toBe(true);
+    expect(source.includes('aria-label="Configurar Roleta de Leads"')).toBe(true);
+  });
+});

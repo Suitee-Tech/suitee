@@ -33,12 +33,22 @@ var (
 
 // NfseIssueInput é o contrato de entrada da emissão de NFS-e.
 type NfseIssueInput struct {
-	TenantID           string
-	ReferenceMonth     string
-	RecipientName      string
-	RecipientDocument  string
-	AmountCents        int64
-	ServiceDescription string
+	TenantID                 string
+	ReferenceMonth           string
+	RecipientName            string
+	RecipientDocument        string
+	IssuerDocument           string
+	ContractID               string
+	ChargeID                 string
+	PropertyID               string
+	CTribNac                 string
+	ISSQNApplicable          *bool
+	AmountCents              int64
+	TaxableAmountCents       int64
+	ReimbursementAmountCents int64
+	IBSAmountCents           int64
+	CBSAmountCents           int64
+	ServiceDescription       string
 	// IdempotencyKey é derivado pelo chamador de forma determinística; o
 	// provedor pode usá-lo para não emitir duas notas na reentrega.
 	IdempotencyKey string

@@ -7,6 +7,8 @@ import { Button } from "../../../shared/ui/button";
 import { Input } from "../../../shared/ui/input";
 import { cn } from "../../../shared/ui/utils";
 import { safeExternalUrl } from "../../../shared/utils/sanitizeHtmlUrl";
+import { safeMailtoUrl } from "../../../shared/config/contact";
+import { SuiteeContactChannels } from "../../../shared/components/SuiteeContactChannels";
 import {
   getHelpTopic,
   helpIndexBody,
@@ -48,6 +50,18 @@ const mdComponents: ComponentProps<typeof ReactMarkdown>["components"] = {
         >
           {children}
         </Link>
+      );
+    }
+    const mailtoHref = safeMailtoUrl(href);
+    if (mailtoHref) {
+      return (
+        <a
+          href={mailtoHref}
+          className="font-medium text-primary underline underline-offset-2 hover:text-primary/80"
+          {...props}
+        >
+          {children}
+        </a>
       );
     }
     const safeHref = safeExternalUrl(href);
@@ -285,6 +299,8 @@ export default function Help() {
             </div>
           </div>
         </div>
+
+        <SuiteeContactChannels variant="compact" className="mt-3" />
       </aside>
 
       {/* Conteúdo */}

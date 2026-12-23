@@ -82,10 +82,19 @@ abrir telas por cards clicáveis — tudo por conversa. Veja
 
 ## Suporte
 
-**Preciso de ajuda. Como falo com o suporte?**
-Abra um chamado em **Gestão de Locação → Chamados (Portal)** ou use as
-mensagens internas. Para clientes, o caminho é `/portal/chamados` e
-`/portal/suporte`. Veja [Chamados](./14-chamados.md).
+**Preciso de ajuda. Como falo com o suporte da Suitee?**
+Para suporte técnico, dúvidas ou sugestões sobre a plataforma, envie e-mail para
+[suporte@suitee.com.br](mailto:suporte@suitee.com.br?subject=Suporte%20Suitee).
+
+**Como falo com o time comercial (planos, Enterprise ou parcerias)?**
+Envie e-mail para
+[comercial@suitee.com.br](mailto:comercial@suitee.com.br?subject=Contato%20Comercial%20Suitee).
+
+**E os chamados dos clientes da imobiliária?**
+Para gerenciar solicitações de locatários e proprietários, use **Gestão de
+Locação → Chamados (Portal)** ou as mensagens internas. Para clientes, o
+caminho é `/portal/chamados` e `/portal/suporte`. Veja
+[Chamados](./14-chamados.md).
 
 **Onde encontro mais material de uso?**
 Na Central de Ajuda, disponível no app em `/ajuda` — e você pode perguntar

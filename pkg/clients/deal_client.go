@@ -55,8 +55,10 @@ type ContractDTO struct {
 	CommissionPct      float64   `json:"commission_pct,omitempty"`
 	LateFeePct         float64   `json:"late_fee_pct,omitempty"`
 	MonthlyInterestPct float64   `json:"monthly_interest_pct,omitempty"`
-	SaleDimobKind      string    `json:"sale_dimob_kind,omitempty"`
-	CustomerID         string    `json:"customer_id,omitempty"`
+	SaleDimobKind        string    `json:"sale_dimob_kind,omitempty"`
+	RentalFiscalCode     string    `json:"rental_fiscal_code,omitempty"`
+	HasMixedISSQNService bool      `json:"has_mixed_issqn_service,omitempty"`
+	CustomerID           string    `json:"customer_id,omitempty"`
 	CreatedAt          time.Time `json:"created_at,omitempty"`
 }
 

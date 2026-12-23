@@ -4,6 +4,7 @@ import {
   FileText,
   Wallet,
   ArrowRight,
+  Check,
   CheckCircle2,
   TrendingUp,
   MapPin,
@@ -11,6 +12,7 @@ import {
   Phone,
   Home,
   Target,
+  Navigation,
 } from "lucide-react";
 import { EmptyState } from "../../shared/ui/EmptyState";
 import { useNavigate } from "react-router";
@@ -33,6 +35,10 @@ import { leadService } from "../../shared/services/lead.service";
 import { dealService } from "../../shared/services/deal.service";
 import { brokerService } from "../../shared/services/broker.service";
 import { commissionService } from "../../shared/services/commission.service";
+import { messageService, type Channel } from "../../shared/services/message.service";
+import { settingsService } from "../../shared/services/settings.service";
+import { getDealNextStep } from "../../shared/deals/dealStages";
+import { DealStageProgress } from "../../features/esteira/components/esteira/DealStageProgress";
 
 import { Button } from "../../shared/ui/button";
 import { MetricValue } from "../../shared/ui/metric-value";
@@ -40,19 +46,24 @@ import { Avatar, AvatarFallback, AvatarImage } from "../../shared/ui/avatar";
 import { MediaImage } from "../../shared/components/MediaImage";
 import { getAvatarThumbUrl } from "../../shared/media";
 
-function getDealNextStep(stage: string, allSignersSigned?: boolean): string {
-  switch (stage) {
-    case "Em Negociação":
-      return "Registrar ou enviar proposta";
-    case "Proposta":
-      return "Aguardando aceite das partes";
-    case "Análise":
-      return "Validar documentos para minuta";
-    case "Contrato":
-      return allSignersSigned ? "Contrato assinado — pronto para concluir" : "Aguardando assinaturas digitais";
-    default:
-      return "Acompanhar andamento na esteira";
-  }
+function formatRelativeWait(iso?: string): string {
+  if (!iso) return "";
+  const ts = new Date(iso).getTime();
+  if (!Number.isFinite(ts)) return "";
+  const diffMin = Math.max(0, Math.floor((Date.now() - ts) / 60_000));
+  if (diffMin < 1) return "agora";
+  if (diffMin < 60) return `há ${diffMin} min`;
+  const diffH = Math.floor(diffMin / 60);
+  if (diffH < 24) return `há ${diffH} h`;
+  const diffD = Math.floor(diffH / 24);
+  return diffD === 1 ? "há 1 dia" : `há ${diffD} dias`;
+}
+
+function getChannelInitials(name?: string): string {
+  const parts = (name || "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
 function handleCardKeyDown(e: ReactKeyboardEvent<HTMLElement>, onActivate: () => void) {
@@ -66,7 +77,7 @@ export function Dashboard() {
   const navigate = useNavigate();
   const { leads } = useLeadsContext();
   const { deals } = useEsteiraDeals();
-  const { appointments } = useCalendarContext();
+  const { appointments, updateAppointment } = useCalendarContext();
   const { properties } = usePropertiesContext();
   const { user, companies, isLoading } = useAuth();
   const { theme } = useTheme();
@@ -75,7 +86,10 @@ export function Dashboard() {
 
   const [leadStats, setLeadStats] = useState({ total: 0, conversion_rate: 0 });
   const [dealStats, setDealStats] = useState({ monthly_sales: 0 });
+  const [monthlySalesGoal, setMonthlySalesGoal] = useState<number | null>(null);
   const [commissionValue, setCommissionValue] = useState(0);
+  const [busyAppointmentId, setBusyAppointmentId] = useState<string | null>(null);
+  const [awaitingChannels, setAwaitingChannels] = useState<Channel[]>([]);
 
   const redirectAttempted = useRef(false);
 
@@ -116,6 +130,31 @@ export function Dashboard() {
           setCommissionValue(total);
         })
         .catch(() => setCommissionValue(0));
+    }
+
+    settingsService
+      .getCompanySettings()
+      .then((cs) => {
+        const goal = Number(cs?.monthlySalesGoal ?? 0);
+        setMonthlySalesGoal(Number.isFinite(goal) && goal > 0 ? goal : null);
+      })
+      .catch(() => setMonthlySalesGoal(null));
+
+    if (can("messages:read")) {
+      messageService
+        .listChannels()
+        .then((channels) => {
+          const waiting = (channels || [])
+            .filter((c) => (c.unread_count ?? 0) > 0)
+            .sort((a, b) => {
+              const aTime = new Date(a.last_message?.sent_at || a.updated_at || 0).getTime();
+              const bTime = new Date(b.last_message?.sent_at || b.updated_at || 0).getTime();
+              return aTime - bTime;
+            })
+            .slice(0, 8);
+          setAwaitingChannels(waiting);
+        })
+        .catch(() => setAwaitingChannels([]));
     }
 
     if (user?.permission === "corretor" || user?.permission === "broker") {
@@ -167,17 +206,46 @@ export function Dashboard() {
     () =>
       appointments
         .filter((apt) => apt.date === todayStr && apt.status !== "Cancelado")
+        .sort((a, b) => a.time.localeCompare(b.time))
         .slice(0, 5)
-        .map((apt) => ({
-          id: apt.id,
-          type: apt.type.toLowerCase(),
-          title: apt.title,
-          time: apt.time,
-          client: apt.client,
-          status: apt.status === "Concluido" ? "completed" : "pending",
-        })),
-    [appointments, todayStr],
+        .map((apt) => {
+          const linkedLead = apt.leadId ? leads.find((l) => l.id === apt.leadId) : undefined;
+          const whatsappHref = buildWhatsAppHref(linkedLead?.phone);
+          const trimmedLocation = apt.location?.trim() || "";
+          const routeHref = trimmedLocation
+            ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(trimmedLocation)}`
+            : null;
+          return {
+            id: apt.id,
+            type: apt.type.toLowerCase(),
+            title: apt.title,
+            time: apt.time,
+            client: apt.client,
+            location: trimmedLocation,
+            routeHref,
+            whatsappHref,
+            originalStatus: apt.status,
+            status: apt.status === "Concluido" ? "completed" : "pending",
+          };
+        }),
+    [appointments, leads, todayStr],
   );
+
+  const nextUpcomingTask = useMemo(
+    () => dashboardTasks.find((t) => t.status !== "completed") ?? null,
+    [dashboardTasks],
+  );
+
+  const handleToggleTaskStatus = async (taskId: string, currentlyCompleted: boolean) => {
+    setBusyAppointmentId(taskId);
+    try {
+      await updateAppointment(taskId, {
+        status: currentlyCompleted ? "Agendado" : "Concluido",
+      });
+    } finally {
+      setBusyAppointmentId(null);
+    }
+  };
 
   const dashboardLeads = useMemo(
     () =>
@@ -210,6 +278,7 @@ export function Dashboard() {
             type: d.type,
             value: d.value,
             stage: d.stage,
+            allSignersSigned: d.allSignersSigned,
             nextStep: getDealNextStep(d.stage, d.allSignersSigned),
             // Sem foto do imóvel, `MediaImage` já cai no próprio fallback — o
             // placeholder remoto do Unsplash saiu do projeto (a requisição externa
@@ -254,17 +323,19 @@ export function Dashboard() {
         Home rolava — o marcador do stepper aparecia solto sobre "Atender Novo
         Lead". Continua abaixo do cabeçalho do app (`z-40`, em Layout.tsx).
       */}
-      <div className="flex-none px-6 py-6 lg:px-8 border-b border-border bg-card sticky top-0 z-20">
+      <div className="flex-none px-4 py-4 sm:px-6 sm:py-5 lg:px-8 border-b border-border bg-card sm:sticky sm:top-0 z-20">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-          <div>
+          <div className="min-w-0">
             <h1 className="text-2xl font-bold text-foreground tracking-tight">Painel</h1>
-            <div className="flex items-center gap-2 mt-1">
-              <span className="text-sm font-medium text-foreground">Olá, {user?.firstname || "Corretor"}</span>
-              <span className="text-muted-foreground/60">|</span>
-              <CompanyLogo logoUrl={theme?.logoUrl} className="w-4 h-4 object-contain opacity-80" />
-              <p className="text-sm font-medium text-foreground ">{companyName}</p>
-              <span className="text-muted-foreground/60">|</span>
-              <p className="text-sm text-muted-foreground">{today}</p>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1 text-sm">
+              <span className="font-medium text-foreground whitespace-nowrap">Olá, {user?.firstname || "Corretor"}</span>
+              <span className="hidden sm:inline text-muted-foreground/60" aria-hidden="true">|</span>
+              <span className="inline-flex items-center gap-1.5 min-w-0">
+                <CompanyLogo logoUrl={theme?.logoUrl} className="w-4 h-4 object-contain opacity-80 shrink-0" />
+                <span className="font-medium text-foreground truncate">{companyName}</span>
+              </span>
+              <span className="hidden sm:inline text-muted-foreground/60" aria-hidden="true">|</span>
+              <p className="text-muted-foreground whitespace-nowrap">{today}</p>
             </div>
           </div>
           <div className="flex items-center gap-3">
@@ -276,7 +347,7 @@ export function Dashboard() {
         </div>
       </div>
 
-      <div className="flex-1 p-6 lg:p-8 space-y-6">
+      <div className="flex-1 p-6 pb-24 lg:p-8 lg:pb-24 space-y-6">
         <AnimatePresence initial={false}>
           {!focusMode && (
             /* overflow-hidden evita que o conteúdo interno (height > 0) vaze
@@ -358,73 +429,180 @@ export function Dashboard() {
           )}
         </AnimatePresence>
 
+        {awaitingChannels.length > 0 && (
+          <section aria-label="Esperando sua resposta" className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-base font-bold text-foreground flex items-center gap-2">
+                <MessageCircle className="w-4 h-4 text-primary" />
+                Esperando sua resposta
+                <span className="rounded-full bg-primary/10 px-2 py-0.5 text-micro font-bold text-primary tabular-nums">
+                  {awaitingChannels.length}
+                </span>
+              </h2>
+              <Button variant="ghost" size="sm" onClick={() => navigate("/mensagens")} className="text-xs h-auto py-1">
+                Ver mensagens
+              </Button>
+            </div>
+            <div className="flex gap-3 overflow-x-auto pb-1 snap-x snap-mandatory scrollbar-none">
+              {awaitingChannels.map((channel) => {
+                const waitTime = formatRelativeWait(channel.last_message?.sent_at || channel.updated_at);
+                const unread = channel.unread_count ?? 0;
+                const displayName = channel.name || channel.external_phone || "Conversa";
+                return (
+                  <button
+                    key={channel.id}
+                    type="button"
+                    onClick={() => navigate(`/mensagens/${channel.id}`)}
+                    className="snap-start shrink-0 w-64 rounded-2xl border border-border bg-card p-4 text-left transition-colors hover:border-primary/40 hover:bg-card/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                  >
+                    <div className="flex items-center gap-3 mb-2.5 min-w-0">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary">
+                        {getChannelInitials(displayName)}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-bold text-foreground truncate">{displayName}</p>
+                        <p className="text-micro font-medium text-primary tabular-nums">
+                          {waitTime || "Aguardando retorno"}
+                        </p>
+                      </div>
+                      {unread > 0 && (
+                        <span className="shrink-0 rounded-full bg-primary px-1.5 py-0.5 text-micro font-bold text-primary-foreground tabular-nums">
+                          {unread > 99 ? "99+" : unread}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-muted-foreground line-clamp-2 leading-relaxed">
+                      {channel.last_message?.content || "Nova mensagem recebida"}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="bg-card rounded-2xl border border-border shadow-sm flex flex-col">
-            <div className="p-5 border-b border-border flex items-center justify-between">
-              <h3 className="font-bold text-foreground flex items-center gap-2">
-                <Calendar className="w-5 h-5 text-primary-500 dark:text-primary-400" /> Agenda do Dia
+            <div className="p-5 border-b border-border flex items-center justify-between gap-2">
+              <h3 className="font-bold text-foreground flex items-center gap-2 whitespace-nowrap">
+                <Calendar className="w-5 h-5 text-primary-500 dark:text-primary-400 shrink-0" /> Agenda do Dia
               </h3>
-              <Button variant="ghost" size="sm" onClick={() => navigate("/agenda")} className="text-xs h-auto py-1">
+              <Button variant="ghost" size="sm" onClick={() => navigate("/agenda")} className="text-xs h-auto py-1 shrink-0 whitespace-nowrap">
                 Ver todas
               </Button>
             </div>
             <div className="p-5 flex-1">
               {dashboardTasks.length > 0 ? (
-                <div className="space-y-6 relative before:absolute before:inset-0 before:ml-2 before:-translate-x-px before:h-full before:w-0.5 before:bg-linear-to-b before:from-transparent before:via-slate-200 dark:before:via-slate-700 before:to-transparent">
-                  {dashboardTasks.map((task) => (
+                <div className="space-y-4">
+                  {nextUpcomingTask && (
                     <div
-                      key={task.id}
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => navigate(`/agenda?apt=${task.id}`)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          navigate(`/agenda?apt=${task.id}`);
-                        }
-                      }}
-                      className="relative flex items-start gap-3 group is-active cursor-pointer"
+                      className="flex flex-wrap items-center gap-2 pb-4 border-b border-border/70"
+                      aria-label="Ações rápidas do próximo compromisso"
                     >
-                      <div
-                        className={clsx(
-                          "flex items-center justify-center w-5 h-5 rounded-full border-2 bg-card shrink-0 z-10 mt-1",
-                          task.status === "completed"
-                            ? "border-status-ok text-status-ok"
-                            : "border-primary-500 text-primary-500",
-                        )}
-                      >
-                        {task.status === "completed" ? (
-                          <CheckCircle2 className="w-3 h-3" />
-                        ) : (
-                          <div className="w-1.5 h-1.5 bg-primary-500 rounded-full" />
-                        )}
-                      </div>
-                      <div className="flex-1 min-w-0 overflow-hidden p-3 rounded-xl border border-border shadow-sm bg-muted/50 /50 hover:bg-muted transition-colors">
-                        <div className="flex items-center justify-between mb-1">
-                          <span className="text-xs font-bold text-muted-foreground">{task.time}</span>
-                          {(task.type === "visita" || task.type === "vistoria") && (
-                            <MapPin className="w-3.5 h-3.5 text-muted-foreground" />
-                          )}
-                          {task.type === "ligacao" && <Phone className="w-3.5 h-3.5 text-muted-foreground" />}
-                          {task.type !== "visita" && task.type !== "vistoria" && task.type !== "ligacao" && (
-                            <FileText className="w-3.5 h-3.5 text-muted-foreground" />
-                          )}
-                        </div>
-                        <h4
-                          title={task.title}
-                          className={clsx(
-                            "text-sm font-semibold text-foreground [wrap:anywhere] line-clamp-2",
-                            task.status === "completed" && "line-through text-muted-foreground",
-                          )}
+                      {nextUpcomingTask.routeHref && (
+                        <a
+                          href={nextUpcomingTask.routeHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex flex-1 min-w-[5.5rem] items-center justify-center gap-1.5 rounded-xl bg-primary/10 px-3 py-2 text-xs font-semibold text-primary transition-colors hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
                         >
-                          {task.title}
-                        </h4>
-                        <p title={task.client} className="text-xs text-muted-foreground mt-1 truncate">
-                          {task.client}
-                        </p>
-                      </div>
+                          <Navigation className="w-3.5 h-3.5 shrink-0" />
+                          <span>Rota</span>
+                        </a>
+                      )}
+                      {nextUpcomingTask.whatsappHref && (
+                        <a
+                          href={nextUpcomingTask.whatsappHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex flex-1 min-w-[6rem] items-center justify-center gap-1.5 rounded-xl bg-primary/10 px-3 py-2 text-xs font-semibold text-primary transition-colors hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                          <span>WhatsApp</span>
+                        </a>
+                      )}
+                      <button
+                        type="button"
+                        disabled={busyAppointmentId === nextUpcomingTask.id}
+                        onClick={() => void handleToggleTaskStatus(nextUpcomingTask.id, false)}
+                        className="inline-flex flex-1 min-w-[5.5rem] items-center justify-center gap-1.5 rounded-xl bg-primary/10 px-3 py-2 text-xs font-semibold text-primary transition-colors hover:bg-primary/15 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                      >
+                        <Check className="w-3.5 h-3.5 shrink-0" />
+                        <span>Concluir</span>
+                      </button>
                     </div>
-                  ))}
+                  )}
+
+                  <ul className="divide-y divide-border/60">
+                    {dashboardTasks.map((task) => {
+                      const isCompleted = task.status === "completed";
+                      const isBusy = busyAppointmentId === task.id;
+                      return (
+                        <li key={task.id} className="flex items-start gap-3 py-3 first:pt-0 last:pb-0">
+                          <span
+                            className={clsx(
+                              "w-12 shrink-0 pt-0.5 text-sm font-semibold tabular-nums",
+                              isCompleted ? "text-muted-foreground line-through" : "text-foreground",
+                            )}
+                          >
+                            {task.time}
+                          </span>
+
+                          <div
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => navigate(`/agenda?apt=${task.id}`)}
+                            onKeyDown={(e) => handleCardKeyDown(e, () => navigate(`/agenda?apt=${task.id}`))}
+                            className="min-w-0 flex-1 cursor-pointer rounded-lg px-1 -mx-1 py-0.5 transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                          >
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <h4
+                                title={task.title}
+                                className={clsx(
+                                  "text-sm font-semibold text-foreground truncate",
+                                  isCompleted && "line-through text-muted-foreground",
+                                )}
+                              >
+                                {task.title}
+                              </h4>
+                              {(task.type === "visita" || task.type === "vistoria") && (
+                                <MapPin className="w-3.5 h-3.5 text-muted-foreground shrink-0" aria-hidden="true" />
+                              )}
+                              {task.type === "ligacao" && (
+                                <Phone className="w-3.5 h-3.5 text-muted-foreground shrink-0" aria-hidden="true" />
+                              )}
+                            </div>
+                            <p
+                              title={task.location ? `${task.client} · ${task.location}` : task.client}
+                              className={clsx(
+                                "text-xs text-muted-foreground mt-0.5 truncate",
+                                isCompleted && "line-through opacity-75",
+                              )}
+                            >
+                              {[task.client, task.location].filter(Boolean).join(" · ") || "Sem cliente vinculado"}
+                            </p>
+                          </div>
+
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            aria-pressed={isCompleted}
+                            aria-label={isCompleted ? `Reabrir ${task.title}` : `Concluir ${task.title}`}
+                            title={isCompleted ? "Reabrir compromisso" : "Marcar como concluído"}
+                            onClick={() => void handleToggleTaskStatus(task.id, isCompleted)}
+                            className={clsx(
+                              "mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-50",
+                              isCompleted
+                                ? "border-primary bg-primary text-primary-foreground"
+                                : "border-muted-foreground/40 bg-transparent text-transparent hover:border-primary hover:bg-primary/10 hover:text-primary",
+                            )}
+                          >
+                            <Check className="w-3.5 h-3.5" strokeWidth={2.75} />
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
                 </div>
               ) : (
                 <div className="h-full flex items-center justify-center">
@@ -546,22 +724,63 @@ export function Dashboard() {
 
           <div className="space-y-6">
             <div className="bg-card rounded-2xl border border-border shadow-sm p-5">
-              <h3 className="font-bold text-foreground flex items-center gap-2 mb-4">
-                <Target className="w-5 h-5 text-status-ok" /> Metas do Mês
-              </h3>
+              <div className="flex items-center justify-between gap-2 mb-4">
+                <h3 className="font-bold text-foreground flex items-center gap-2 whitespace-nowrap">
+                  <Target className="w-5 h-5 text-status-ok shrink-0" /> Metas do Mês
+                </h3>
+                {!monthlySalesGoal && can("settings:manage_general") && (
+                  <button
+                    type="button"
+                    onClick={() => navigate("/configuracoes?tab=general")}
+                    className="text-xs font-semibold text-primary hover:underline underline-offset-2 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 rounded"
+                  >
+                    Definir meta
+                  </button>
+                )}
+              </div>
 
               <div className="space-y-4">
                 <div>
-                  <div className="flex justify-between text-sm mb-1">
-                    <span className="font-medium text-foreground ">VGV Vendido</span>
-                    <span className="font-bold text-foreground ">{formatCurrency(dealStats?.monthly_sales || 0)}</span>
+                  <div className="flex justify-between items-baseline gap-2 text-sm mb-1.5">
+                    <span className="font-medium text-foreground">VGV Vendido</span>
+                    <span className="font-bold text-foreground tabular-nums">
+                      {formatCurrency(dealStats?.monthly_sales || 0)}
+                    </span>
                   </div>
+                  {monthlySalesGoal && monthlySalesGoal > 0 && (() => {
+                    const actual = dealStats?.monthly_sales || 0;
+                    const rawPct = Math.round((actual / monthlySalesGoal) * 100);
+                    const visualPct = Math.min(100, Math.max(0, (actual / monthlySalesGoal) * 100));
+                    return (
+                      <div className="space-y-1.5">
+                        <div
+                          role="progressbar"
+                          aria-label="Progresso da meta mensal de vendas"
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                          aria-valuenow={Math.min(100, Math.max(0, rawPct))}
+                          className="h-2 w-full overflow-hidden rounded-full bg-muted"
+                        >
+                          <div
+                            className="h-full rounded-full bg-primary transition-all duration-500"
+                            style={{ width: `${visualPct}%` }}
+                          />
+                        </div>
+                        <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground tabular-nums">
+                          <span>
+                            {formatCurrency(actual)} de {formatCurrency(monthlySalesGoal)}
+                          </span>
+                          <span className="font-semibold text-primary">{rawPct}%</span>
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 <div>
                   <div className="flex justify-between text-sm mb-1">
-                    <span className="font-medium text-foreground ">Taxa de Conversão</span>
-                    <span className="font-bold text-foreground ">{formatConversionRate(leadStats?.conversion_rate)}</span>
+                    <span className="font-medium text-foreground">Taxa de Conversão</span>
+                    <span className="font-bold text-foreground tabular-nums">{formatConversionRate(leadStats?.conversion_rate)}</span>
                   </div>
                 </div>
               </div>
@@ -606,10 +825,12 @@ export function Dashboard() {
                             {neg.type === "Locação" && <span className="text-muted-foreground font-normal">/mês</span>}
                           </span>
                         </div>
-                        <div className="mt-2 bg-muted text-muted-foreground text-micro font-medium px-2 py-1.5 rounded-md flex items-center justify-between gap-1.5">
-                          <span className="truncate">{neg.nextStep}</span>
-                          <ArrowRight className="w-3 h-3 shrink-0 opacity-70" />
-                        </div>
+                        <DealStageProgress
+                          stage={neg.stage}
+                          allSignersSigned={neg.allSignersSigned}
+                          compact
+                          className="mt-2"
+                        />
                       </div>
                     </div>
                   ))

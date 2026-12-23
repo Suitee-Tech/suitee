@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect, useRef, useDeferredValue, useId } from "react";
+import { useSearchParams } from "react-router";
 import { downloadCsv } from "../../shared/utils/csvExport";
 import { escapeCsvCell, openSafeExternalUrl } from "../../shared/utils/sanitizeHtmlUrl";
 import { formatDateISOBRT } from "../../shared/utils/format";
@@ -25,6 +26,8 @@ import {
   Building2,
   Briefcase,
   ChevronsUpDown,
+  ChevronDown,
+  ChevronUp,
   Loader2,
 } from "lucide-react";
 import { clsx } from "clsx";
@@ -47,6 +50,12 @@ import { LoadError } from "../../shared/ui/load-error";
 import { Skeleton } from "../../shared/ui/skeleton";
 import { Badge } from "../../shared/ui/badge";
 import { Button } from "../../shared/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "../../shared/ui/dropdown-menu";
 import { Avatar, AvatarImage, AvatarFallback } from "../../shared/ui/avatar";
 import { getAvatarThumbUrl } from "../../shared/media";
 import { leadService, type ApiLead } from "../../shared/services/lead.service";
@@ -119,6 +128,15 @@ export function Leads() {
     (canSeeShared && sharedTab !== "todos" ? 1 : 0);
 
   const [isNewLeadModalOpen, setIsNewLeadModalOpen] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
+  useEffect(() => {
+    if (searchParams.get("new") === "1") {
+      setIsNewLeadModalOpen(true);
+      const next = new URLSearchParams(searchParams);
+      next.delete("new");
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
   const [isRouletteModalOpen, setIsRouletteModalOpen] = useState(false);
   const [isCaptacaoWizardOpen, setIsCaptacaoWizardOpen] = useState(false);
 
@@ -208,26 +226,33 @@ export function Leads() {
         <div className="flex-none px-6 py-4 lg:px-8 border-b border-border bg-card sticky top-0 z-10">
           <PageHeader
             title="Gestão de Leads"
-            description="Acompanhe e mova seus contatos pelo funil de vendas."
-            className="mb-4"
+            description={
+              <span className="inline-flex flex-wrap items-center gap-2">
+                <span>Acompanhe e mova seus contatos pelo funil de vendas.</span>
+                <PlanQuotaBadge resource="leads" />
+              </span>
+            }
+            className="mb-4 sm:flex-col sm:items-start xl:flex-row xl:items-center"
+            actionsClassName="xl:w-auto xl:shrink-0 xl:flex-nowrap"
           >
             {/* flex-wrap: no mobile os botões não cabem numa linha só e, sem
                 quebra, o min-content da linha empurrava o `main` do layout
                 para além da viewport — o conteúdo da página inteira ganhava
                 scroll horizontal (o do kanban é interno e não deve vazar). */}
-            <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
-              <div className="flex bg-muted p-1 rounded-lg border border-border" role="group" aria-label="Modo de visualização">
+            <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto sm:gap-2 xl:flex-nowrap xl:shrink-0">
+              <div className="flex shrink-0 bg-muted p-1 rounded-lg border border-border" role="group" aria-label="Modo de visualização">
                 <button
                   type="button"
                   onClick={() => setViewMode("list")}
                   aria-pressed={viewMode === "list"}
                   aria-label="Exibir leads em lista"
+                  title="Visualização em lista"
                   className={clsx(
-                    "flex items-center gap-2 px-3 py-1.5 rounded-md text-sm font-medium transition-all",
+                    "flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-sm font-medium whitespace-nowrap transition-all",
                     viewMode === "list" ? "bg-card text-primary-700 shadow-sm" : "text-muted-foreground hover:text-foreground",
                   )}
                 >
-                  <List className="w-4 h-4" aria-hidden="true" />
+                  <List className="w-4 h-4 shrink-0" aria-hidden="true" />
                   <span className="hidden sm:inline">Lista</span>
                 </button>
                 <button
@@ -235,12 +260,13 @@ export function Leads() {
                   onClick={() => setViewMode("board")}
                   aria-pressed={viewMode === "board"}
                   aria-label="Exibir leads em quadro kanban"
+                  title="Visualização em quadro"
                   className={clsx(
-                    "flex items-center gap-2 px-3 py-1.5 rounded-md text-sm font-medium transition-all",
+                    "flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-sm font-medium whitespace-nowrap transition-all",
                     viewMode === "board" ? "bg-card text-primary-700 dark:text-primary-400 shadow-sm" : "text-muted-foreground hover:text-foreground",
                   )}
                 >
-                  <LayoutGrid className="w-4 h-4" aria-hidden="true" />
+                  <LayoutGrid className="w-4 h-4 shrink-0" aria-hidden="true" />
                   <span className="hidden sm:inline">Quadro</span>
                 </button>
               </div>
@@ -284,41 +310,50 @@ export function Leads() {
                 </Button>
               </div>
 
-              <div className="h-6 w-px bg-muted-foreground/30 hidden sm:block"></div>
+              <div className="h-6 w-px shrink-0 bg-muted-foreground/30 hidden sm:block"></div>
 
               <Can permission="leads:import_export">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={handleExportCSV}
-                  className="hidden text-xs sm:flex"
-                  title="Exportar lista filtrada em CSV"
-                >
-                  <Download className="w-4 h-4" />
-                  Exportar CSV
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={handleAsyncExport}
-                  loading={asyncExporting}
-                  loadingText="Gerando..."
-                  className="hidden text-xs sm:flex"
-                  title="Exportar base completa (assíncrono)"
-                >
-                  <Download className="w-4 h-4" />
-                  Base completa
-                </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      loading={asyncExporting}
+                      loadingText="Gerando..."
+                      className="hidden shrink-0 whitespace-nowrap sm:inline-flex"
+                      aria-label="Exportar leads"
+                    >
+                      <Download className="w-4 h-4" />
+                      Exportar
+                      <ChevronDown className="w-3.5 h-3.5 opacity-70" aria-hidden="true" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-56">
+                    <DropdownMenuItem onClick={handleExportCSV}>
+                      <Download className="w-4 h-4" />
+                      <div className="flex flex-col">
+                        <span className="text-sm font-medium">Exportar CSV</span>
+                        <span className="text-xs text-muted-foreground">Lista filtrada atual</span>
+                      </div>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={handleAsyncExport} disabled={asyncExporting}>
+                      <Download className="w-4 h-4" />
+                      <div className="flex flex-col">
+                        <span className="text-sm font-medium">Base completa</span>
+                        <span className="text-xs text-muted-foreground">Exportação assíncrona</span>
+                      </div>
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               </Can>
-              <PlanQuotaBadge resource="leads" />
               <Can permission="leads:write">
-                <Button onClick={() => setIsNewLeadModalOpen(true)} className="flex-1 sm:flex-none">
+                <Button onClick={() => setIsNewLeadModalOpen(true)} className="flex-1 shrink-0 whitespace-nowrap sm:flex-none">
                   <Plus className="w-4 h-4" />
                   Novo Lead
                 </Button>
               </Can>
               <Can permission="properties:capture">
-                <Button variant="outline" onClick={() => setIsCaptacaoWizardOpen(true)} className="flex-1 sm:flex-none">
+                <Button variant="outline" onClick={() => setIsCaptacaoWizardOpen(true)} className="flex-1 shrink-0 whitespace-nowrap sm:flex-none">
                   <Briefcase className="w-4 h-4" />
                   Iniciar Captação
                 </Button>
@@ -328,7 +363,9 @@ export function Leads() {
                   variant="outline"
                   size="icon"
                   onClick={() => setIsRouletteModalOpen(true)}
+                  className="shrink-0"
                   title="Configurar Roleta de Leads"
+                  aria-label="Configurar Roleta de Leads"
                 >
                   <Settings className="w-4 h-4" />
                 </Button>
@@ -815,7 +852,8 @@ function NewLeadPanel({
   const { user } = useAuthUser();
   const { isLoading: permissionsLoading, hasTenantWideScope } = usePermissionsContext();
   const isAdmin = !permissionsLoading && hasTenantWideScope;
-  const [selectedLeadType, setSelectedLeadType] = useState<LeadType | null>(null);
+  const [selectedLeadType, setSelectedLeadType] = useState<LeadType | null>("compra_venda");
+  const [showMoreDetails, setShowMoreDetails] = useState(false);
   const [leadMode, setLeadMode] = useState<"new" | "existing">("new");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [leadComboOpen, setLeadComboOpen] = useState(false);
@@ -929,6 +967,7 @@ function NewLeadPanel({
 
     const mappedType = lead.role ? roleToLeadTypeMap[lead.role] : null;
     if (mappedType) setSelectedLeadType(mappedType);
+    setShowMoreDetails(true);
 
     setValue("name", lead.name || "", { shouldDirty: true, shouldValidate: true });
     setValue("email", lead.email || "", { shouldDirty: true, shouldValidate: true });
@@ -1101,6 +1140,9 @@ function NewLeadPanel({
     }
   });
 
+  const hasSecondaryErrors = Boolean(errors.budget || errors.status || errors.source);
+  const detailsExpanded = showMoreDetails || Boolean(selectedExistingLead) || hasSecondaryErrors;
+
   const handleDismissDuplicate = () => {
     setDismissedDuplicateQueryKey(duplicateQueryKey);
     setDuplicateCandidates([]);
@@ -1216,37 +1258,44 @@ function NewLeadPanel({
             </div>
           )}
 
-          {leadMode === "new" && !selectedLeadType && (
+          {leadMode === "new" && (
             <div>
-              <label className="text-sm font-bold text-foreground">Tipo de lead</label>
-              <div className="mt-2 grid grid-cols-1 gap-2">
-                {leadTypeOptions.map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => setSelectedLeadType(opt.value)}
-                    className="flex items-start gap-3 rounded-xl border border-border bg-card p-3 text-left transition-all hover:border-primary-300 hover:bg-muted/50"
-                  >
-                    <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary-50 text-primary-600">
-                      <opt.icon className="h-5 w-5" />
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block text-sm font-bold text-foreground">{opt.label}</span>
-                      <span className="block text-xs text-muted-foreground">{opt.description}</span>
-                    </span>
-                  </button>
-                ))}
+              <span className="sr-only">Tipo de lead</span>
+              <div
+                role="radiogroup"
+                aria-label="Tipo de lead"
+                className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1"
+              >
+                {([
+                  { value: "compra_venda" as LeadType, label: "Compra" },
+                  { value: "locacao" as LeadType, label: "Locação" },
+                  { value: "captacao" as LeadType, label: "Captação" },
+                ]).map((opt) => {
+                  const active = selectedLeadType === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => setSelectedLeadType(opt.value)}
+                      className={clsx(
+                        "rounded-lg px-2 py-2 text-xs sm:text-sm font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50",
+                        active
+                          ? "bg-card text-foreground shadow-sm"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}
 
-          {selectedLeadType && selectedLeadTypeOption && (
+          {leadMode === "existing" && selectedLeadType && selectedLeadTypeOption && (
             <div className="flex items-center gap-2">
-              {leadMode === "new" && (
-                <Button variant="ghost" onClick={() => setSelectedLeadType(null)}>
-                  Voltar
-                </Button>
-              )}
               <Popover open={leadTypeComboOpen} onOpenChange={setLeadTypeComboOpen}>
                 <PopoverTrigger asChild>
                   <Button variant="outline" role="combobox" aria-expanded={leadTypeComboOpen} className="flex-1 h-auto px-3 py-2 justify-between bg-card border-border rounded-md">
@@ -1289,14 +1338,14 @@ function NewLeadPanel({
           )}
 
           {typeCfg?.showOwnerNotice && (
-            <div className="rounded-xl border border-primary-200 bg-primary-50/50 p-3 dark:border-primary-800 dark:bg-primary-900/40">
-              <p className="text-xs text-primary-700 dark:text-primary-200">Este lead é um proprietário que deseja cadastrar um imóvel. Preencha os dados do proprietário abaixo.</p>
+            <div className="rounded-xl border border-primary/20 bg-primary/5 p-3">
+              <p className="text-xs text-primary">Este lead é um proprietário que deseja cadastrar um imóvel. Preencha os dados do proprietário abaixo.</p>
             </div>
           )}
 
           {selectedLeadType && typeCfg && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
+            <div className="sm:col-span-2">
               <label htmlFor={`${fieldId}-name`} className="text-sm font-bold text-foreground">{typeCfg.nameLabel} <span aria-hidden="true" className="text-status-critical">*</span></label>
               <input
                 {...register("name")}
@@ -1305,12 +1354,30 @@ function NewLeadPanel({
                 aria-invalid={errors.name ? true : undefined}
                 aria-describedby={errors.name ? `${fieldId}-name-error` : undefined}
                 className={clsx(
-                  "mt-1 w-full px-3 py-2 bg-card border rounded-md text-sm outline-none focus:ring-1 focus:ring-primary-500",
-                  errors.name ? "border-status-critical" : "border-border",
+                  "mt-1 w-full px-3 py-2.5 bg-muted/60 focus:bg-card border rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary/30 transition-colors",
+                  errors.name ? "border-status-critical" : "border-border/60",
                 )}
                 placeholder={typeCfg.namePlaceholder}
               />
               {errors.name && <p id={`${fieldId}-name-error`} role="alert" className="text-xs text-status-critical mt-1">{errors.name.message}</p>}
+            </div>
+            <div>
+              <label htmlFor={`${fieldId}-phone`} className="text-sm font-bold text-foreground">Telefone com DDD <span aria-hidden="true" className="text-status-critical">*</span></label>
+              <input
+                id={`${fieldId}-phone`}
+                value={formatPhoneBR(watchPhone || "")}
+                onChange={(e) => setValue("phone", parsePhoneBR(e.target.value), { shouldDirty: true, shouldValidate: true })}
+                inputMode="tel"
+                aria-required="true"
+                aria-invalid={errors.phone ? true : undefined}
+                aria-describedby={errors.phone ? `${fieldId}-phone-error` : undefined}
+                className={clsx(
+                  "mt-1 w-full px-3 py-2.5 bg-muted/60 focus:bg-card border rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary/30 transition-colors",
+                  errors.phone ? "border-status-critical" : "border-border/60",
+                )}
+                placeholder="Ex: (11) 99999-9999"
+              />
+              {errors.phone && <p id={`${fieldId}-phone-error`} role="alert" className="text-xs text-status-critical mt-1">{errors.phone.message as any}</p>}
             </div>
             <div>
               <label htmlFor={`${fieldId}-email`} className="text-sm font-bold text-foreground">E-mail <span aria-hidden="true" className="text-status-critical">*</span></label>
@@ -1322,57 +1389,15 @@ function NewLeadPanel({
                 aria-invalid={errors.email ? true : undefined}
                 aria-describedby={errors.email ? `${fieldId}-email-error` : undefined}
                 className={clsx(
-                  "mt-1 w-full px-3 py-2 bg-card border rounded-md text-sm outline-none focus:ring-1 focus:ring-primary-500",
-                  errors.email ? "border-status-critical" : "border-border",
+                  "mt-1 w-full px-3 py-2.5 bg-muted/60 focus:bg-card border rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary/30 transition-colors",
+                  errors.email ? "border-status-critical" : "border-border/60",
                 )}
                 placeholder="Ex: joao@email.com"
               />
               {errors.email && <p id={`${fieldId}-email-error`} role="alert" className="text-xs text-status-critical mt-1">{errors.email.message}</p>}
             </div>
-            <div>
-              <label htmlFor={`${fieldId}-phone`} className="text-sm font-bold text-foreground">Telefone / WhatsApp <span aria-hidden="true" className="text-status-critical">*</span></label>
-              <input
-                id={`${fieldId}-phone`}
-                value={formatPhoneBR(watchPhone || "")}
-                onChange={(e) => setValue("phone", parsePhoneBR(e.target.value), { shouldDirty: true, shouldValidate: true })}
-                inputMode="tel"
-                aria-required="true"
-                aria-invalid={errors.phone ? true : undefined}
-                aria-describedby={errors.phone ? `${fieldId}-phone-error` : undefined}
-                className={clsx(
-                  "mt-1 w-full px-3 py-2 bg-card border rounded-md text-sm outline-none focus:ring-1 focus:ring-primary-500",
-                  errors.phone ? "border-status-critical" : "border-border",
-                )}
-                placeholder="Ex: (11) 99999-9999"
-              />
-              {errors.phone && <p id={`${fieldId}-phone-error`} role="alert" className="text-xs text-status-critical mt-1">{errors.phone.message as any}</p>}
-            </div>
-            <div>
-              <label htmlFor={`${fieldId}-budget`} className="text-sm font-bold text-foreground">{typeCfg.budgetLabel}</label>
-              <MoneyInput
-                id={`${fieldId}-budget`}
-                aria-describedby={errors.budget ? `${fieldId}-budget-error` : undefined}
-                fractionDigits={0}
-                withSymbol
-                value={typeof watchBudget === "number" ? watchBudget : undefined}
-                onChange={(v) =>
-                  setValue("budget", v ?? 0, { shouldDirty: true, shouldValidate: true })
-                }
-                className={clsx(
-                  "mt-1 w-full px-3 py-2 bg-card border rounded-md text-sm outline-none focus:ring-1 focus:ring-primary-500",
-                  errors.budget ? "border-status-critical" : "border-border",
-                )}
-                placeholder="R$ 0"
-              />
-              {errors.budget && <p id={`${fieldId}-budget-error`} role="alert" className="text-xs text-status-critical mt-1">{errors.budget.message as any}</p>}
-            </div>
-          </div>
-          )}
-
-          {selectedLeadType && typeCfg && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label htmlFor={`${fieldId}-property`} className="text-sm font-bold text-foreground">{typeCfg.propertyLabel}</label>
+            <div className="sm:col-span-2">
+              <label htmlFor={`${fieldId}-property`} className="text-sm font-bold text-foreground">{typeCfg.propertyLabel} <span className="font-normal text-muted-foreground">(opcional)</span></label>
               <PropertyPicker
                 id={`${fieldId}-property`}
                 properties={filteredPropertyOptions}
@@ -1383,52 +1408,18 @@ function NewLeadPanel({
                 <p className="text-xs text-muted-foreground mt-1 truncate">{selectedProperty.title || selectedProperty.displayId}</p>
               ) : null}
             </div>
-
-            <div>
-              <label htmlFor={`${fieldId}-status`} className="text-sm font-bold text-foreground">Status</label>
-              <NativeSelect
-                {...register("status")}
-                id={`${fieldId}-status`}
-                className={clsx(
-                  "mt-1 w-full px-3 py-2 bg-card border rounded-md text-sm outline-none focus:ring-1 focus:ring-primary-500",
-                  errors.status ? "border-status-critical" : "border-border",
-                )}
-              >
-                <option value="Novo">Novo</option>
-                <option value="Em Atendimento">Em Atendimento</option>
-                <option value="Qualificado">Qualificado</option>
-              </NativeSelect>
-            </div>
-          </div>
-          )}
-
-          {selectedLeadType && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label htmlFor={`${fieldId}-source`} className="text-sm font-bold text-foreground">Origem</label>
-              <NativeSelect
-                {...register("source")}
-                id={`${fieldId}-source`}
-                className={clsx(
-                  "mt-1 w-full px-3 py-2 bg-card border rounded-md text-sm outline-none focus:ring-1 focus:ring-primary-500",
-                  errors.source ? "border-status-critical" : "border-border",
-                )}
-              >
-                <option value="Manual">Manual</option>
-                <option value="Site">Site</option>
-                <option value="Indicacao">Indicação</option>
-                <option value="Redes Sociais">Redes Sociais</option>
-                <option value="WhatsApp">WhatsApp</option>
-                <option value="Campanha">Campanha</option>
-                <option value="Outros">Outros</option>
-              </NativeSelect>
-            </div>
-
-            <div>
+            <div className="sm:col-span-2">
               <label htmlFor={`${fieldId}-broker`} className="text-sm font-bold text-foreground">Corretor Responsável</label>
               <Popover open={brokerComboOpen} onOpenChange={setBrokerComboOpen}>
                 <PopoverTrigger asChild>
-                  <Button id={`${fieldId}-broker`} aria-label="Corretor Responsável" variant="outline" role="combobox" aria-expanded={brokerComboOpen} className="w-full h-auto px-3 py-2 justify-between mt-1 bg-card border-border rounded-md">
+                  <Button
+                    id={`${fieldId}-broker`}
+                    aria-label="Corretor Responsável"
+                    variant="outline"
+                    role="combobox"
+                    aria-expanded={brokerComboOpen}
+                    className="mt-1 h-auto w-full justify-between rounded-xl border-border/60 bg-muted/60 px-3 py-2.5 hover:bg-card"
+                  >
                     {selectedBroker ? (
                       <div className="flex items-center gap-2 min-w-0">
                         <Avatar className="w-6 h-6 border border-border">
@@ -1438,7 +1429,7 @@ function NewLeadPanel({
                         <span className="truncate">{selectedBroker.name}</span>
                       </div>
                     ) : (
-                      <span className="truncate">Distribuir automaticamente (Roleta)</span>
+                      <span className="truncate text-muted-foreground">Distribuir automaticamente (Roleta)</span>
                     )}
                     <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
                   </Button>
@@ -1480,37 +1471,113 @@ function NewLeadPanel({
           </div>
           )}
 
-          {selectedLeadType && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-border">
-              <div>
-                <label htmlFor={`${fieldId}-document`} className="text-sm font-bold text-foreground">CPF / CNPJ</label>
-                <input
-                  id={`${fieldId}-document`}
-                  value={formatCpfCnpj(watchDocument || "")}
-                  onChange={(e) => setValue("document", parseCpfCnpj(e.target.value), { shouldDirty: true })}
-                  placeholder="000.000.000-00 (opcional)"
-                  className="mt-1 w-full px-3 py-2 bg-card border border-border rounded-md text-sm outline-none focus:ring-1 focus:ring-primary-500"
-                />
-              </div>
-              <div>
-                <label htmlFor={`${fieldId}-companyName`} className="text-sm font-bold text-foreground">Empresa</label>
-                <input
-                  {...register("companyName")}
-                  id={`${fieldId}-companyName`}
-                  placeholder="Opcional"
-                  className="mt-1 w-full px-3 py-2 bg-card border border-border rounded-md text-sm outline-none focus:ring-1 focus:ring-primary-500"
-                />
-              </div>
-              <div className="sm:col-span-2">
-                <label htmlFor={`${fieldId}-address`} className="text-sm font-bold text-foreground">Endereço</label>
-                <input
-                  {...register("address")}
-                  id={`${fieldId}-address`}
-                  placeholder="Rua, número, bairro, cidade (opcional)"
-                  className="mt-1 w-full px-3 py-2 bg-card border border-border rounded-md text-sm outline-none focus:ring-1 focus:ring-primary-500"
-                />
-              </div>
+          {selectedLeadType && !selectedExistingLead && (
+            <button
+              type="button"
+              onClick={() => setShowMoreDetails((prev) => !prev)}
+              aria-expanded={detailsExpanded}
+              className="flex w-full items-center justify-between rounded-xl border border-border/70 bg-muted/40 px-3.5 py-2.5 text-sm font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+            >
+              <span>{detailsExpanded ? "Ocultar detalhes" : "Mais detalhes"}</span>
+              {detailsExpanded ? (
+                <ChevronUp className="h-4 w-4 text-muted-foreground" />
+              ) : (
+                <ChevronDown className="h-4 w-4 text-muted-foreground" />
+              )}
+            </button>
+          )}
+
+          {selectedLeadType && typeCfg && detailsExpanded && (
+          <div className="space-y-4 pt-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="sm:col-span-2">
+              <label htmlFor={`${fieldId}-budget`} className="text-sm font-bold text-foreground">{typeCfg.budgetLabel}</label>
+              <MoneyInput
+                id={`${fieldId}-budget`}
+                aria-describedby={errors.budget ? `${fieldId}-budget-error` : undefined}
+                fractionDigits={0}
+                withSymbol
+                value={typeof watchBudget === "number" ? watchBudget : undefined}
+                onChange={(v) =>
+                  setValue("budget", v ?? 0, { shouldDirty: true, shouldValidate: true })
+                }
+                className={clsx(
+                  "mt-1 w-full px-3 py-2 bg-card border rounded-md text-sm outline-none focus:ring-1 focus:ring-primary-500",
+                  errors.budget ? "border-status-critical" : "border-border",
+                )}
+                placeholder="R$ 0"
+              />
+              {errors.budget && <p id={`${fieldId}-budget-error`} role="alert" className="text-xs text-status-critical mt-1">{errors.budget.message as any}</p>}
             </div>
+
+            <div>
+              <label htmlFor={`${fieldId}-status`} className="text-sm font-bold text-foreground">Status</label>
+              <NativeSelect
+                {...register("status")}
+                id={`${fieldId}-status`}
+                className={clsx(
+                  "mt-1 w-full px-3 py-2 bg-card border rounded-md text-sm outline-none focus:ring-1 focus:ring-primary-500",
+                  errors.status ? "border-status-critical" : "border-border",
+                )}
+              >
+                <option value="Novo">Novo</option>
+                <option value="Em Atendimento">Em Atendimento</option>
+                <option value="Qualificado">Qualificado</option>
+              </NativeSelect>
+            </div>
+
+            <div>
+              <label htmlFor={`${fieldId}-source`} className="text-sm font-bold text-foreground">Origem</label>
+              <NativeSelect
+                {...register("source")}
+                id={`${fieldId}-source`}
+                className={clsx(
+                  "mt-1 w-full px-3 py-2 bg-card border rounded-md text-sm outline-none focus:ring-1 focus:ring-primary-500",
+                  errors.source ? "border-status-critical" : "border-border",
+                )}
+              >
+                <option value="Manual">Manual</option>
+                <option value="Site">Site</option>
+                <option value="Indicacao">Indicação</option>
+                <option value="Redes Sociais">Redes Sociais</option>
+                <option value="WhatsApp">WhatsApp</option>
+                <option value="Campanha">Campanha</option>
+                <option value="Outros">Outros</option>
+              </NativeSelect>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-border">
+            <div>
+              <label htmlFor={`${fieldId}-document`} className="text-sm font-bold text-foreground">CPF / CNPJ</label>
+              <input
+                id={`${fieldId}-document`}
+                value={formatCpfCnpj(watchDocument || "")}
+                onChange={(e) => setValue("document", parseCpfCnpj(e.target.value), { shouldDirty: true })}
+                placeholder="000.000.000-00 (opcional)"
+                className="mt-1 w-full px-3 py-2 bg-card border border-border rounded-md text-sm outline-none focus:ring-1 focus:ring-primary-500"
+              />
+            </div>
+            <div>
+              <label htmlFor={`${fieldId}-companyName`} className="text-sm font-bold text-foreground">Empresa</label>
+              <input
+                {...register("companyName")}
+                id={`${fieldId}-companyName`}
+                placeholder="Opcional"
+                className="mt-1 w-full px-3 py-2 bg-card border border-border rounded-md text-sm outline-none focus:ring-1 focus:ring-primary-500"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label htmlFor={`${fieldId}-address`} className="text-sm font-bold text-foreground">Endereço</label>
+              <input
+                {...register("address")}
+                id={`${fieldId}-address`}
+                placeholder="Rua, número, bairro, cidade (opcional)"
+                className="mt-1 w-full px-3 py-2 bg-card border border-border rounded-md text-sm outline-none focus:ring-1 focus:ring-primary-500"
+              />
+            </div>
+          </div>
+          </div>
           )}
 
         </div>

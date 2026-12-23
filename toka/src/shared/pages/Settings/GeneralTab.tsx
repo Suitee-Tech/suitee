@@ -3,6 +3,7 @@ import { motion } from "motion/react";
 import { RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
+import { MoneyInput } from "../../ui/money-input";
 import { settingsService } from "../../services/settings.service";
 import { SectionCard, FieldRow, Toggle, SettingsSelect, type TabRef } from "./_shared";
 import { useSettingsLoad, SettingsLoadState, UnavailableSetting } from "./useSettingsLoad";
@@ -18,6 +19,7 @@ export const GeneralTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
     autoSave: true,
     compactTables: false,
     focusMode: false,
+    monthlySalesGoal: 0,
   });
 
   const [showResetConfirm, setShowResetConfirm] = useState(false);
@@ -38,6 +40,7 @@ export const GeneralTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
           currency: companySettings.currency || prev.currency,
           autoSave: companySettings.autoSave ?? prev.autoSave,
           compactTables: companySettings.compactTables ?? prev.compactTables,
+          monthlySalesGoal: companySettings.monthlySalesGoal ?? 0,
         }));
       });
   }, []));
@@ -59,6 +62,7 @@ export const GeneralTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
           compactTables: settings.compactTables,
           // Fuso da imobiliária: grava no tenant para os fluxos usarem.
           timezone: settings.timezone,
+          monthlySalesGoal: settings.monthlySalesGoal || 0,
         }),
       ]);
     },
@@ -79,6 +83,7 @@ export const GeneralTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
       autoSave: true,
       compactTables: false,
       focusMode: false,
+      monthlySalesGoal: 0,
     });
     setShowResetConfirm(false);
     onChange();
@@ -137,6 +142,27 @@ export const GeneralTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
                 { value: "EUR", label: "Euro" },
               ]}
             />
+          </FieldRow>
+        </div>
+      </SectionCard>
+
+      <SectionCard title="Metas Comerciais" subtitle="Acompanhamento mensal exibido no Painel" delay={0.04}>
+        <div className="divide-y divide-border">
+          <FieldRow
+            label="Meta mensal de vendas (VGV)"
+            description="Exibe a barra de progresso em Metas do Mês no Painel. Deixe em branco ou R$ 0 para ocultar."
+          >
+            <div className="w-44">
+              <MoneyInput
+                aria-label="Meta mensal de vendas (VGV)"
+                fractionDigits={0}
+                withSymbol
+                value={settings.monthlySalesGoal > 0 ? settings.monthlySalesGoal : undefined}
+                onChange={(v) => update("monthlySalesGoal", v && v > 0 ? v : 0)}
+                placeholder="R$ 0"
+                className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm outline-none focus:ring-2 focus:ring-primary/40 tabular-nums"
+              />
+            </div>
           </FieldRow>
         </div>
       </SectionCard>

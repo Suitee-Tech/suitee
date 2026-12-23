@@ -18,20 +18,31 @@ const (
 )
 
 type Nfse struct {
-	ID                 string     `json:"id" bson:"_id"`
-	TenantID           string     `json:"tenant_id" bson:"tenant_id"`
-	Number             string     `json:"number" bson:"number"`
-	ReferenceMonth     string     `json:"reference_month" bson:"reference_month"`
-	IssueDate          time.Time  `json:"issue_date" bson:"issue_date"`
-	Amount             float64    `json:"amount" bson:"amount"`
-	ServiceDescription string     `json:"service_description" bson:"service_description"`
-	RecipientName      string     `json:"recipient_name" bson:"recipient_name"`
-	RecipientDocument  string     `json:"recipient_document" bson:"recipient_document"`
-	Status             NfseStatus `json:"status" bson:"status"`
-	PDFURL             string     `json:"pdf_url,omitempty" bson:"pdf_url,omitempty"`
-	XMLURL             string     `json:"xml_url,omitempty" bson:"xml_url,omitempty"`
-	CreatedAt          time.Time  `json:"created_at" bson:"created_at"`
-	UpdatedAt          time.Time  `json:"updated_at" bson:"updated_at"`
+	ID                  string                  `json:"id" bson:"_id"`
+	TenantID            string                  `json:"tenant_id" bson:"tenant_id"`
+	Number              string                  `json:"number" bson:"number"`
+	ReferenceMonth      string                  `json:"reference_month" bson:"reference_month"`
+	IssueDate           time.Time               `json:"issue_date" bson:"issue_date"`
+	Amount              float64                 `json:"amount" bson:"amount"`
+	ServiceDescription  string                  `json:"service_description" bson:"service_description"`
+	RecipientName       string                  `json:"recipient_name" bson:"recipient_name"`
+	RecipientDocument   string                  `json:"recipient_document" bson:"recipient_document"`
+	IssuerDocument      string                  `json:"issuer_document,omitempty" bson:"issuer_document,omitempty"`
+	ContractID          string                  `json:"contract_id,omitempty" bson:"contract_id,omitempty"`
+	ChargeID            string                  `json:"charge_id,omitempty" bson:"charge_id,omitempty"`
+	PropertyID          string                  `json:"property_id,omitempty" bson:"property_id,omitempty"`
+	CTribNac            string                  `json:"c_trib_nac,omitempty" bson:"c_trib_nac,omitempty"`
+	ISSQNApplicable     *bool                   `json:"issqn_applicable,omitempty" bson:"issqn_applicable,omitempty"`
+	TaxableAmount       float64                 `json:"taxable_amount,omitempty" bson:"taxable_amount,omitempty"`
+	ReimbursementAmount float64                 `json:"reimbursement_amount,omitempty" bson:"reimbursement_amount,omitempty"`
+	Reimbursements      []NfseReimbursementItem `json:"reimbursements,omitempty" bson:"reimbursements,omitempty"`
+	IBSAmount           float64                 `json:"ibs_amount,omitempty" bson:"ibs_amount,omitempty"`
+	CBSAmount           float64                 `json:"cbs_amount,omitempty" bson:"cbs_amount,omitempty"`
+	Status              NfseStatus              `json:"status" bson:"status"`
+	PDFURL              string                  `json:"pdf_url,omitempty" bson:"pdf_url,omitempty"`
+	XMLURL              string                  `json:"xml_url,omitempty" bson:"xml_url,omitempty"`
+	CreatedAt           time.Time               `json:"created_at" bson:"created_at"`
+	UpdatedAt           time.Time               `json:"updated_at" bson:"updated_at"`
 }
 
 func NewNfse(tenantID, referenceMonth, recipientID string, amount float64, serviceDescription string) *Nfse {

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -160,6 +161,13 @@ type Contract struct {
 	// SaleDimobKind classifica contratos de venda para a DIMOB:
 	// "" / "intermediation" (R04, padrão para imobiliária) ou "construction" (R03).
 	SaleDimobKind string `json:"sale_dimob_kind,omitempty" bson:"sale_dimob_kind,omitempty"`
+	// RentalFiscalCode classifica a operação de locação na tabela nacional
+	// da NFS-e (Grupo 99.03, sem incidência de ISSQN — Notas Técnicas
+	// SE/CGNFS-e nº 005/2025 e nº 007/2026; Ato Conjunto RFB/CGIBS nº 7/2026).
+	RentalFiscalCode string `json:"rental_fiscal_code,omitempty" bson:"rental_fiscal_code,omitempty"`
+	// HasMixedISSQNService sinaliza contrato que mistura locação (Grupo 99)
+	// com prestação de serviço sujeita a ISSQN no mesmo instrumento/valor.
+	HasMixedISSQNService bool `json:"has_mixed_issqn_service,omitempty" bson:"has_mixed_issqn_service,omitempty"`
 
 	// SecurityDeposit (caução) — valor depositado pelo locatário no início do
 	// contrato. Usado pelo TerminateContract para acertar devolução.
@@ -242,7 +250,48 @@ type CreateContractRequest struct {
 	AdjustIndex        string  `json:"adjust_index"`
 	AutoAdjust         bool    `json:"auto_adjust"`
 	NextAdjustment     string  `json:"next_adjustment"`
-	SaleDimobKind      string  `json:"sale_dimob_kind"`
+	SaleDimobKind        string `json:"sale_dimob_kind"`
+	RentalFiscalCode     string `json:"rental_fiscal_code"`
+	HasMixedISSQNService bool   `json:"has_mixed_issqn_service"`
+}
+
+// Códigos de Tributação Nacional (cTribNac) do Grupo 99.03 da NFS-e nacional
+// para operações com bens imóveis (não destacam ISSQN).
+const (
+	RentalFiscalCodeLease             = "99.03.01" // Locação de bens imóveis
+	RentalFiscalCodeOnerousAssignment = "99.03.02" // Cessão onerosa de bens imóveis
+	RentalFiscalCodeArrendamento      = "99.03.03" // Arrendamento de bens imóveis
+	RentalFiscalCodeEasement          = "99.03.04" // Servidão, cessão de uso ou de espaço (sem ISSQN)
+	RentalFiscalCodePermissionOfUse   = "99.03.05" // Permissão de uso ou direito de passagem
+)
+
+// ErrInvalidRentalFiscalCode indica código fora da tabela 99.03.01–99.03.05.
+var ErrInvalidRentalFiscalCode = errors.New("invalid rental_fiscal_code: expected one of 99.03.01, 99.03.02, 99.03.03, 99.03.04, 99.03.05")
+
+// ErrFiscalClassificationRequiresRental indica tentativa de classificar
+// contrato que não é de locação com código do grupo 99.03.
+var ErrFiscalClassificationRequiresRental = errors.New("rental fiscal classification applies only to rental contracts")
+
+// IsValidRentalFiscalCode aceita vazio (não classificado) ou um dos códigos 99.03.01–99.03.05.
+func IsValidRentalFiscalCode(code string) bool {
+	switch strings.TrimSpace(code) {
+	case "",
+		RentalFiscalCodeLease,
+		RentalFiscalCodeOnerousAssignment,
+		RentalFiscalCodeArrendamento,
+		RentalFiscalCodeEasement,
+		RentalFiscalCodePermissionOfUse:
+		return true
+	default:
+		return false
+	}
+}
+
+// UpdateContractFiscalRequest altera apenas os metadados fiscais de locação,
+// sem desbloquear nem modificar o documento assinado.
+type UpdateContractFiscalRequest struct {
+	RentalFiscalCode     *string `json:"rental_fiscal_code"`
+	HasMixedISSQNService *bool   `json:"has_mixed_issqn_service"`
 }
 
 type Signatory struct {
@@ -306,6 +355,8 @@ func ValidateSignatories(contractType ContractType, signatories []Signatory) err
 func IsValidationError(err error) bool {
 	return errors.Is(err, ErrInvalidSignatoryRole) ||
 		errors.Is(err, ErrInvalidContractType) ||
+		errors.Is(err, ErrInvalidRentalFiscalCode) ||
+		errors.Is(err, ErrFiscalClassificationRequiresRental) ||
 		errors.Is(err, ErrInvalidContractPeriod)
 }
 
