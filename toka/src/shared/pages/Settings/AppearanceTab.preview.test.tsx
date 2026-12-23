@@ -48,7 +48,7 @@ const baseAppearance = {
   loginBannerUrl: "",
   loginBannerSource: "",
   emailFooter: "",
-  fontFamily: "Inter",
+  fontFamily: "Figtree",
   iconStyle: "regular",
 };
 
@@ -215,7 +215,8 @@ it("associa rótulos aos controles de aparência e anuncia a seleção", async (
   await renderTab();
   expect(screen.getByLabelText("Cor Principal (Primary)")).toHaveValue("#2563EB");
   expect(screen.getByLabelText("Cor de Acento (Accent)")).toHaveValue("#10B981");
-  expect(screen.getByLabelText("Familia Tipografica")).toHaveValue("Inter");
+  expect(screen.getByLabelText("Familia Tipografica")).toHaveValue("Figtree");
+  expect(screen.getByText(/Figtree · fonte padrão da Suitee/)).toBeInTheDocument();
   expect(screen.getByLabelText("Título do Login")).toHaveValue("Sua plataforma imobiliaria");
   expect(screen.getByLabelText("Subtítulo do Login")).toHaveValue("Gestao completa");
   expect(screen.getByLabelText("Rodape dos E-mails")).toBeInTheDocument();

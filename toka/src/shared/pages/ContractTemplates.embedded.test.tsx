@@ -209,7 +209,7 @@ describe("ContractTemplates no modo embutido", () => {
     const editorEl = await screen.findByTestId("superdoc-editor");
     expect(editorSpies.lastProps?.contained).toBe(true);
     expect(editorSpies.lastProps?.zoom).toMatchObject({ mode: "fit-width" });
-    expect(editorSpies.lastProps?.uiDisplayFallbackFont).toContain("Inter");
+    expect(editorSpies.lastProps?.uiDisplayFallbackFont).toContain("Figtree");
     expect(editorSpies.lastProps?.ui).toMatchObject({
       toolbar: {
         responsiveTo: "container",

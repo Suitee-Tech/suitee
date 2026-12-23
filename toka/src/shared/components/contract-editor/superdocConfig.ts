@@ -6,7 +6,7 @@ import type { ContextMenuSelectPayload, SearchStrings, ToolbarStringId } from "s
  * find/replace) so it inherits the Suitee typography.
  */
 export const SUPERDOC_DISPLAY_FONT =
-  '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  '"Figtree", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
 
 /**
  * Resets scrollable containers inside a contained SuperDoc mount to top=0 after

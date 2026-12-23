@@ -1,6 +1,9 @@
 /* ==========================================================================
    toca-web public storefront
    Brand variables are injected per tenant by the [tenant] layout.
+   Default typeface: Figtree — Copyright 2022 The Figtree Project Authors
+   (https://github.com/erikdkennedy/figtree), SIL Open Font License 1.1.
+   Full license text: /licenses/figtree-OFL.txt
    ========================================================================== */
 
 :root {
@@ -33,7 +36,7 @@
   --radius-md: 18px;
   --radius-lg: 28px;
   --font-sans:
-    'Avenir Next', Avenir, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+    'Figtree', 'Avenir Next', Avenir, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif;
   --font-serif: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif;
   --container: 1180px;
   --header-height: 82px;

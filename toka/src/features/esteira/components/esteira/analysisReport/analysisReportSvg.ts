@@ -77,7 +77,7 @@ export function buildAnalysisInfographicSvg(report: AnalysisReportData): string 
 
   const parts: string[] = [
     `<?xml version="1.0" encoding="UTF-8"?>`,
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${totalHeight}" viewBox="0 0 ${width} ${totalHeight}" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${totalHeight}" viewBox="0 0 ${width} ${totalHeight}" font-family="Figtree, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">`,
     `<title>Infográfico de Análise e Due Diligence — ${escapeXml(report.dealCode)}</title>`,
     `<desc>Relatório consolidado gerado pelo Suitee por ${escapeXml(governance.generatedByName)} em ${escapeXml(report.generatedAtLabel)}</desc>`,
     `<rect width="${width}" height="${totalHeight}" fill="${PALETTE.bg}" />`,

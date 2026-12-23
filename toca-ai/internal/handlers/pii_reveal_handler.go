@@ -117,18 +117,23 @@ func (h *ConversationHandler) RevealPII(c *gin.Context) {
 }
 
 func (h *ConversationHandler) hasDomainReadPermission(ctx context.Context, tenantID, targetEntity string) bool {
+	if strings.EqualFold(strings.TrimSpace(targetEntity), "chat") {
+		// User-authored input inside the caller's own isolated conversation vault
+		// (tenant + account + conversation); unmapped tool entities stay fail-closed.
+		return true
+	}
 	perm, mapped := domainReadPermission(targetEntity)
 	if !mapped || h.permissionProvider == nil {
-		return false
-	}
-	roles, err := h.permissionProvider.GetRolesMap(ctx, tenantID, perm)
-	if err != nil {
-		logger.Warn("ai.pii.reveal permission lookup failed", "error", err.Error(), "permission", perm, "tenant_id", tenantID)
 		return false
 	}
 	userPerm, _ := appCtx.GetUserPermission(ctx)
 	if pkgAuth.IsRootProfile(userPerm) {
 		return true
+	}
+	roles, err := h.permissionProvider.GetRolesMap(ctx, tenantID, perm)
+	if err != nil {
+		logger.Warn("ai.pii.reveal permission lookup failed", "error", err.Error(), "permission", perm, "tenant_id", tenantID)
+		return false
 	}
 	role, _ := appCtx.GetFunctionalRole(ctx)
 	role = strings.ToLower(strings.TrimSpace(role))

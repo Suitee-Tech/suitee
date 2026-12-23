@@ -174,3 +174,80 @@ func TestConversationHandler_RevealPII_FailClosedOnUnknownEntityAndCheckPermBefo
 		t.Fatalf("expected 200 after denied probes, got %d (%s)", w.Code, w.Body.String())
 	}
 }
+
+func TestConversationHandler_RevealPII_ChatSourceAndPromotionToLead(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	ctx := context.Background()
+	store := privacy.NewMemoryVaultStore()
+	scope := privacy.Scope{TenantID: "t-1", AccountID: "acc-owner", ConversationID: "conv-chat-promo"}
+
+	sess, err := privacy.NewSession(ctx, store, scope)
+	if err != nil {
+		t.Fatalf("NewSession: %v", err)
+	}
+	_ = sess.TokenizeText("Email contato@exemplo.com.br tel (11) 98888-3843 CPF 123.456.789-09", "chat", "")
+	_ = sess.TokenizeJSON(map[string]any{"email": "promoted@exemplo.com.br"}, "chat")
+	_ = sess.TokenizeJSON(map[string]any{"id": "lead-promo", "email": "promoted@exemplo.com.br"}, "lead")
+	_ = sess.TokenizeJSON(map[string]any{"phone": "(11) 97777-0000"}, "unknown_entity")
+	if err := sess.Save(ctx); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+
+	var audited []audit.Entry
+	cleanup := audit.SetTestSink(func(e audit.Entry) { audited = append(audited, e) })
+	defer cleanup()
+
+	h := NewConversationHandler(nil).
+		WithPrivacyStore(store).
+		WithPermissionProvider(stubRevealPermProvider{roles: map[string]bool{"corretor": true}})
+
+	perform := func(accountID, userPerm, role, token string) *httptest.ResponseRecorder {
+		r := gin.New()
+		r.POST("/ai/conversations/:id/pii/reveal", func(c *gin.Context) {
+			reqCtx := appCtx.WithTenantID(c.Request.Context(), "t-1")
+			reqCtx = appCtx.WithAccountID(reqCtx, accountID)
+			if userPerm != "" {
+				reqCtx = appCtx.WithUserPermission(reqCtx, userPerm)
+			}
+			if role != "" {
+				reqCtx = appCtx.WithFunctionalRole(reqCtx, role)
+			}
+			c.Request = c.Request.WithContext(reqCtx)
+			h.RevealPII(c)
+		})
+		body, _ := json.Marshal(map[string]string{"token": token})
+		req := httptest.NewRequest(http.MethodPost, "/ai/conversations/conv-chat-promo/pii/reveal", strings.NewReader(string(body)))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		return w
+	}
+
+	// Legacy "chat" token (user-authored in their own vault) reveals for owner, stays isolated (404) for others.
+	if w := perform("acc-owner", "owner", "", "«PII:EMAIL:1»"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "contato@exemplo.com.br") {
+		t.Fatalf("expected 200 for owner revealing own chat email, got %d (%s)", w.Code, w.Body.String())
+	}
+	if w := perform("acc-other", "owner", "", "«PII:EMAIL:1»"); w.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for other user on chat token, got %d", w.Code)
+	}
+	// CPF typed in chat must remain always masked (403).
+	if w := perform("acc-owner", "owner", "", "«PII:CPF:1»"); w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for CPF in chat, got %d (%s)", w.Code, w.Body.String())
+	}
+	// Unknown entity must stay fail-closed (403) even for root owner.
+	if w := perform("acc-owner", "owner", "", "«PII:FONE:2»"); w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for unknown_entity even for owner, got %d (%s)", w.Code, w.Body.String())
+	}
+
+	// Promoted "chat" -> "lead" token enforces leads:read and audits Lead + record ID.
+	if w := perform("acc-owner", "", "marketing", "«PII:EMAIL:2»"); w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for marketing on promoted lead token, got %d (%s)", w.Code, w.Body.String())
+	}
+	if w := perform("acc-owner", "", "corretor", "«PII:EMAIL:2»"); w.Code != http.StatusOK {
+		t.Fatalf("expected 200 for corretor on promoted lead token, got %d (%s)", w.Code, w.Body.String())
+	}
+	last := audited[len(audited)-1]
+	if last.Action != "ai.pii.revealed" || last.EntityType != "Lead" || last.EntityID != "lead-promo" {
+		t.Fatalf("expected Lead/lead-promo audit entry, got %+v", last)
+	}
+}

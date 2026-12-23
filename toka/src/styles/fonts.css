@@ -1,1 +1,7 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap');
+/*
+ * Brand default typeface: Figtree
+ * Copyright 2022 The Figtree Project Authors (https://github.com/erikdkennedy/figtree)
+ * Licensed under the SIL Open Font License, Version 1.1.
+ * Full license text: /licenses/figtree-OFL.txt (and THIRD_PARTY_LICENSES/figtree-OFL.txt)
+ */
+@import url('https://fonts.googleapis.com/css2?family=Figtree:ital,wght@0,300..900;1,300..900&display=swap');

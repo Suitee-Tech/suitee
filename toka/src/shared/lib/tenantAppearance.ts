@@ -7,6 +7,7 @@
  */
 
 export type TenantFont =
+  | "Figtree"
   | "Inter"
   | "DM Sans"
   | "Poppins"
@@ -19,7 +20,7 @@ export type TenantIconStyle = "regular" | "light" | "bold" | "sharp";
 export interface TenantFontOption {
   value: TenantFont;
   label: string;
-  /** Consulta do Google Fonts; Inter já é carregada pelo CSS base. */
+  /** Consulta do Google Fonts; Figtree já é carregada pelo CSS base. */
   googleFamily?: string;
   stack: string;
 }
@@ -28,8 +29,14 @@ const SANS_FALLBACK = 'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFo
 
 export const TENANT_FONTS: TenantFontOption[] = [
   {
+    value: "Figtree",
+    label: "Figtree (padrão)",
+    stack: `"Figtree", ${SANS_FALLBACK}`,
+  },
+  {
     value: "Inter",
-    label: "Inter (padrão)",
+    label: "Inter",
+    googleFamily: "Inter:wght@400;500;600;700;800",
     stack: `"Inter", ${SANS_FALLBACK}`,
   },
   {
@@ -66,7 +73,7 @@ export const TENANT_FONTS: TenantFontOption[] = [
 
 export const FONT_OPTIONS = TENANT_FONTS.map(({ value, label }) => ({ value, label }));
 
-export const DEFAULT_TENANT_FONT: TenantFont = "Inter";
+export const DEFAULT_TENANT_FONT: TenantFont = "Figtree";
 
 export function normalizeTenantFont(value: unknown): TenantFont {
   return TENANT_FONTS.some((font) => font.value === value)
@@ -87,10 +94,14 @@ export function tenantFontStack(value: unknown): string {
 export function ensureTenantFont(value: unknown): void {
   if (typeof document === "undefined") return;
   const font = tenantFont(value);
-  if (!font.googleFamily) return;
+  const existingLink = document.getElementById("suitee-tenant-font") as HTMLLinkElement | null;
+  if (!font.googleFamily) {
+    existingLink?.remove();
+    return;
+  }
 
   const href = `https://fonts.googleapis.com/css2?family=${font.googleFamily}&display=swap`;
-  let link = document.getElementById("suitee-tenant-font") as HTMLLinkElement | null;
+  let link = existingLink;
   if (!link) {
     link = document.createElement("link");
     link.id = "suitee-tenant-font";

@@ -37,7 +37,7 @@ import {
 import { clearSidebarExpandedPreference } from "../../lib/sidebarPreference";
 import { SectionCard, FieldRow, SettingsInput, Toggle, SettingsSelect, type TabRef } from "./_shared";
 import { COLOR_PRESETS, ACCENT_PRESETS, FONT_OPTIONS, TENANT_ICON_STYLES } from "./_constants";
-import { normalizeTenantFont, normalizeTenantIconStyle, tenantFontStack, type TenantIconStyle } from "../../lib/tenantAppearance";
+import { DEFAULT_TENANT_FONT, normalizeTenantFont, normalizeTenantIconStyle, tenantFontStack, type TenantIconStyle } from "../../lib/tenantAppearance";
 import {
   LOGIN_BANNERS,
   LOGIN_BANNER_SOURCE_CUSTOM,
@@ -463,7 +463,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void; onClean?
                 <span className="text-sm font-bold text-foreground">Acompanhe leads, contratos e resultados.</span>
               </div>
               <p className="mt-2 text-xs text-muted-foreground">
-                {settings.fontFamily} · {settings.fontFamily === "Inter" ? "fonte padrão da Suitee" : "fonte da sua marca"} · 0123456789
+                {settings.fontFamily} · {settings.fontFamily === DEFAULT_TENANT_FONT ? "fonte padrão da Suitee" : "fonte da sua marca"} · 0123456789
               </p>
             </div>
           </div>

@@ -347,7 +347,7 @@ var customDomainRe = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?
 
 // validateAppearanceFields recusa o que a tela de login pública não deve carregar.
 var allowedAppearanceFonts = map[string]bool{
-	"Inter": true, "DM Sans": true, "Poppins": true,
+	"Figtree": true, "Inter": true, "DM Sans": true, "Poppins": true,
 	"Roboto": true, "Nunito": true, "Open Sans": true,
 }
 
@@ -465,7 +465,7 @@ func (s *SettingsService) GetAppearance(ctx context.Context, tenantID string) (*
 			AccentColor:     "#00BABC",
 			SidebarStyle:    "default",
 			Theme:           "auto",
-			FontFamily:      "Inter",
+			FontFamily:      "Figtree",
 			IconStyle:       "regular",
 			ShowLogoLogin:   true,
 			DarkModeEnabled: true,
@@ -493,7 +493,7 @@ func (s *SettingsService) GetAppearance(ctx context.Context, tenantID string) (*
 		result.Theme = "auto"
 	}
 	if result.FontFamily == "" || !allowedAppearanceFonts[result.FontFamily] {
-		result.FontFamily = "Inter"
+		result.FontFamily = "Figtree"
 	}
 	if result.IconStyle == "" || !allowedAppearanceIconStyles[result.IconStyle] {
 		result.IconStyle = "regular"

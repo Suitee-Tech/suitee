@@ -315,7 +315,7 @@
     --sd-ui-find-replace-input-focus-border: hsl(var(--ring));
     --sd-ui-find-replace-action-btn-bg: hsl(var(--primary));
     --sd-ui-find-replace-action-btn-color: hsl(var(--primary-foreground));
-    --sd-ui-font-family: var(--font-sans, "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+    --sd-ui-font-family: var(--font-sans, "Figtree", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
 }
 
 /* SuperDoc Editor & Toolbar Layout */
