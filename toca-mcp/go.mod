@@ -1,12 +1,12 @@
 module toca-mcp
 
-go 1.26.0
+go 1.26.10
 
 require github.com/mark3labs/mcp-go v1.10.0
 
 require github.com/gin-gonic/gin v1.12.0
 
-require github.com/gin-contrib/cors v1.7.7
+require github.com/gin-contrib/cors v1.7.12
 
 require (
 	github.com/golang-jwt/jwt/v5 v5.4.0
@@ -52,7 +52,7 @@ require (
 	github.com/quic-go/quic-go v0.66.0 // indirect
 	github.com/rabbitmq/amqp091-go v1.17.0 // indirect
 	github.com/redis/go-redis/v9 v9.24.1 // indirect
-	github.com/santhosh-tekuri/jsonschema/v6 v6.0.2 // indirect
+	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3 // indirect
 	github.com/sony/gobreaker v1.0.0 // indirect
 	github.com/spf13/cast v1.10.0 // indirect
 	github.com/twitchyliquid64/golang-asm v0.15.1 // indirect
@@ -72,7 +72,7 @@ require (
 	go.uber.org/atomic v1.12.0 // indirect
 	golang.org/x/arch v0.33.0 // indirect
 	golang.org/x/crypto v0.60.0 // indirect
-	golang.org/x/net v0.63.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
