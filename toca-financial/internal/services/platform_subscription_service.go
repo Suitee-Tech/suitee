@@ -395,17 +395,12 @@ func (s *PlatformSubscriptionService) Select(ctx context.Context, tenant, tier, 
 	if usage.Leads > plan.Limits.Leads || usage.Properties > plan.Limits.Properties || usage.Users > plan.Limits.Users {
 		return nil, fmt.Errorf("%w: uso acima dos limites do plano", ps.ErrConflict)
 	}
-	product, err := s.Provider.EnsureProduct(ctx, plan)
-	if err != nil {
-		return nil, err
-	}
 	fresh := false
 	// The requested plan is the catalogue offer; the checkout carries the free
 	// period this tenant is actually entitled to.
 	checkoutPlan := plan
 	// Commit the operation reference before contacting the provider, so a lost
 	// response can be recovered by externalId without creating a second checkout.
-	adjusted := false
 	state, err := s.Repo.Update(ctx, tenant, func(txCtx context.Context, x *ps.State) error {
 		now := time.Now().UTC()
 		if x.SubscriptionID != "" && x.Status == "EXPIRED" {
@@ -459,8 +454,7 @@ func (s *PlatformSubscriptionService) Select(ctx context.Context, tenant, tier, 
 		x.LastEventAt = nil
 		x.CancelledAt = nil
 		x.CancellationReason = ""
-		adjusted = checkoutPlan.TrialDays != plan.TrialDays
-		x.Checkout = &ps.Checkout{ExternalID: "suitee-" + uuid.NewString(), Plan: checkoutPlan, ProductID: product, CreatedAt: now}
+		x.Checkout = &ps.Checkout{ExternalID: "suitee-" + uuid.NewString(), Plan: checkoutPlan, CreatedAt: now}
 		x.Status = "PENDING"
 		x.DevMode = s.DevMode
 		fresh = true
@@ -469,24 +463,11 @@ func (s *PlatformSubscriptionService) Select(ctx context.Context, tenant, tier, 
 	if err != nil {
 		return nil, err
 	}
-	if adjusted {
-		// A different free period is a different product at the provider.
-		if state.Checkout != nil {
-			if product, err = s.Provider.EnsureProduct(ctx, state.Checkout.Plan); err != nil {
-				return nil, err
-			}
-			if state, err = s.Repo.Update(ctx, tenant, func(_ context.Context, x *ps.State) error {
-				if x.Checkout == nil || x.Checkout.ID != "" {
-					return nil
-				}
-				x.Checkout.ProductID = product
-				return nil
-			}); err != nil {
-				return nil, err
-			}
-		}
-	}
 	if state.SubscriptionID != "" && (state.Status == "ACTIVE" || state.Status == "TRIALING" || state.Status == "PAST_DUE") {
+		product, err := s.Provider.EnsureProduct(ctx, plan)
+		if err != nil {
+			return nil, err
+		}
 		revertToCurrent := false
 		_, reserveErr := s.Repo.Update(ctx, tenant, func(txCtx context.Context, x *ps.State) error {
 			usage, err := s.Repo.Usage(txCtx, tenant)
@@ -531,6 +512,24 @@ func (s *PlatformSubscriptionService) Select(ctx context.Context, tenant, tier, 
 			x.PendingChange = &ps.Change{ID: id, Plan: plan, ProductID: product, RequestedAt: time.Now().UTC()}
 			return nil
 		})
+	}
+	if state.Checkout != nil && (fresh || (state.Checkout.ID == "" && state.Checkout.ProductID == "")) {
+		expectedExternalID := state.Checkout.ExternalID
+		product, err := s.Provider.EnsureProduct(ctx, state.Checkout.Plan)
+		if err != nil {
+			return nil, err
+		}
+		if state, err = s.Repo.Update(ctx, tenant, func(_ context.Context, x *ps.State) error {
+			if x.Checkout == nil || x.Checkout.ExternalID != expectedExternalID || x.Checkout.ID != "" {
+				return nil
+			}
+			if x.Checkout.ProductID == "" {
+				x.Checkout.ProductID = product
+			}
+			return nil
+		}); err != nil {
+			return nil, err
+		}
 	}
 	return s.Repo.Update(ctx, tenant, func(txCtx context.Context, x *ps.State) error {
 		if x.Checkout == nil || x.Checkout.ExternalID != state.Checkout.ExternalID {
@@ -1080,6 +1079,26 @@ func remainingTrialDays(until *time.Time, now time.Time) int {
 // wait before charging when a customer changes the card mid-period.
 const maxDeferralDays = 90
 
+// bucketDeferralDays rounds remaining deferral days up into fixed catalog
+// buckets so the provider does not accumulate one product per day (-t1..-t90).
+// Every active trial (1..15 days left) reuses the existing -t15 product and
+// never charges before the promised date; longer paid-period deferrals round
+// up to 30, 60, or 90 days.
+func bucketDeferralDays(days int) int {
+	switch {
+	case days <= 0:
+		return 0
+	case days <= TrialDays:
+		return TrialDays
+	case days <= 30:
+		return 30
+	case days <= 60:
+		return 60
+	default:
+		return maxDeferralDays
+	}
+}
+
 // deferredDays is how long the next subscription must wait before its first
 // charge. A customer keeps what they already own — the rest of a running trial
 // or the period already paid — so nothing is charged twice.
@@ -1088,10 +1107,7 @@ func deferredDays(x *ps.State, now time.Time) int {
 	if paid := remainingTrialDays(x.PaidThrough, now); paid > days {
 		days = paid
 	}
-	if days > maxDeferralDays {
-		days = maxDeferralDays
-	}
-	return days
+	return bucketDeferralDays(days)
 }
 
 // nextCheckoutPlan adjusts the catalogue offer to what this tenant still owns:
