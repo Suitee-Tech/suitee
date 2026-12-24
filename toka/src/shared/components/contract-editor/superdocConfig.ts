@@ -97,6 +97,10 @@ export const SUPERDOC_TOOLBAR_STRINGS_PT_BR: Readonly<Record<ToolbarStringId, st
   "document-mode-editing-description": "Editar o documento diretamente",
   "document-mode-suggesting-description": "Edições viram sugestões revisáveis",
   "document-mode-viewing-description": "Apenas visualizar sem editar",
+  "comments-layout": "Layout dos comentários",
+  "comments-layout-auto": "Automático",
+  "comments-layout-inline": "Na linha",
+  "comments-layout-sidebar": "Barra lateral",
 };
 
 export const SUPERDOC_SEARCH_STRINGS_PT_BR: Readonly<SearchStrings> = {
