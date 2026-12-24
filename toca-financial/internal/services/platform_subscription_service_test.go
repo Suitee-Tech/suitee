@@ -123,18 +123,22 @@ func (r *subscriptionMemory) ExpiredTenants(_ context.Context, now time.Time, _ 
 }
 
 type subscriptionProviderFake struct {
-	mu            sync.Mutex
-	subscriptions map[string]*ps.RemoteSubscription
-	checkouts     map[string]*ps.RemoteCheckout
-	creates       int
-	changes       int
-	loseCreate    bool
-	dropCreate    bool
-	changeError   bool
-	cancelled     bool
+	mu              sync.Mutex
+	subscriptions   map[string]*ps.RemoteSubscription
+	checkouts       map[string]*ps.RemoteCheckout
+	ensuredProducts []int
+	creates         int
+	changes         int
+	loseCreate      bool
+	dropCreate      bool
+	changeError     bool
+	cancelled       bool
 }
 
 func (p *subscriptionProviderFake) EnsureProduct(_ context.Context, plan ps.Plan) (string, error) {
+	p.mu.Lock()
+	p.ensuredProducts = append(p.ensuredProducts, plan.TrialDays)
+	p.mu.Unlock()
 	// The real provider identifies an offer by tier, cycle and free period.
 	return fmt.Sprintf("prod_%s%s_t%d", plan.Tier, plan.Cycle, plan.TrialDays), nil
 }
@@ -556,10 +560,11 @@ func TestPlatformSubscriptionPaymentMethodRestartsOnANewCard(t *testing.T) {
 	require.Equal(t, "PENDING", restarted.Status)
 	require.Empty(t, restarted.SubscriptionID)
 	require.Nil(t, restarted.PaymentMethod)
-	// The free period is not served twice: only what is left follows along.
+	// The free period is not served twice and reuses the fixed -t15 catalog
+	// product (never charging before the remaining trial window ends).
 	require.Equal(t, trialEnd, *restarted.TrialEndsAt)
-	require.Equal(t, 10, restarted.Checkout.Plan.TrialDays)
-	require.Equal(t, "prod_starterMONTHLY_t10", restarted.Checkout.ProductID)
+	require.Equal(t, 15, restarted.Checkout.Plan.TrialDays)
+	require.Equal(t, "prod_starterMONTHLY_t15", restarted.Checkout.ProductID)
 	// The customer must receive a payable checkout, not just a local reference.
 	require.NotEmpty(t, restarted.Checkout.ID)
 	require.True(t, strings.HasPrefix(restarted.Checkout.URL, "https://app.abacatepay.com/"), restarted.Checkout.URL)
@@ -582,8 +587,8 @@ func TestPlatformSubscriptionPaymentMethodDefersToThePaidPeriod(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "PENDING", restarted.Status)
 	require.Equal(t, state.PaidThrough.UTC(), restarted.PaidThrough.UTC())
-	require.InDelta(t, remainingTrialDays(state.PaidThrough, time.Now()), restarted.Checkout.Plan.TrialDays, 1)
-	require.GreaterOrEqual(t, restarted.Checkout.Plan.TrialDays, 28)
+	require.Equal(t, 30, restarted.Checkout.Plan.TrialDays)
+	require.Equal(t, "prod_starterMONTHLY_t30", restarted.Checkout.ProductID)
 	require.NotEmpty(t, restarted.Checkout.URL)
 }
 
@@ -604,7 +609,8 @@ func TestPlatformSubscriptionReturnsBeforeThePaidPeriodEnds(t *testing.T) {
 	back, err := s.Select(ctx, "tenant-a", "starter", "MONTHLY")
 	require.NoError(t, err)
 	require.Equal(t, "PENDING", back.Status)
-	require.InDelta(t, remainingTrialDays(cancelled.PaidThrough, time.Now()), back.Checkout.Plan.TrialDays, 1)
+	require.Equal(t, 30, back.Checkout.Plan.TrialDays)
+	require.Equal(t, "prod_starterMONTHLY_t30", back.Checkout.ProductID)
 	require.NotEmpty(t, back.Checkout.URL)
 }
 
@@ -984,8 +990,8 @@ func TestPlatformSubscriptionRebuildsStaleSamePlanCheckoutWithRemainingTrial(t *
 	require.NotNil(t, state.Checkout)
 	require.NotEqual(t, "suitee-stale", state.Checkout.ExternalID)
 	require.NotEqual(t, "bill_stale", state.Checkout.ID)
-	require.Equal(t, 5, state.Checkout.Plan.TrialDays, "a recriação precisa preservar só os dias de teste restantes")
-	require.Equal(t, "prod_starterMONTHLY_t5", state.Checkout.ProductID)
+	require.Equal(t, 15, state.Checkout.Plan.TrialDays, "a recriação durante o trial reaproveita o produto fixo -t15 sem cobrar antes")
+	require.Equal(t, "prod_starterMONTHLY_t15", state.Checkout.ProductID)
 	require.Equal(t, 1, p.creates)
 }
 
@@ -1189,4 +1195,81 @@ func TestPlatformSubscriptionCancelRestoresTrialInsteadOfNone(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "TRIALING", cancelled.Status)
 	require.Equal(t, "TRIALING", r.states["tenant-a"].Status)
+}
+
+func TestBucketDeferralDays(t *testing.T) {
+	for _, tc := range []struct {
+		in   int
+		want int
+	}{
+		{-5, 0},
+		{0, 0},
+		{1, 15},
+		{8, 15},
+		{14, 15},
+		{15, 15},
+		{16, 30},
+		{30, 30},
+		{31, 60},
+		{60, 60},
+		{61, 90},
+		{90, 90},
+		{120, 90},
+	} {
+		require.Equal(t, tc.want, bucketDeferralDays(tc.in), "days=%d", tc.in)
+	}
+}
+
+func TestPlatformSubscriptionSelectEnsuresOnlyEffectiveProductAndReusesTrialCheckout(t *testing.T) {
+	s, r, p := subscriptionFixture()
+	ctx := context.Background()
+
+	// Trial expirado: Select deve consultar apenas o produto efetivo (-t0), nunca -t15.
+	granted := time.Now().UTC().AddDate(0, 0, -20)
+	expired := time.Now().UTC().AddDate(0, 0, -5)
+	r.states["tenant-expired"] = &ps.State{
+		Status:         "EXPIRED",
+		TrialGrantedAt: &granted,
+		TrialEndsAt:    &expired,
+		DevMode:        true,
+	}
+	paid, err := s.Select(ctx, "tenant-expired", "pro", "MONTHLY")
+	require.NoError(t, err)
+	require.Equal(t, "prod_proMONTHLY_t0", paid.Checkout.ProductID)
+	require.Equal(t, []int{0}, p.ensuredProducts)
+
+	// Reabrir o mesmo checkout ativo não consulta nem recria produto.
+	reusedPaid, err := s.Select(ctx, "tenant-expired", "pro", "MONTHLY")
+	require.NoError(t, err)
+	require.Equal(t, paid.Checkout.ExternalID, reusedPaid.Checkout.ExternalID)
+	require.Equal(t, []int{0}, p.ensuredProducts)
+	require.Equal(t, 1, p.creates)
+
+	// Trial em andamento: abrir faltando 14 dias e reabrir faltando 8 dias
+	// reutiliza o mesmo checkout e o produto fixo -t15.
+	p.ensuredProducts = nil
+	p.creates = 0
+	tGranted := time.Now().UTC().Add(-24 * time.Hour)
+	fourteenDaysLeft := time.Now().UTC().Add(14 * 24 * time.Hour)
+	r.states["tenant-trial"] = &ps.State{
+		Status:         "TRIALING",
+		TrialGrantedAt: &tGranted,
+		TrialEndsAt:    &fourteenDaysLeft,
+		DevMode:        true,
+	}
+	first, err := s.Select(ctx, "tenant-trial", "pro", "MONTHLY")
+	require.NoError(t, err)
+	require.Equal(t, 15, first.Checkout.Plan.TrialDays)
+	require.Equal(t, "prod_proMONTHLY_t15", first.Checkout.ProductID)
+	require.Equal(t, []int{15}, p.ensuredProducts)
+	require.Equal(t, 1, p.creates)
+
+	eightDaysLeft := time.Now().UTC().Add(8 * 24 * time.Hour)
+	r.states["tenant-trial"].TrialEndsAt = &eightDaysLeft
+	second, err := s.Select(ctx, "tenant-trial", "pro", "MONTHLY")
+	require.NoError(t, err)
+	require.Equal(t, first.Checkout.ExternalID, second.Checkout.ExternalID)
+	require.Equal(t, "prod_proMONTHLY_t15", second.Checkout.ProductID)
+	require.Equal(t, []int{15}, p.ensuredProducts)
+	require.Equal(t, 1, p.creates)
 }
