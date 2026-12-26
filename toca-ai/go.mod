@@ -1,18 +1,18 @@
 module github.com/oginoino/toca/toca-ai
 
-go 1.26.0
+go 1.26.10
 
 replace github.com/oginoino/toca/pkg => ../pkg
 
 require (
-	github.com/gin-contrib/cors v1.7.7
+	github.com/gin-contrib/cors v1.7.12
 	github.com/gin-gonic/gin v1.12.0
 	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/google/uuid v1.6.0
 	github.com/mark3labs/mcp-go v1.10.0
 	github.com/oginoino/toca/pkg v0.0.0-00010101000000-000000000000
 	github.com/redis/go-redis/v9 v9.24.1
-	github.com/santhosh-tekuri/jsonschema/v6 v6.0.2
+	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	github.com/stretchr/testify v1.12.1
 )
 
@@ -71,7 +71,7 @@ require (
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
 	golang.org/x/arch v0.33.0 // indirect
 	golang.org/x/crypto v0.60.0 // indirect
-	golang.org/x/net v0.63.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
