@@ -11,6 +11,9 @@ import {
   AmendContractRequest,
   TerminationFeeBreakdown,
 } from "../services/contract.service";
+import { chargeService, type SecurityDepositBalance } from "../services/charge.service";
+import { unwrapApiData } from "../services/api";
+import { extractGuaranteeDepositHeld } from "./contracts/ContractGuaranteeCard";
 import { Dialog, DialogContent, DialogTitle } from "../ui/dialog";
 import { MoneyInput } from "../ui/money-input";
 import { PercentInput } from "../ui/percent-input";
@@ -60,8 +63,13 @@ function ModalShell({
 export function TerminateContractModal({ open, onClose, contract, onCompleted }: BaseModalProps) {
   const [reason, setReason] = useState("");
   const [fee, setFee] = useState<number>(0);
-  const [depositReturn, setDepositReturn] = useState<number>(contract.security_deposit || 0);
+  const heldDeposit = useMemo(
+    () => extractGuaranteeDepositHeld(contract.guarantee, contract.security_deposit),
+    [contract.guarantee, contract.security_deposit],
+  );
+  const [depositReturn, setDepositReturn] = useState<number>(heldDeposit);
   const [deductions, setDeductions] = useState<number>(0);
+  const [depositBalance, setDepositBalance] = useState<SecurityDepositBalance | null>(null);
   const [requireExit, setRequireExit] = useState(true);
   const isRental = isRentalContractType(contract.type);
   const [submitting, setSubmitting] = useState(false);
@@ -72,8 +80,9 @@ export function TerminateContractModal({ open, onClose, contract, onCompleted }:
     if (open) {
       setReason("");
       setFee(0);
-      setDepositReturn(contract.security_deposit || 0);
+      setDepositReturn(heldDeposit);
       setDeductions(0);
+      setDepositBalance(null);
       setRequireExit(true);
       setPreviewLoading(true);
       contractService
@@ -81,8 +90,21 @@ export function TerminateContractModal({ open, onClose, contract, onCompleted }:
         .then((b) => setPreviewBreakdown(b))
         .catch(() => setPreviewBreakdown(null))
         .finally(() => setPreviewLoading(false));
+      if (isRental && heldDeposit > 0) {
+        chargeService
+          .getSecurityDepositBalance(contract.id, heldDeposit)
+          .then((res) => {
+            const bal = unwrapApiData<SecurityDepositBalance>(res);
+            if (!bal) return;
+            setDepositBalance(bal);
+            if (typeof bal.deductions_pending === "number" && bal.deductions_pending > 0) {
+              setDeductions(bal.deductions_pending);
+            }
+          })
+          .catch(() => setDepositBalance(null));
+      }
     }
-  }, [open, contract.id, contract.security_deposit]);
+  }, [open, contract.id, heldDeposit, isRental]);
 
   const suggestedFee = useMemo(() => {
     if (!previewBreakdown) return 0;
@@ -229,7 +251,17 @@ export function TerminateContractModal({ open, onClose, contract, onCompleted }:
             />
             <p className="text-xs text-muted-foreground mt-1">
               Líquido a devolver: <span className="font-semibold text-foreground">{formatCurrency(netReturn)}</span>
+              {depositBalance && depositBalance.deductions_pending > 0 && (
+                <span className="ml-2">(pré-carregado com deduções pendentes de {formatCurrency(depositBalance.deductions_pending)})</span>
+              )}
             </p>
+          </div>
+        )}
+
+        {isRental && contract.guarantee && contract.guarantee.type !== "SEM_GARANTIA" && !(contract.guarantee.type === "CAUCAO" && contract.guarantee.subtype === "DINHEIRO") && (
+          <div className="rounded-xl border border-status-info/20 bg-status-info-soft px-3.5 py-2.5 text-xs text-foreground">
+            Ao encerrar, o sistema gerará pendências de baixa para a garantia{" "}
+            <strong>{contract.guarantee.type}</strong> (ex.: cancelamento de apólice, baixa de averbação na matrícula/RTD ou exoneração de fiador no distrato).
           </div>
         )}
 

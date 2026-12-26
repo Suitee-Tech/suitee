@@ -81,6 +81,12 @@ conversa com a imobiliária — sem precisar acessar a área interna do app.
 - Proprietário? Em `/portal/locacao` você vê o resumo de cada imóvel e, no
   financeiro, os repasses e o informe anual para o IR.
 
+## Garantias locatícias e Fiador(a) no portal
+
+- **Inquilino, proprietário e fiador(a)** acompanham o status da garantia locatícia e enviam documentos ou formulários estruturados diretamente pelo checklist da negociação (cada parte vê apenas os itens atribuídos ao seu papel).
+- **Privacidade de crédito (LGPD):** em caso de recusa de garantia, o portal exibe apenas uma mensagem genérica de política de crédito — nunca scores de bureau ou apontamentos internos.
+- **Fiador(a):** tem acesso ao negócio, documentos e assinatura obrigatória (`fiador`), com acesso financeiro restrito a cobranças formalmente notificadas/acionadas na garantia (não vê cobranças mensais adimplentes do inquilino).
+
 ## Perfis e permissões
 
 | Perfil | O que pode |

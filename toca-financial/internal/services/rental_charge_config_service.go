@@ -265,7 +265,9 @@ func (s *RentalChargeConfigService) reconcilePaidChargesBundledBills(
 
 		for i, item := range copied {
 			if !strings.EqualFold(strings.TrimSpace(item.SourceType), "rental_bundled_item") ||
-				strings.EqualFold(strings.TrimSpace(item.SourceID), "admin_fee") {
+				strings.EqualFold(strings.TrimSpace(item.SourceID), "admin_fee") ||
+				strings.EqualFold(strings.TrimSpace(item.SourceID), "guarantee_commission") ||
+				strings.EqualFold(strings.TrimSpace(item.SourceID), "comissao_garantia") {
 				continue
 			}
 			wantOwnerID, wantMode, wantCreditor := resolveBundledItemSettlement(cfg, item.SourceID, bundledAccounts, lookupActive)
@@ -285,6 +287,7 @@ func (s *RentalChargeConfigService) reconcilePaidChargesBundledBills(
 					if copied[i].SettlementMode != wantMode || copied[i].EconomicOwnerID != wantOwnerID || copied[i].CreditorName != "" {
 						copied[i].SettlementMode = wantMode
 						copied[i].EconomicOwnerID = wantOwnerID
+						copied[i].AllocationType = bundledItemAllocationType(copied[i].SourceID, wantMode)
 						copied[i].CreditorName = ""
 						needsChargeUpdate = true
 					}
@@ -294,6 +297,7 @@ func (s *RentalChargeConfigService) reconcilePaidChargesBundledBills(
 					if modeOrOwnerChanged || (creditorChanged && (existingBill.Status == managed_bill.StatusReserved || existingBill.Status == managed_bill.StatusApproved)) {
 						copied[i].SettlementMode = wantMode
 						copied[i].EconomicOwnerID = wantOwnerID
+						copied[i].AllocationType = bundledItemAllocationType(copied[i].SourceID, wantMode)
 						if wantCreditor != "" {
 							copied[i].CreditorName = wantCreditor
 						}
@@ -311,6 +315,7 @@ func (s *RentalChargeConfigService) reconcilePaidChargesBundledBills(
 				if copied[i].SettlementMode != wantMode || copied[i].EconomicOwnerID != wantOwnerID || (wantCreditor != "" && copied[i].CreditorName != wantCreditor) {
 					copied[i].SettlementMode = wantMode
 					copied[i].EconomicOwnerID = wantOwnerID
+					copied[i].AllocationType = bundledItemAllocationType(copied[i].SourceID, wantMode)
 					copied[i].CreditorName = wantCreditor
 					needsChargeUpdate = true
 				}
@@ -318,6 +323,7 @@ func (s *RentalChargeConfigService) reconcilePaidChargesBundledBills(
 			} else if item.SettlementMode != wantMode || copied[i].CreditorName != "" {
 				copied[i].SettlementMode = wantMode
 				copied[i].EconomicOwnerID = wantOwnerID
+				copied[i].AllocationType = bundledItemAllocationType(copied[i].SourceID, wantMode)
 				copied[i].CreditorName = ""
 				needsChargeUpdate = true
 			}
@@ -1374,6 +1380,7 @@ func buildExactBundledLineItems(
 			SourceID:        sl.item.Key,
 			EconomicOwnerID: ownerID,
 			SettlementMode:  mode,
+			AllocationType:  bundledItemAllocationType(sl.item.Key, mode),
 			CreditorName:    creditor,
 			RuleVersionID:   ruleVersionID,
 		})
@@ -1436,7 +1443,9 @@ func resolveBundledItemSettlement(
 	lookupActive bool,
 ) (ownerID string, mode charge.SettlementMode, creditor string) {
 	trimmedKey := strings.TrimSpace(key)
-	if strings.EqualFold(trimmedKey, "admin_fee") {
+	if strings.EqualFold(trimmedKey, "admin_fee") ||
+		strings.EqualFold(trimmedKey, "guarantee_commission") ||
+		strings.EqualFold(trimmedKey, "comissao_garantia") {
 		return cfg.TenantID, charge.SettlementModeCollection, ""
 	}
 	if lookupActive {
@@ -1484,6 +1493,7 @@ func buildBundledLineItems(cfg *rental_charge_config.RentalChargeConfig, chargeC
 			SourceID:        it.Key,
 			EconomicOwnerID: ownerID,
 			SettlementMode:  mode,
+			AllocationType:  bundledItemAllocationType(it.Key, mode),
 			RuleVersionID:   ruleVersionID,
 		})
 		allocated += scaled
@@ -1547,14 +1557,28 @@ func rentalChargeRuleVersionID(cfg *rental_charge_config.RentalChargeConfig) str
 
 // bundledItemSettlement maps a well-known bundled-item key to the economic
 // owner and settlement mode of that component (seção 9.4 do compêndio). The
-// base rent and owner-borne charges (condomínio, IPTU) settle to the property
-// owner; the imobiliária's own admin fee settles to the tenant (a imobiliária
-// em si, identificada pelo TenantID do config).
+// base rent settles to the property owner; owner-borne charges (condomínio,
+// IPTU) and monthly guarantee premiums (seguro_fianca, garantia_digital)
+// default to direct liquidation so they are reserved rather than paid out as
+// available rent to the owner; the imobiliária's own admin fee settles to the
+// tenant (a imobiliária em si, identificada pelo TenantID do config).
+func bundledItemAllocationType(key string, mode charge.SettlementMode) charge.AllocationType {
+	switch strings.ToLower(strings.TrimSpace(key)) {
+	case "guarantee_commission", "comissao_garantia", "admin_fee":
+		return charge.AllocationTypeRevenue
+	case "caucao":
+		if mode == charge.SettlementModeDirectLiquidation {
+			return charge.AllocationTypeDepositPayable
+		}
+	}
+	return ""
+}
+
 func bundledItemSettlement(cfg *rental_charge_config.RentalChargeConfig, key string) (ownerID string, mode charge.SettlementMode) {
-	switch key {
-	case "condominio", "iptu":
+	switch strings.ToLower(strings.TrimSpace(key)) {
+	case "condominio", "iptu", "seguro_fianca", "garantia_digital", "titulo_capitalizacao", "caucao":
 		return cfg.OwnerID, charge.SettlementModeDirectLiquidation
-	case "admin_fee":
+	case "admin_fee", "guarantee_commission", "comissao_garantia":
 		return cfg.TenantID, charge.SettlementModeCollection
 	default:
 		return cfg.OwnerID, charge.SettlementModeCollection

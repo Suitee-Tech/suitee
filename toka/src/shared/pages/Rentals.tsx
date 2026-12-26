@@ -58,6 +58,7 @@ import { UtilityChargeModal } from "../components/UtilityChargeModal";
 import { BillingPlanWizard } from "../components/BillingPlanWizard";
 import { ReminderRuleModal } from "../components/ReminderRuleModal";
 import { ReadjustContractPanel } from "../components/ReadjustContractPanel";
+import { TerminateContractModal } from "../components/ContractLifecycleModals";
 import type { UtilityAccount, UtilityAccountType } from "../services/utilityAccount.service";
 import type { ReminderRule } from "../services/reminderRule.service";
 import { formatCurrencyBRL, formatDateISOBRT, formatISODateBR, monthStartISOBRT, parseMoneyBR } from "../utils/format";
@@ -246,6 +247,7 @@ export function Rentals() {
  const [settingsTab, setSettingsTab] = useState<'plano' | 'contas' | 'regua'>('plano');
  const [headerAction, setHeaderAction] = useState<RentalHeaderAction | null>(null);
  const [showRentalComposition, setShowRentalComposition] = useState(false);
+ const [showTerminateModal, setShowTerminateModal] = useState(false);
  const [utilityChargeAccountId, setUtilityChargeAccountId] = useState<string | null>(null);
  const [editingUtilityAccount, setEditingUtilityAccount] = useState<UtilityAccount | null>(null);
  const [markingPaidChargeId, setMarkingPaidChargeId] = useState<string | null>(null);
@@ -1111,12 +1113,7 @@ export function Rentals() {
  // --- Encerrar contrato ---
  const handleTerminateContract = () => {
    if (!selectedContract) return;
-   const contractId = selectedContract.id;
-   confirmAction(`Encerrar o contrato ${selectedContract.display_id ?? contractId}? Esta ação não pode ser desfeita.`, async () => {
-     await terminateContractMutation.mutateAsync({ id: contractId });
-     setView('list');
-     setSelectedContract(null);
-   }, { title: "Encerrar contrato", confirmLabel: "Encerrar", variant: "danger" });
+   setShowTerminateModal(true);
  };
 
  // --- Download repasse receipt PDF ---
@@ -1490,6 +1487,19 @@ export function Rentals() {
  queryClient.invalidateQueries({ queryKey: ["contracts", tenantId ?? "no-tenant", selectedContract.id, "rental-charge-config"] });
  queryClient.invalidateQueries({ queryKey: contractsKeys.charges(selectedContract.id, tenantId) });
  }}
+ />
+ )}
+ {selectedContract && showTerminateModal && (
+ <TerminateContractModal
+   open={showTerminateModal}
+   onClose={() => setShowTerminateModal(false)}
+   contract={selectedContract}
+   onCompleted={() => {
+     queryClient.invalidateQueries({ queryKey: contractsKeys.all(tenantId) });
+     queryClient.invalidateQueries({ queryKey: contractsKeys.charges(selectedContract.id, tenantId) });
+     setView('list');
+     setSelectedContract(null);
+   }}
  />
  )}
  {selectedContract && selectedUtilityChargeAccount && (

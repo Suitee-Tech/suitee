@@ -5,6 +5,7 @@ import { clsx } from "clsx";
 import { Button } from "../../../shared/ui/button";
 import { PortalEmpty, PortalError } from "../components/PortalState";
 import { portalService, type PortalRental, type PortalRentalDTO } from "../services/portal.service";
+import { ContractGuaranteeCard } from "../../../shared/components/contracts/ContractGuaranteeCard";
 import { formatCurrencyBRL0 } from "../../../shared/utils/format";
 import { PortalPage } from "../shell/PortalPage";
 import { PortalPageHeader } from "../shell/PortalPageHeader";
@@ -74,6 +75,8 @@ export function PortalRentalDetails() {
       />
       <div className="px-5 pt-4 space-y-4">
         <RentalSummaryCard rental={r} />
+
+        {r.guarantee && <ContractGuaranteeCard compact variant="portal" guarantee={r.guarantee} />}
 
         <Link to={"/portal/finance?rental_id=" + r.id} className="block bg-card rounded-2xl border border-border p-4 hover:border-primary-300 transition-all">
           <div className="flex items-center gap-3">

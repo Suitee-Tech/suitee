@@ -1,6 +1,6 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { MoreHorizontal, Paperclip, Plus, Search, Send, Settings2, Trash2, UploadCloud, UserPlus } from "lucide-react";
+import { MoreHorizontal, Paperclip, Plus, Search, Send, Settings2, ShieldCheck, Trash2, UploadCloud, UserPlus } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
 import { ConfirmDialog } from "../../../../shared/components/ConfirmDialog";
@@ -14,6 +14,9 @@ import { useDealChecklistsContext } from "../../../../shared/context/DealCheckli
 import { useDealsContext } from "../../../../shared/context/DealsContext";
 import { useOptionalAuth } from "../../../../shared/context/AuthContext";
 import { usePermissionsContext } from "../../../../shared/context/PermissionsContext";
+import { useDealGuarantee } from "../../../../shared/hooks/useDealGuarantee";
+import { checklistItemsForGuarantee } from "../../../../shared/lib/guaranteePricing";
+import { formatGuaranteeTypeLabel } from "../../../../shared/components/contracts/ContractGuaranteeCard";
 import {
   DEFAULT_CHECKLIST_TEMPLATES,
   type ChecklistItemCategory,
@@ -89,6 +92,14 @@ export function DocumentationTab({
   const dealId = dealDetails?.id || "";
   const parties = dealDetails?.parties ?? [];
   const isMultiParty = flags.multiPartyUI && parties.length > 0;
+  const guaranteeQuery = useDealGuarantee(dealId, dealDetails?.type === "RENT");
+  const activeGuarantee = guaranteeQuery.data?.active ?? null;
+  const suggestedGuaranteeDocs = useMemo(
+    () => (activeGuarantee ? checklistItemsForGuarantee(activeGuarantee.type, activeGuarantee.subtype) : []),
+    [activeGuarantee],
+  );
+  const [applyingGuaranteeDocs, setApplyingGuaranteeDocs] = useState(false);
+  const applyingGuaranteeDocsRef = useRef(false);
 
   const [isAddingItem, setIsAddingItem] = useState(false);
   const [newItemName, setNewItemName] = useState("");
@@ -710,8 +721,82 @@ export function DocumentationTab({
     setViewer({ url: toGatewayUrl(fileUrl), title: item.name });
   };
 
+  const handleApplyGuaranteeDocs = async () => {
+    if (
+      !dealId ||
+      !activeGuarantee ||
+      suggestedGuaranteeDocs.length === 0 ||
+      applyingGuaranteeDocsRef.current
+    ) {
+      return;
+    }
+    applyingGuaranteeDocsRef.current = true;
+    setApplyingGuaranteeDocs(true);
+    try {
+      const existingNames = new Set(
+        checklist.map((item) => item.name.trim().toLowerCase()),
+      );
+      const guarantorParty = parties.find((p) => p.role === "guarantor");
+      let added = 0;
+      for (const doc of suggestedGuaranteeDocs) {
+        if (existingNames.has(doc.name.trim().toLowerCase())) continue;
+        const targetPartyId = doc.forGuarantor && guarantorParty ? guarantorParty.id : undefined;
+        await addChecklistItem(
+          dealId,
+          {
+            name: doc.name,
+            category: doc.category,
+            required: doc.required,
+            description: doc.description,
+            ...(targetPartyId ? { partyId: targetPartyId } : {}),
+          },
+          { silent: true },
+        );
+        existingNames.add(doc.name.trim().toLowerCase());
+        added += 1;
+      }
+      const toastId = `guarantee-checklist-${dealId}`;
+      if (added === 0) {
+        toast.info("Todos os documentos dessa garantia já estão no checklist.", { id: toastId });
+      } else {
+        toast.success(`${added} documento(s) da garantia adicionado(s) ao checklist.`, { id: toastId });
+      }
+    } catch {
+      toast.error("Erro ao adicionar documentos da garantia.", { id: `guarantee-checklist-err-${dealId}` });
+    } finally {
+      applyingGuaranteeDocsRef.current = false;
+      setApplyingGuaranteeDocs(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
+      {dealDetails?.type === "RENT" && activeGuarantee && suggestedGuaranteeDocs.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3 shadow-sm">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" />
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-foreground">
+                Checklist sugerido — {formatGuaranteeTypeLabel(activeGuarantee.type, activeGuarantee.subtype)}
+              </p>
+              <p className="text-micro text-muted-foreground">
+                Adiciona apenas itens faltantes ({suggestedGuaranteeDocs.length} no pacote), sem remover documentos já aprovados.
+              </p>
+            </div>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            loading={applyingGuaranteeDocs}
+            onClick={handleApplyGuaranteeDocs}
+            className="shrink-0"
+          >
+            Aplicar documentos da garantia
+          </Button>
+        </div>
+      )}
+
       {checklist.length === 0 ? (
         <div className="rounded-2xl border border-border bg-card p-6 shadow-sm">
           <div className="mx-auto max-w-xl text-center">

@@ -76,8 +76,14 @@ type Details struct {
 	Suites                    int       `xml:"Suites,omitempty"`
 	Garage                    int       `xml:"Garage,omitempty"`
 	Floors                    int       `xml:"Floors,omitempty"`
-	UnitFloor                 int       `xml:"UnitFloor,omitempty"`
-	Features                  *Features `xml:"Features,omitempty"`
+	UnitFloor                 int         `xml:"UnitFloor,omitempty"`
+	Features                  *Features   `xml:"Features,omitempty"`
+	Warranties                *Warranties `xml:"Warranties,omitempty"`
+}
+
+// Warranties represents the official VrSync rental guarantee node.
+type Warranties struct {
+	Warranty []string `xml:"Warranty"`
 }
 
 type Price struct {
@@ -131,9 +137,11 @@ type PropertyData struct {
 	Pricing      PricingData  `json:"pricing"`
 	Areas        AreasData    `json:"areas"`
 	Features     FeaturesData `json:"features"`
-	Amenities    []string     `json:"amenities"`
-	Media        MediaData    `json:"media"`
-	AvailableFor []string     `json:"available_for"`
+	Amenities          []string     `json:"amenities"`
+	AcceptedGuarantees []string     `json:"accepted_guarantees,omitempty"`
+	GuaranteeNotes     string       `json:"guarantee_notes,omitempty"`
+	Media              MediaData    `json:"media"`
+	AvailableFor       []string     `json:"available_for"`
 }
 
 type AddressData struct {
@@ -404,7 +412,45 @@ func mapDetails(prop PropertyData) Details {
 		}
 	}
 
+	// AcceptedGuarantees → VRSync Warranties
+	if len(prop.AcceptedGuarantees) > 0 {
+		mappedWarranties := MapGuarantees(prop.AcceptedGuarantees)
+		if len(mappedWarranties) > 0 {
+			details.Warranties = &Warranties{Warranty: mappedWarranties}
+		}
+	}
+
 	return details
+}
+
+// MapGuarantees maps internal Suitee guarantee modalities to official VrSync
+// <Warranty> codes (ZAP / VivaReal / OLX), deduplicating while preserving order.
+func MapGuarantees(values []string) []string {
+	var out []string
+	seen := make(map[string]struct{}, len(values))
+	for _, raw := range values {
+		var code string
+		switch strings.ToUpper(strings.TrimSpace(raw)) {
+		case "SEGURO_FIANCA", "GARANTIA_DIGITAL":
+			code = "INSURANCE_GUARANTEE"
+		case "FIADOR":
+			code = "GUARANTOR"
+		case "CAUCAO":
+			code = "SECURITY_DEPOSIT"
+		case "TITULO_CAPITALIZACAO":
+			code = "CAPITALIZATION_BONDS"
+		case "CARTA_FIANCA_BANCARIA", "CESSAO_FIDUCIARIA":
+			code = "GUARANTEE_LETTER"
+		default:
+			continue
+		}
+		if _, dup := seen[code]; dup {
+			continue
+		}
+		seen[code] = struct{}{}
+		out = append(out, code)
+	}
+	return out
 }
 
 func mapMedia(media MediaData) Media {

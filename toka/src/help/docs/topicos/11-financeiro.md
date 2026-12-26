@@ -97,6 +97,12 @@ cobrança.
 - Rode a Conferência toda semana; não espere o fechamento do mês.
 - Guarde o comprovante de cada pagamento feito fora da plataforma.
 
+## Plano de Contas v2 — Garantias locatícias
+
+- **`2.1.08` — Cauções e garantias de terceiros a devolver** (`deposit_payable`, passivo): caução em dinheiro é custódia de terceiros — **não** entra como receita própria nem como despesa na devolução da rescisão (DRE).
+- **`2.1.09` — Prêmios de seguro e garantidoras a repassar** (`insurer_payable`, passivo): separa seguro-fiança e garantia digital cobrados no boleto (`liquidação direta`, sem pró-rata por padrão) do repasse ao proprietário (`owner_payable`).
+- **`3.1.05` — Comissões acessórias de garantias locatícias** (`guarantee_commission`, receita): receita própria da imobiliária sobre seguro-fiança, garantia digital ou capitalização, separada da taxa de administração (`3.1.02`) e fora do Grupo `99.03` / DIMOB / Informe do proprietário.
+
 ## Perfis e permissões
 
 | Perfil | O que pode |

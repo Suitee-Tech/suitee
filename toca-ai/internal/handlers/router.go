@@ -18,6 +18,10 @@ import (
 )
 
 func SetupRouter(cfg config.BaseConfig, chatHandler *ChatHandler, convHandler *ConversationHandler, suggestionsHandler *SuggestionsHandler, extractionHandler *ExtractionHandler) *gin.Engine {
+	if config.IsReleaseEnv(os.Getenv("APP_ENV"), cfg.AppMode) {
+		gin.SetMode(gin.ReleaseMode)
+	}
+
 	if err := pkgauth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
 		logger.Error("Failed to initialize JWKS", "error", err.Error())
 	}

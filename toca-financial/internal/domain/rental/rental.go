@@ -50,10 +50,72 @@ type Rental struct {
 	EndDate   time.Time `json:"end_date"`
 	// MonthlyValueCents is the agreed rent in cents — same denomination as
 	// charges, avoids float drift over years of recurring billing.
-	MonthlyValueCents int64     `json:"monthly_value_cents"`
-	Status            Status    `json:"status"`
-	CreatedAt         time.Time `json:"created_at"`
-	UpdatedAt         time.Time `json:"updated_at"`
+	MonthlyValueCents int64             `json:"monthly_value_cents"`
+	Status            Status            `json:"status"`
+	Guarantee         *GuaranteeSummary `json:"guarantee,omitempty"`
+	CreatedAt         time.Time         `json:"created_at"`
+	UpdatedAt         time.Time         `json:"updated_at"`
+}
+
+// GuaranteeSummary mirrors the non-sensitive rental guarantee snapshot received
+// from toca-deal (deal.contract.signed / deal.guarantee.*) so Rental screens,
+// delinquency routing, and SecurityDepositBalance avoid cross-service joins.
+type GuaranteeSummary struct {
+	ID                       string `json:"id,omitempty"`
+	Type                     string `json:"type"`
+	LegalCategory            string `json:"legal_category"`
+	Subtype                  string `json:"subtype,omitempty"`
+	WorkflowStatus           string `json:"workflow_status"`
+	PayoutMode               string `json:"payout_mode"`
+	ProviderCode             string `json:"provider_code,omitempty"`
+	ProviderName             string `json:"provider_name,omitempty"`
+	PolicyOrRef              string `json:"policy_or_ref,omitempty"`
+	SecurityDepositHeldCents int64  `json:"security_deposit_held_cents,omitempty"`
+	BillingChannel           string `json:"billing_channel,omitempty"`
+	Installments             int    `json:"installments,omitempty"`
+	InstallmentCents         int64  `json:"installment_cents,omitempty"`
+	ValidFrom                string `json:"valid_from,omitempty"`
+	ValidUntil               string `json:"valid_until,omitempty"`
+	CommissionKind           string `json:"commission_kind,omitempty"`
+	CommissionCents          int64  `json:"commission_cents,omitempty"`
+	GuarantorLeadID          string `json:"guarantor_lead_id,omitempty"`
+	LastEventAt              string `json:"last_event_at,omitempty"`
+}
+
+// PortalGuaranteeSummary is the sanitized projection exposed on
+// /api/v1/client-portal/rentals. It omits internal brokerage commission
+// (3.1.05), policy references, provider codes, and payout routing metadata.
+type PortalGuaranteeSummary struct {
+	Type                     string `json:"type"`
+	LegalCategory            string `json:"legal_category"`
+	Subtype                  string `json:"subtype,omitempty"`
+	WorkflowStatus           string `json:"workflow_status"`
+	ProviderName             string `json:"provider_name,omitempty"`
+	SecurityDepositHeldCents int64  `json:"security_deposit_held_cents,omitempty"`
+	BillingChannel           string `json:"billing_channel,omitempty"`
+	Installments             int    `json:"installments,omitempty"`
+	InstallmentCents         int64  `json:"installment_cents,omitempty"`
+	ValidFrom                string `json:"valid_from,omitempty"`
+	ValidUntil               string `json:"valid_until,omitempty"`
+}
+
+func (g *GuaranteeSummary) ToPortalSummary() *PortalGuaranteeSummary {
+	if g == nil {
+		return nil
+	}
+	return &PortalGuaranteeSummary{
+		Type:                     g.Type,
+		LegalCategory:            g.LegalCategory,
+		Subtype:                  g.Subtype,
+		WorkflowStatus:           g.WorkflowStatus,
+		ProviderName:             g.ProviderName,
+		SecurityDepositHeldCents: g.SecurityDepositHeldCents,
+		BillingChannel:           g.BillingChannel,
+		Installments:             g.Installments,
+		InstallmentCents:         g.InstallmentCents,
+		ValidFrom:                g.ValidFrom,
+		ValidUntil:               g.ValidUntil,
+	}
 }
 
 func New(tenantID, dealID, contractID, propertyID, tenantLeadID, ownerLeadID, brokerID string, startDate, endDate time.Time, monthlyValueCents int64) (*Rental, error) {

@@ -1710,6 +1710,12 @@ func journalAccountForAllocation(allocationType charge.AllocationType) (journal.
 		return journal.AccountRoyaltyPayable, nil
 	case charge.AllocationTypeTaxWithheld:
 		return journal.AccountTaxWithheld, nil
+	case charge.AllocationTypeDepositPayable:
+		return journal.AccountDepositPayable, nil
+	case charge.AllocationTypeInsurerPayable:
+		return journal.AccountInsurerPayable, nil
+	case charge.AllocationTypeOtherPayable:
+		return journal.AccountOtherPayable, nil
 	case charge.AllocationTypeReceivable:
 		// Custo de terceiro adiantado pela imobiliária: o recebimento baixa o
 		// direito a receber, sem passar por receita.

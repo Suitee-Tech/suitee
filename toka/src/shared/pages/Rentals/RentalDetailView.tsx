@@ -1,6 +1,7 @@
 import { contractLabel } from "../../contracts/contractLabel";
 import { MetricValue } from "../../ui/metric-value";
 import { RentalInspectionsPanel } from "../../components/ContractRentalTab";
+import { ContractGuaranteeCard } from "../../components/contracts/ContractGuaranteeCard";
 import { useConfirmAction } from "../../hooks/useConfirmAction";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { Link } from "react-router";
@@ -333,20 +334,11 @@ export function RentalDetailView({
  </div>
  </div>
  {/* Garantia */}
- <div className="md:col-span-2 bg-card p-6 rounded-2xl border border-border shadow-sm">
- <h3 className="text-base font-bold text-foreground mb-6 flex items-center gap-2 pb-4 border-b border-border"><ShieldCheck className="w-5 h-5 text-primary-600" /> Garantia Locatícia</h3>
- <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
- <div><p className="text-xs text-muted-foreground mb-1">Tipo de Garantia</p><p className="text-sm font-bold text-foreground">{selectedContract.guarantee_type || 'Não informada'}</p></div>
- <div><p className="text-xs text-muted-foreground mb-1">Valor Depositado</p><p className="text-sm font-bold text-foreground">{selectedContract.guarantee_value ? formatCurrency(selectedContract.guarantee_value) : 'N/A'}</p></div>
- <div><p className="text-xs text-muted-foreground mb-1">Status</p>
- {selectedContract.guarantee_type ? (
- <span className="px-2.5 py-1 bg-status-ok-soft text-status-ok text-caption font-bold uppercase tracking-wider rounded-md border border-status-ok/20 inline-flex items-center gap-1"><CheckCircle2 className="w-3 h-3" /> Ativa</span>
- ) : (
- <span className="px-2.5 py-1 bg-muted text-muted-foreground text-caption font-bold uppercase tracking-wider rounded-md border border-border inline-flex items-center gap-1"><AlertCircle className="w-3 h-3" /> Pendente</span>
- )}
- </div>
- </div>
- </div>
+ <ContractGuaranteeCard
+   className="md:col-span-2"
+   guarantee={selectedContract.guarantee}
+   legacyDeposit={selectedContract.security_deposit}
+ />
  </div>
  </motion.div>
  );

@@ -13,9 +13,11 @@ import (
 	"github.com/oginoino/toca/pkg/tracing"
 
 	"github.com/oginoino/toca/pkg/audit"
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/pkg/health"
 	"github.com/oginoino/toca/pkg/pdf"
 	"github.com/oginoino/toca/pkg/storage"
@@ -70,11 +72,14 @@ func main() {
 	}
 
 	// Services
+	authPolicyClient := clients.NewAuthClient()
 	maintenanceService := services.NewMaintenanceService(maintenanceRepo, eventBus)
-	keyService := services.NewKeyService(keyRepo)
+	keyService := services.NewKeyService(keyRepo).WithGuaranteePolicy(authPolicyClient)
 	supplierRepo := postgres.NewSupplierRepository(pgDB)
 	supplierService := services.NewSupplierService(supplierRepo)
-	inspectionService := services.NewInspectionService(inspectionRepo, eventBus).WithSuppliers(supplierRepo)
+	inspectionService := services.NewInspectionService(inspectionRepo, eventBus).
+		WithSuppliers(supplierRepo).
+		WithGuaranteePolicy(authPolicyClient)
 	ticketService := services.NewTicketService(ticketRepo, eventBus)
 	// Issue #440 — wire storage for inspection photo uploads. Quando o
 	// ambiente não configurou storage (dev local), o serviço continua
@@ -108,11 +113,37 @@ func main() {
 	// inspection id is derived from the contract id so broker reentries
 	// no-op via CreateScheduled.
 	if rb != nil {
-		entryInspectionHandler := services.NewContractSignedInspectionHandler(inspectionService)
+		entryInspectionHandler := services.NewContractSignedInspectionHandler(inspectionService, keyService)
 		if err := rb.SubscribeWithQueue("toca-ops.deal.contract.signed", "deal.contract.signed", entryInspectionHandler); err != nil {
 			log.Printf("Failed to subscribe to deal.contract.signed events: %v", err)
 		} else {
 			log.Println("Subscribed to deal.contract.signed (toca-ops)")
+		}
+		guaranteeHandler := services.NewGuaranteeLifecycleHandler(inspectionService, keyService)
+		for _, topic := range []string{"deal.guarantee.activated", "deal.guarantee.uncovered", "deal.guarantee.updated"} {
+			queue := "toca-ops." + topic
+			if err := rb.SubscribeWithQueue(queue, topic, guaranteeHandler); err != nil {
+				log.Printf("Failed to subscribe to %s events: %v", topic, err)
+			} else {
+				log.Printf("Subscribed to %s (toca-ops)", topic)
+			}
+		}
+		if err := rb.SubscribeWithQueue("toca-ops.tenant.guarantee_policy_updated", "tenant.guarantee_policy_updated", func(_ context.Context, evt events.Event) error {
+			switch raw := evt.Payload().(type) {
+			case contracts.GuaranteePolicyUpdatedEventPayload:
+				authPolicyClient.InvalidateGuaranteePolicy(raw.TenantID)
+			case contracts.GuaranteePolicyUpdatedEvent:
+				authPolicyClient.InvalidateGuaranteePolicy(raw.Data.TenantID)
+			case map[string]interface{}:
+				if tid, ok := raw["tenant_id"].(string); ok {
+					authPolicyClient.InvalidateGuaranteePolicy(tid)
+				}
+			}
+			return nil
+		}); err != nil {
+			log.Printf("Failed to subscribe to tenant.guarantee_policy_updated events: %v", err)
+		} else {
+			log.Println("Subscribed to tenant.guarantee_policy_updated (toca-ops)")
 		}
 	}
 

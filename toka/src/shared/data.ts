@@ -145,6 +145,8 @@ export interface Property {
  capturingBrokers?: { id: string; role: string; creci?: string; commissionPct?: number; capturedAt?: string }[];
  intermediationContractId?: string;
  availableFor?: string[];
+ acceptedGuarantees?: string[];
+ guaranteeNotes?: string;
  interestedLeads?: { id: string; date: string; source?: string }[];
  activeDealId?: string;
  partnershipPortfolio?: boolean;

@@ -2,6 +2,7 @@ package routes
 
 import (
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -22,6 +23,10 @@ import (
 )
 
 func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, notifHandler *handlers.NotificationHandler, inappNotifHandler *handlers.InAppNotificationHandler, emailPrefsHandler *handlers.EmailPrefsHandler, wsHandler *handlers.WebSocketHandler, openwaWebhookHandler *handlers.OpenWAWebhookHandler, openwaSessionHandler *handlers.OpenWASessionHandler, revocationChecker pkgauth.RevocationChecker) *gin.Engine {
+	if config.IsReleaseEnv(os.Getenv("APP_ENV"), cfg.AppMode) {
+		gin.SetMode(gin.ReleaseMode)
+	}
+
 	// Initialize JWKS for Supabase JWT validation
 	if err := pkgauth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
 		logger.Error("Failed to initialize JWKS", map[string]interface{}{"error": err.Error()})

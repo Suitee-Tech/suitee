@@ -1,6 +1,8 @@
+const BRL_FORMATTER = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+
 export const formatCurrencyBRL = (value: number | null | undefined): string => {
   const n = typeof value === 'number' && Number.isFinite(value) ? value : 0;
-  return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(n);
+  return BRL_FORMATTER.format(n);
 };
 
 export const formatCurrencyAutoBR = (value: number | null | undefined): string => {

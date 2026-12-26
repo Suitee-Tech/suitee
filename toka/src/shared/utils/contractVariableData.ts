@@ -25,7 +25,13 @@ import {
 } from "../contracts/contractSemantics";
 import { isRentalContractType } from "../contracts/contractSelection";
 import { PARTY_QUALIFICATION_FIELDS, type PartyLike } from "./contractParties";
-import type { Contract } from "../contracts/types";
+import type { Contract, ContractGuaranteeSnapshot } from "../contracts/types";
+import type { DealGuarantee } from "../services/guarantee.service";
+import { buildGuaranteeClauseText, getGuaranteeCatalogItem } from "../lib/guaranteePricing";
+import {
+  formatBillingChannelLabel,
+  formatGuaranteeTypeLabel,
+} from "../components/contracts/ContractGuaranteeCard";
 import type { FirstChargeType, RentalChargeConfig } from "../rentals/types";
 import type { ApiLead } from "../services/lead.service";
 import type { Company } from "../services/auth.service";
@@ -80,6 +86,7 @@ interface ContractVariableDataArgs {
   firstChargeType: FirstChargeType;
   defaultDueDay: number;
   contract: Contract | null;
+  guarantee?: DealGuarantee | ContractGuaranteeSnapshot | null;
   preferContractDates?: boolean;
   company?: Company | null;
   companySettings?: Partial<CompanySettings> | null;
@@ -107,6 +114,7 @@ export function buildContractVariableData({
   firstChargeType,
   defaultDueDay,
   contract,
+  guarantee,
   preferContractDates = false,
   company,
   companySettings,
@@ -551,6 +559,36 @@ export function buildContractVariableData({
   const rentalMonthlyValue =
     isRentalDeal && contract?.value && contract.value > 0 ? contract.value : dealValue;
 
+  const resolvedGuarantee = guarantee ?? contract?.guarantee ?? null;
+  const guaranteeCatalog = resolvedGuarantee ? getGuaranteeCatalogItem(resolvedGuarantee.type) : undefined;
+  const guaranteeProviderName =
+    resolvedGuarantee && "provider_name" in resolvedGuarantee && resolvedGuarantee.provider_name
+      ? resolvedGuarantee.provider_name
+      : typeof resolvedGuarantee?.details?.provider_name === "string"
+        ? resolvedGuarantee.details.provider_name
+        : "";
+  const guaranteeAmountCents =
+    resolvedGuarantee && (resolvedGuarantee.total_amount_cents ?? 0) > 0
+      ? resolvedGuarantee.total_amount_cents ?? 0
+      : contract?.security_deposit && contract.security_deposit > 0
+        ? Math.round(contract.security_deposit * 100)
+        : 0;
+  const guaranteeInstallmentCents = resolvedGuarantee?.installment_cents ?? 0;
+  const guaranteeDetails = resolvedGuarantee?.details;
+  const guaranteeRegNumber = typeof guaranteeDetails?.registration_number === "string" ? guaranteeDetails.registration_number : "";
+  const guaranteeNotaryOffice = typeof guaranteeDetails?.notary_office === "string" ? guaranteeDetails.notary_office : "";
+  const guaranteeBankAccount = typeof guaranteeDetails?.savings_account_summary === "string" ? guaranteeDetails.savings_account_summary : "";
+  const guaranteeAdvanceFlag =
+    resolvedGuarantee?.type === "SEM_GARANTIA" || guaranteeDetails?.advance_payment_art42 === true
+      ? "Sim (até o 6º dia útil — Art. 42)"
+      : "Não";
+  const guaranteeBillingLabel = formatBillingChannelLabel(resolvedGuarantee?.billing_channel) ?? "";
+  const guaranteeCoveragesText = Array.isArray(resolvedGuarantee?.coverages)
+    ? resolvedGuarantee.coverages.filter(Boolean).join(", ")
+    : "";
+  const rentalPackageCents = resolvedGuarantee?.package_cents ?? 0;
+  const tenantTotalMonthlyCents = resolvedGuarantee?.tenant_total_monthly_cents ?? 0;
+
   const data: Record<string, unknown> = {
     buyer_address: buyerObj.address,
 
@@ -805,6 +843,29 @@ export function buildContractVariableData({
         : "",
     contract_security_deposit: contract?.security_deposit !== undefined ? formatCurrencyBRL(contract.security_deposit) : "",
     contract_security_deposit_written: contract?.security_deposit !== undefined ? currencyToWordsBRL(contract.security_deposit) : "",
+    guarantee_type: resolvedGuarantee
+      ? formatGuaranteeTypeLabel(resolvedGuarantee.type, resolvedGuarantee.subtype)
+      : contract?.security_deposit && contract.security_deposit > 0
+        ? "Caução em dinheiro"
+        : "",
+    guarantee_legal_category: guaranteeCatalog?.legalLabel ?? "",
+    guarantee_clause: buildGuaranteeClauseText(resolvedGuarantee, contract?.security_deposit),
+    guarantee_provider: guaranteeProviderName,
+    guarantee_policy_number: resolvedGuarantee?.policy_or_ref ?? "",
+    guarantee_amount: guaranteeAmountCents > 0 ? formatCurrencyBRL(guaranteeAmountCents / 100) : "",
+    guarantee_amount_written: guaranteeAmountCents > 0 ? currencyToWordsBRL(guaranteeAmountCents / 100) : "",
+    guarantee_installments: resolvedGuarantee?.installments ? String(resolvedGuarantee.installments) : "",
+    guarantee_installment_amount: guaranteeInstallmentCents > 0 ? formatCurrencyBRL(guaranteeInstallmentCents / 100) : "",
+    guarantee_billing_channel: guaranteeBillingLabel,
+    guarantee_valid_from: resolvedGuarantee?.valid_from ? dateBR(resolvedGuarantee.valid_from) : "",
+    guarantee_valid_until: resolvedGuarantee?.valid_until ? dateBR(resolvedGuarantee.valid_until) : "",
+    guarantee_coverages: guaranteeCoveragesText,
+    guarantee_property_registration: guaranteeRegNumber,
+    guarantee_notary_office: guaranteeNotaryOffice,
+    guarantee_bank_account: guaranteeBankAccount,
+    guarantee_advance_payment_flag: guaranteeAdvanceFlag,
+    rental_package_amount: rentalPackageCents > 0 ? formatCurrencyBRL(rentalPackageCents / 100) : "",
+    tenant_total_monthly_amount: tenantTotalMonthlyCents > 0 ? formatCurrencyBRL(tenantTotalMonthlyCents / 100) : "",
     contract_created_at: dateBR(contract?.created_at),
     contract_updated_at: dateBR(contract?.updated_at),
     contract_signatories_count: contract ? String(contract.signatories?.length || 0) : "",

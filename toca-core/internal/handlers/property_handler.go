@@ -69,12 +69,18 @@ func NewPropertyHandler(service service.PropertyService, storageSvc storage.Serv
 
 func respondPropertyCreateError(c *gin.Context, err error) {
 	var amenitiesErr *service.AmenitiesValidationError
+	var guaranteeErr *service.GuaranteeValidationError
 	if errors.Is(err, service.ErrExclusiveCaptureNotShareable) ||
 		errors.As(err, &amenitiesErr) ||
+		errors.As(err, &guaranteeErr) ||
 		addressverification.IsValidationError(err) {
-		// A mensagem de comodidades já é a que o operador deve ler.
+		// A mensagem de comodidades/garantias já é a que o operador deve ler.
 		if amenitiesErr != nil {
 			response.ValidationError(c, amenitiesErr.Message)
+			return
+		}
+		if guaranteeErr != nil {
+			response.ValidationError(c, guaranteeErr.Message)
 			return
 		}
 		response.ValidationError(c, err.Error())
@@ -317,12 +323,18 @@ func (h *PropertyHandler) Update(c *gin.Context) {
 
 	if err := h.service.Update(c.Request.Context(), p); err != nil {
 		var amenitiesErr *service.AmenitiesValidationError
+		var guaranteeErr *service.GuaranteeValidationError
 		if errors.Is(err, service.ErrExclusiveCaptureNotShareable) ||
 			errors.As(err, &amenitiesErr) ||
+			errors.As(err, &guaranteeErr) ||
 			addressverification.IsValidationError(err) {
-			// A mensagem de comodidades já é a que o operador deve ler.
+			// A mensagem de comodidades/garantias já é a que o operador deve ler.
 			if amenitiesErr != nil {
 				response.ValidationError(c, amenitiesErr.Message)
+				return
+			}
+			if guaranteeErr != nil {
+				response.ValidationError(c, guaranteeErr.Message)
 				return
 			}
 			response.ValidationError(c, err.Error())

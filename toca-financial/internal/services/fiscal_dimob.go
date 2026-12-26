@@ -1017,7 +1017,7 @@ func isRentalTaxableItem(item charge.LineItem, hasSourceTypes bool) bool {
 		return false
 	}
 	desc := strings.ToLower(strings.TrimSpace(item.Description))
-	for _, excluded := range []string{"condom", "iptu", "seguro", "agua", "água", "energia", "luz", "gas", "gás", "manutenc", "manutenç"} {
+	for _, excluded := range []string{"condom", "iptu", "seguro", "caução", "caucao", "garantia", "agua", "água", "energia", "luz", "gas", "gás", "manutenc", "manutenç"} {
 		if strings.Contains(desc, excluded) {
 			return false
 		}

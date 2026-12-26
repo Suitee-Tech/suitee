@@ -19,11 +19,15 @@ type ContractTerminatedEventPayload struct {
 	// Quando 0, nenhum charge de multa é gerado.
 	EarlyTerminationFee float64 `json:"early_termination_fee,omitempty"`
 	// SecurityDeposit é o valor da caução (R$) a ser devolvida ao locatário,
-	// já descontando danos identificados na vistoria de saída.
-	SecurityDeposit          float64 `json:"security_deposit,omitempty"`
-	SecurityDepositDeductions float64 `json:"security_deposit_deductions,omitempty"`
-	TriggeredBy              string  `json:"triggered_by,omitempty"`
-	Timestamp                string  `json:"timestamp"`
+	// já descontando danos identificados na vistoria de saída (mantido por
+	// compatibilidade; prefira os campos explícitos abaixo).
+	SecurityDeposit           float64                   `json:"security_deposit,omitempty"`
+	SecurityDepositHeld       float64                   `json:"security_deposit_held,omitempty"`
+	SecurityDepositReturn     float64                   `json:"security_deposit_return,omitempty"`
+	SecurityDepositDeductions float64                   `json:"security_deposit_deductions,omitempty"`
+	Guarantee                 *ContractGuaranteePayload `json:"guarantee,omitempty"`
+	TriggeredBy               string                    `json:"triggered_by,omitempty"`
+	Timestamp                 string                    `json:"timestamp"`
 }
 
 type ContractTerminatedEvent struct {
@@ -53,10 +57,12 @@ type ContractReadjustedEventPayload struct {
 	NewValue       float64 `json:"new_value"`
 	IndexName      string  `json:"index_name,omitempty"`
 	IndexValue     float64 `json:"index_value,omitempty"`
-	EffectiveFrom  string  `json:"effective_from"`
-	NextAdjustment string  `json:"next_adjustment,omitempty"`
-	TriggeredBy    string  `json:"triggered_by,omitempty"`
-	Timestamp      string  `json:"timestamp"`
+	EffectiveFrom            string  `json:"effective_from"`
+	NextAdjustment           string  `json:"next_adjustment,omitempty"`
+	GuaranteeRebalanceNeeded bool    `json:"guarantee_rebalance_needed,omitempty"`
+	GuaranteeType            string  `json:"guarantee_type,omitempty"`
+	TriggeredBy              string  `json:"triggered_by,omitempty"`
+	Timestamp                string  `json:"timestamp"`
 }
 
 type ContractReadjustedEvent struct {
@@ -85,6 +91,8 @@ type ContractAmendedEventPayload struct {
 	NewContractID      string `json:"new_contract_id"`
 	DealID             string `json:"deal_id,omitempty"`
 	Reason             string `json:"reason,omitempty"`
+	GuaranteeChanged   bool   `json:"guarantee_changed,omitempty"`
+	GuarantorReleased  bool   `json:"guarantor_released,omitempty"`
 	TriggeredBy        string `json:"triggered_by,omitempty"`
 	Timestamp          string `json:"timestamp"`
 }

@@ -188,4 +188,40 @@ describe("DealChecklistsContext — solicitar item de Geral para todas as partes
     expect(result.current.dealChecklists["deal-100"]).toHaveLength(3);
     expect(result.current.dealChecklists["deal-100"].every((i) => i.solicited && !!i.partyId)).toBe(true);
   });
+
+  it("omite toast individual quando addChecklistItem recebe { silent: true }", async () => {
+    const { toast } = await import("sonner");
+    addChecklistItem.mockResolvedValueOnce({
+      ...makePersistedDeal(),
+      checklist: [
+        ...(makePersistedDeal().checklist ?? []),
+        {
+          id: "chk-silent-1",
+          storage_key: "",
+          name: "RG do Fiador",
+          category: "pessoal",
+          status: "PENDING",
+          required: true,
+          solicited: false,
+        },
+      ],
+    });
+
+    const { result } = renderHook(() => useDealChecklistsContext(), { wrapper });
+
+    await act(async () => {
+      await result.current.addChecklistItem(
+        "deal-100",
+        {
+          name: "RG do Fiador",
+          category: "pessoal",
+          required: true,
+        },
+        { silent: true },
+      );
+    });
+
+    expect(addChecklistItem).toHaveBeenCalledTimes(1);
+    expect(toast.success).not.toHaveBeenCalled();
+  });
 });

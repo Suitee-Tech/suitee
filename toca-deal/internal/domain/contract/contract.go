@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/oginoino/toca/toca-deal/internal/domain/guarantee"
 )
 
 type Status string
@@ -97,7 +98,9 @@ type AmendmentEntry struct {
 	TriggeredBy   string    `json:"triggered_by,omitempty" bson:"triggered_by,omitempty"`
 	// SupersededAt é preenchido quando o aditivo é assinado e o contrato
 	// anterior passa para SUPERSEDED. Antes disso fica vazio.
-	SupersededAt *time.Time `json:"superseded_at,omitempty" bson:"superseded_at,omitempty"`
+	SupersededAt      *time.Time `json:"superseded_at,omitempty" bson:"superseded_at,omitempty"`
+	GuaranteeDiff     string     `json:"guarantee_diff,omitempty" bson:"guarantee_diff,omitempty"`
+	GuarantorReleased bool       `json:"guarantor_released,omitempty" bson:"guarantor_released,omitempty"`
 }
 
 // Termination consolida os campos de encerramento — preferimos um sub-objeto
@@ -114,8 +117,10 @@ type Termination struct {
 	TerminatedAt               time.Time  `json:"terminated_at" bson:"terminated_at"`
 	Reason                     string     `json:"reason,omitempty" bson:"reason,omitempty"`
 	EarlyTerminationFee        float64    `json:"early_termination_fee,omitempty" bson:"early_termination_fee,omitempty"`
+	SecurityDepositHeld        float64    `json:"security_deposit_held,omitempty" bson:"security_deposit_held,omitempty"`
 	SecurityDepositReturn      float64    `json:"security_deposit_return,omitempty" bson:"security_deposit_return,omitempty"`
 	SecurityDepositDeductions  float64    `json:"security_deposit_deductions,omitempty" bson:"security_deposit_deductions,omitempty"`
+	GuaranteeClosureChecklist  []string   `json:"guarantee_closure_checklist,omitempty" bson:"guarantee_closure_checklist,omitempty"`
 	ExitInspectionID           string     `json:"exit_inspection_id,omitempty" bson:"exit_inspection_id,omitempty"`
 	TriggeredBy                string     `json:"triggered_by,omitempty" bson:"triggered_by,omitempty"`
 	DistratoDocumentURL        string     `json:"distrato_document_url,omitempty" bson:"distrato_document_url,omitempty"`
@@ -172,6 +177,10 @@ type Contract struct {
 	// SecurityDeposit (caução) — valor depositado pelo locatário no início do
 	// contrato. Usado pelo TerminateContract para acertar devolução.
 	SecurityDeposit float64 `json:"security_deposit,omitempty" bson:"security_deposit,omitempty"`
+
+	// Guarantee is the immutable rental guarantee snapshot copied from
+	// deal.deal_guarantees when the contract draft is created/regenerated.
+	Guarantee *guarantee.Snapshot `json:"guarantee,omitempty" bson:"guarantee,omitempty"`
 
 	// EntryInspectionID is set when the ENTRY vistoria created at
 	// contract.signed time is concluded with a laudo. Mirrors

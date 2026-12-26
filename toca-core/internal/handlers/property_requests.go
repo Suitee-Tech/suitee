@@ -40,6 +40,9 @@ type CreatePropertyRequest struct {
 	CapturingBrokers []property.CapturingBrokerRef `json:"capturing_brokers,omitempty"`
 	AvailableFor     []property.ListingType        `json:"available_for,omitempty"`
 
+	AcceptedGuarantees []string `json:"accepted_guarantees,omitempty"`
+	GuaranteeNotes     string   `json:"guarantee_notes,omitempty"`
+
 	// PartnershipPortfolio opts this property into the shared partnership
 	// portfolio. Rejected by the service when CaptureExclusivity=exclusive.
 	PartnershipPortfolio bool `json:"partnership_portfolio,omitempty"`
@@ -76,6 +79,8 @@ func (r *CreatePropertyRequest) ToDomain() *property.Property {
 		Owners:               r.Owners,
 		CapturingBrokers:     r.CapturingBrokers,
 		AvailableFor:         r.AvailableFor,
+		AcceptedGuarantees:   r.AcceptedGuarantees,
+		GuaranteeNotes:       r.GuaranteeNotes,
 		PartnershipPortfolio: r.PartnershipPortfolio,
 		CaptureExclusivity:   r.CaptureExclusivity,
 		Tags:                 r.Tags,

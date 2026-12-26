@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/pkg/health"
 	"github.com/oginoino/toca/pkg/indices"
 	"github.com/oginoino/toca/pkg/storage"
@@ -383,6 +385,26 @@ func main() {
 			}
 		}
 
+		if services.AuthClient != nil {
+			if err := rb.SubscribeWithQueue("toca-deal.tenant.guarantee_policy_updated", "tenant.guarantee_policy_updated", func(_ context.Context, evt events.Event) error {
+				switch raw := evt.Payload().(type) {
+				case contracts.GuaranteePolicyUpdatedEventPayload:
+					services.AuthClient.InvalidateGuaranteePolicy(raw.TenantID)
+				case contracts.GuaranteePolicyUpdatedEvent:
+					services.AuthClient.InvalidateGuaranteePolicy(raw.Data.TenantID)
+				case map[string]interface{}:
+					if tid, ok := raw["tenant_id"].(string); ok {
+						services.AuthClient.InvalidateGuaranteePolicy(tid)
+					}
+				}
+				return nil
+			}); err != nil {
+				log.Printf("Failed to subscribe to tenant.guarantee_policy_updated: %v", err)
+			} else {
+				log.Println("Subscribed to tenant.guarantee_policy_updated (toca-deal)")
+			}
+		}
+
 		rb.StartDLQConsumers()
 	}
 
@@ -438,6 +460,22 @@ func main() {
 			log.Printf("Reconciliation loop scheduled every %s", interval)
 		} else {
 			log.Printf("Reconciliation loop disabled (RECONCILIATION_INTERVAL_MINUTES=0)")
+		}
+	}
+
+	if services.Guarantee != nil {
+		intervalMin := 1440
+		if raw := strings.TrimSpace(os.Getenv("GUARANTEE_EXPIRY_INTERVAL_MINUTES")); raw != "" {
+			if v, err := strconv.Atoi(raw); err == nil && v >= 0 {
+				intervalMin = v
+			}
+		}
+		if intervalMin > 0 {
+			interval := time.Duration(intervalMin) * time.Minute
+			services.Guarantee.RunGuaranteeExpiryLoop(reconcileCtx, interval, pgDB)
+			log.Printf("Guarantee expiry loop scheduled every %s", interval)
+		} else {
+			log.Println("Guarantee expiry loop disabled (GUARANTEE_EXPIRY_INTERVAL_MINUTES=0)")
 		}
 	}
 

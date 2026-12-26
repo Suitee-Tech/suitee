@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/oginoino/toca/toca-deal/internal/domain/contract"
+	"github.com/oginoino/toca/toca-deal/internal/domain/guarantee"
 )
 
 var ErrContractCannotRegenerate = errors.New("Não é possível regerar: existe assinatura ou envelope externo. Reconcilie a assinatura antes de continuar.")
@@ -79,6 +80,18 @@ func (s *ContractService) RegenerateContract(ctx context.Context, tenantID, id s
 	if err := contract.ValidateSignatories(c.Type, req.Signatories); err != nil {
 		return nil, err
 	}
+	var guaranteeSnap *guarantee.Snapshot
+	syncedDeposit := c.SecurityDeposit
+	if c.Type == contract.TypeLocacao && s.guarantees != nil {
+		snap, dep, gerr := s.guarantees.ValidateAndSnapshotForContract(ctx, tenantID, c.DealID, c.Value, req.Signatories, 0)
+		if gerr != nil {
+			return nil, gerr
+		}
+		if snap != nil {
+			guaranteeSnap = snap
+			syncedDeposit = dep
+		}
+	}
 	previous := c
 	copyContract := *c
 	c = &copyContract
@@ -117,11 +130,18 @@ func (s *ContractService) RegenerateContract(ctx context.Context, tenantID, id s
 		Content: previous.Content, Signatories: previous.Signatories, ReplacedAt: time.Now(), ReplacedBy: actorFromContext(ctx),
 	})
 	c.Content, c.Signatories = req.Content, signatories
+	if guaranteeSnap != nil {
+		c.Guarantee = guaranteeSnap
+		c.SecurityDeposit = syncedDeposit
+	}
 	c.Status = contract.StatusDraft
 	c.SignatureLockedAt, c.SentForSignatureAt = nil, nil
 	c.SignatureProvider, c.ExternalEnvelopeID = "", ""
 	if err := s.contractRepo.UpdateIfUnchanged(ctx, c, previous.UpdatedAt); err != nil {
 		return nil, err
+	}
+	if guaranteeSnap != nil && s.guarantees != nil {
+		_ = s.guarantees.BindAndMarkDraft(ctx, tenantID, guaranteeSnap.ID, c.ID)
 	}
 	s.syncDocuments(ctx, c)
 	if s.documents != nil {

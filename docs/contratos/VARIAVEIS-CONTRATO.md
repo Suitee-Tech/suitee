@@ -1077,3 +1077,30 @@ Código entre `{{ }}`. Campos opcionais viram linha de preenchimento quando o da
 | `{{current_date_plus_30_days}}` | Data atual + 30 dias — Troque 30 pelo prazo desejado. Aceita days, business_days (exclui apenas sábados e domingos; feriados são contados), months e years; plus ou minus; sufixos _iso ou _written. | `{{current_date_plus_30_days}}` |
 | `{{current_date_plus_5_business_days}}` | Data atual + 5 dias úteis — Dias úteis excluem apenas sábados e domingos; feriados são contados. | `{{current_date_plus_5_business_days}}` |
 | `{{contract_start_date_plus_12_months}}` | Início do contrato + 12 meses — Calcula a partir da data de início efetivamente preenchida. Sem data base, fica vazio. | `{{contract_start_date_plus_12_months_written}}` |
+
+### Garantias locatícias (19)
+
+Variáveis disponíveis para modelos de locação (Lei nº 8.245/1991, Arts. 37, 38 e 42).
+Campos opcionais não preenchidos na esteira viram linha de preenchimento no preview.
+
+| Variável | O que entrega | Exemplo |
+|---|---|---|
+| `{{guarantee_type}}` | Garantia locatícia (Modalidade) | `Seguro-fiança locatícia` |
+| `{{guarantee_legal_category}}` | Garantia locatícia (Enquadramento Art. 37) | `Seguro de fiança locatícia (Art. 37, III)` |
+| `{{guarantee_clause}}` | Garantia locatícia (Cláusula padrão) | `Nos termos do art. 37, III, da Lei nº 8.245/1991…` |
+| `{{guarantee_provider}}` | Garantia locatícia (Seguradora/Garantidora) | `Porto Seguro` |
+| `{{guarantee_policy_number}}` | Garantia locatícia (Apólice/Proposta) | `AP-2026-00123` |
+| `{{guarantee_amount}}` | Garantia locatícia (Valor) | `R$ 9.600,00` |
+| `{{guarantee_amount_written}}` | Garantia locatícia (Valor por extenso) | `nove mil e seiscentos reais` |
+| `{{guarantee_installments}}` | Garantia locatícia (Parcelas) | `12` |
+| `{{guarantee_installment_amount}}` | Garantia locatícia (Valor da parcela) | `R$ 256,00` |
+| `{{guarantee_billing_channel}}` | Garantia locatícia (Canal de cobrança) | `No boleto mensal` |
+| `{{guarantee_valid_from}}` | Garantia locatícia (Início da vigência) | `01/01/2027` |
+| `{{guarantee_valid_until}}` | Garantia locatícia (Fim da vigência) | `31/12/2027` |
+| `{{guarantee_coverages}}` | Garantia locatícia (Coberturas) | `Aluguel, condomínio, IPTU` |
+| `{{guarantee_property_registration}}` | Garantia locatícia (Matrícula do imóvel) | `Matrícula nº 12.345` |
+| `{{guarantee_notary_office}}` | Garantia locatícia (Cartório de RI) | `2º Ofício de RI` |
+| `{{guarantee_bank_account}}` | Garantia locatícia (Poupança vinculada) | `Banco X · Ag 0001 · Poupança 12345-6` |
+| `{{guarantee_advance_payment_flag}}` | Garantia locatícia (Aluguel antecipado Art. 42) | `Sim` |
+| `{{rental_package_amount}}` | Pacote mensal base (Aluguel + Condomínio + IPTU) | `R$ 3.800,00` |
+| `{{tenant_total_monthly_amount}}` | Desembolso mensal do inquilino | `R$ 4.056,00` |

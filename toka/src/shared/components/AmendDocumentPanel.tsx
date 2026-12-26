@@ -114,6 +114,17 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", p
   const [newValue, setNewValue] = useState<number | undefined>(undefined);
   const [adjustIndex, setAdjustIndex] = useState("");
   const [securityDeposit, setSecurityDeposit] = useState<number | undefined>(undefined);
+  const [clearSecurityDeposit, setClearSecurityDeposit] = useState(false);
+  const [releasedGuarantorIds, setReleasedGuarantorIds] = useState<string[]>([]);
+
+  const existingGuarantors = useMemo(
+    () => (contract.signatories ?? []).filter((s) => s.role === "fiador"),
+    [contract.signatories],
+  );
+  const hasExistingDeposit = Boolean(
+    (contract.security_deposit ?? 0) > 0 ||
+      (contract.guarantee?.type === "CAUCAO" && contract.guarantee?.subtype === "DINHEIRO"),
+  );
 
   const variableOverrides = useMemo(
     () =>
@@ -157,6 +168,8 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", p
     setNewValue(undefined);
     setAdjustIndex("");
     setSecurityDeposit(undefined);
+    setClearSecurityDeposit(false);
+    setReleasedGuarantorIds([]);
     setUploadName(null);
     setUploadBase64(null);
     setSelectedTemplate(null);
@@ -181,6 +194,8 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", p
     const currentContractValue = contract.value ?? 0;
     setNewValue(currentContractValue > 0 ? currentContractValue : undefined);
     setSecurityDeposit(contract.security_deposit && contract.security_deposit > 0 ? contract.security_deposit : undefined);
+    setClearSecurityDeposit(false);
+    setReleasedGuarantorIds([]);
     if (preset === "renew" && (contract.type === "RENT" || contract.type === "locacao")) {
       const start = defaultRenewalStart(contract);
       setReason("Renovação contratual");
@@ -305,6 +320,10 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", p
         return;
       }
 
+      const nextSignatories =
+        !editing && releasedGuarantorIds.length > 0
+          ? (contract.signatories ?? []).filter((s) => !releasedGuarantorIds.includes(s.id))
+          : undefined;
       const created = editing
         ? await contractService.update(contract.id, { content })
         : await contractService.amend(contract.id, {
@@ -314,7 +333,12 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", p
             ...(newEndDate ? { end_date: `${newEndDate}T00:00:00Z` } : {}),
             ...(newValue && newValue > 0 ? { value: newValue } : {}),
             ...(adjustIndex.trim() ? { adjust_index: adjustIndex.trim() } : {}),
-            ...(securityDeposit && securityDeposit > 0 ? { security_deposit: securityDeposit } : {}),
+            ...(clearSecurityDeposit
+              ? { clear_security_deposit: true }
+              : securityDeposit && securityDeposit > 0
+                ? { security_deposit: securityDeposit }
+                : {}),
+            ...(nextSignatories ? { signatories: nextSignatories } : {}),
           });
       toast.success(editing ? "Documento salvo." : isRenewal ? "Renovação / aditivo criado." : "Aditivo criado.");
       reset();
@@ -481,7 +505,7 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", p
                           ) && <option value={adjustIndex}>{adjustIndex}</option>}
                       </NativeSelect>
                     </div>
-                    <div className="sm:col-span-2">
+                    <div className="sm:col-span-2 space-y-2">
                       <label htmlFor="amend-deposit" className="mb-1 block text-xs font-medium text-muted-foreground">
                         Nova garantia / caução (opcional)
                       </label>
@@ -489,11 +513,56 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", p
                         id="amend-deposit"
                         withSymbol
                         fractionDigits={2}
-                        placeholder="Manter atual"
-                        value={securityDeposit}
+                        placeholder={clearSecurityDeposit ? "Caução será encerrada (R$ 0,00)" : "Manter atual"}
+                        value={clearSecurityDeposit ? undefined : securityDeposit}
+                        disabled={clearSecurityDeposit}
                         onChange={setSecurityDeposit}
-                        className="w-full rounded-lg border border-border bg-card px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-primary-500 sm:max-w-xs"
+                        className="w-full rounded-lg border border-border bg-card px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-primary-500 disabled:opacity-60 sm:max-w-xs"
                       />
+                      {hasExistingDeposit && (
+                        <label className="flex items-start gap-2 text-xs text-foreground cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={clearSecurityDeposit}
+                            onChange={(event) => {
+                              const next = event.target.checked;
+                              setClearSecurityDeposit(next);
+                              if (next) setSecurityDeposit(undefined);
+                            }}
+                            className="mt-0.5"
+                          />
+                          <span>
+                            Encerrar/zerar caução em dinheiro neste aditivo (ex.: troca para seguro-fiança, fiador ou garantia digital).
+                          </span>
+                        </label>
+                      )}
+                      {existingGuarantors.length > 0 && (
+                        <div className="rounded-lg border border-border bg-card p-3 space-y-2">
+                          <p className="text-xs font-semibold text-foreground">Fiador(es) vinculados</p>
+                          <p className="text-caption text-muted-foreground">
+                            Marque para exonerar o fiador neste aditivo (a exoneração formal deve constar no texto assinado).
+                          </p>
+                          {existingGuarantors.map((g) => {
+                            const checked = releasedGuarantorIds.includes(g.id);
+                            return (
+                              <label key={g.id} className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={(event) => {
+                                    setReleasedGuarantorIds((prev) =>
+                                      event.target.checked ? [...prev, g.id] : prev.filter((item) => item !== g.id),
+                                    );
+                                  }}
+                                />
+                                <span>
+                                  Exonerar <strong>{g.name}</strong> ({g.email})
+                                </span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>

@@ -111,6 +111,11 @@ RFB aceita com aviso): o arquivo sai com as advertências no cabeçalho
 - Sem locação no ano, não entregue DIMOB: a Receita não aceita declaração sem
   movimento.
 
+## Tratamento fiscal de garantias locatícias
+
+- **Caução** (recebimento, retenção do principal e devolução) e **prêmios de seguro-fiança / garantia digital** repassados à seguradora/garantidora **não** entram na DIMOB, no Informe de Rendimentos do proprietário nem na base tributável da NFS-e de locação (`Grupo 99.03`).
+- **Comissão acessória de garantias (`3.1.05`)** é receita própria de serviço da imobiliária (separada da renda de aluguel do proprietário e do Grupo `99.03`).
+
 ## Perfis e permissões
 
 | Perfil | O que pode |

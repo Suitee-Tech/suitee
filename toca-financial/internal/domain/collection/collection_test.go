@@ -39,7 +39,7 @@ func TestValidJudicialStatus(t *testing.T) {
 }
 
 func TestValidGuaranteeType(t *testing.T) {
-	for _, ty := range []GuaranteeType{GuaranteeTypeSeguroFianca, GuaranteeTypeFiador, GuaranteeTypeCaucao} {
+	for _, ty := range []GuaranteeType{GuaranteeTypeSeguroFianca, GuaranteeTypeFiador, GuaranteeTypeCaucao, GuaranteeTypeCessaoFiduciariaFundo, GuaranteeTypeSemGarantia} {
 		if !ValidGuaranteeType(ty) {
 			t.Errorf("ValidGuaranteeType(%q) = false, want true", ty)
 		}

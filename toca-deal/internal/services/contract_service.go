@@ -21,6 +21,7 @@ import (
 	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/oginoino/toca/toca-deal/internal/domain/contract"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
+	"github.com/oginoino/toca/toca-deal/internal/domain/guarantee"
 )
 
 // ErrContractLockedForSignature is returned by UpdateContract when the contract
@@ -78,6 +79,14 @@ type ContractService struct {
 	exitInspectionChecker ExitInspectionChecker
 	financialPlanChecker  FinancialPlanChecker
 	autoReadjustQuotes    AutoReadjustQuoteFetcher
+	guarantees            *GuaranteeService
+}
+
+// WithGuaranteeService wires Art. 37 rental guarantee validation, contract
+// snapshotting, and lifecycle propagation. Optional for legacy/unit tests.
+func (s *ContractService) WithGuaranteeService(gs *GuaranteeService) *ContractService {
+	s.guarantees = gs
+	return s
 }
 
 // WithAutoReadjustQuoteFetcher configures a BCB/index quote fetcher so
@@ -481,6 +490,11 @@ func (s *ContractService) refreshContractFromEnvelope(ctx context.Context, tenan
 		if err := s.SupersedeOriginalOnAmendmentSigned(ctx, c); err != nil {
 			log.Printf("WARN: refreshContractFromEnvelope supersede original for amendment %s: %v", c.ID, err)
 		}
+		if s.guarantees != nil && c.Type == contract.TypeLocacao {
+			if gerr := s.guarantees.HandleContractSigned(ctx, c.TenantID, c.ID); gerr != nil {
+				log.Printf("WARN: refreshContractFromEnvelope guarantee signed hook %s: %v", c.ID, gerr)
+			}
+		}
 	}
 	log.Printf("refreshContractFromEnvelope: persisted refreshed contract=%s", c.ID)
 	return nil
@@ -592,6 +606,17 @@ func (s *ContractService) CreateContract(ctx context.Context, tenantID string, r
 		}
 	}
 
+	var guaranteeSnap *guarantee.Snapshot
+	syncedDeposit := 0.0
+	if req.Type == contract.TypeLocacao && s.guarantees != nil {
+		snap, dep, gerr := s.guarantees.ValidateAndSnapshotForContract(ctx, tenantID, req.DealID, d.Value, req.Signatories, 0)
+		if gerr != nil {
+			return nil, gerr
+		}
+		guaranteeSnap = snap
+		syncedDeposit = dep
+	}
+
 	// 2. Create Contract
 	c, err := contract.New(
 		req.DealID,
@@ -646,9 +671,18 @@ func (s *ContractService) CreateContract(ctx context.Context, tenantID string, r
 		}
 		c.HasMixedISSQNService = true
 	}
+	if guaranteeSnap != nil {
+		c.Guarantee = guaranteeSnap
+		c.SecurityDeposit = syncedDeposit
+	}
 
 	if err := s.contractRepo.Create(ctx, c); err != nil {
 		return nil, err
+	}
+	if guaranteeSnap != nil && s.guarantees != nil {
+		if err := s.guarantees.BindAndMarkDraft(ctx, tenantID, guaranteeSnap.ID, c.ID); err != nil {
+			log.Printf("guarantee bind failed for contract %s: %v", c.ID, err)
+		}
 	}
 
 	// Surface the new contract in the Central de Documentos right away
@@ -1029,6 +1063,11 @@ func (s *ContractService) SignContract(ctx context.Context, tenantID, contractID
 		s.syncDocuments(ctx, c)
 		if err := s.SupersedeOriginalOnAmendmentSigned(ctx, c); err != nil {
 			log.Printf("WARN: SignContract failed to supersede original for amendment %s: %v", c.ID, err)
+		}
+		if s.guarantees != nil && c.Type == contract.TypeLocacao {
+			if gerr := s.guarantees.HandleContractSigned(ctx, c.TenantID, c.ID); gerr != nil {
+				log.Printf("WARN: SignContract guarantee signed hook %s: %v", c.ID, gerr)
+			}
 		}
 	}
 
@@ -1506,6 +1545,11 @@ func (s *ContractService) SendForSignature(ctx context.Context, tenantID, contra
 			if err := s.requireAmendedSalePlanIfDraftExists(ctx, tenantID, c.DealID, effectiveValue); err != nil {
 				return nil, err
 			}
+		}
+	}
+	if c.Type == contract.TypeLocacao && s.guarantees != nil {
+		if err := s.guarantees.ValidateForSignature(ctx, tenantID, c.DealID, c.Signatories, c.SecurityDeposit); err != nil {
+			return nil, err
 		}
 	}
 
@@ -2049,6 +2093,11 @@ func (s *ContractService) MarkSignedExternally(ctx context.Context, tenantID, co
 	if err := s.SupersedeOriginalOnAmendmentSigned(ctx, c); err != nil {
 		log.Printf("WARN: failed to supersede original for amendment %s: %v", c.ID, err)
 	}
+	if s.guarantees != nil && c.Type == contract.TypeLocacao {
+		if gerr := s.guarantees.HandleContractSigned(ctx, c.TenantID, c.ID); gerr != nil {
+			log.Printf("WARN: MarkSignedExternally guarantee signed hook %s: %v", c.ID, gerr)
+		}
+	}
 	return c, nil
 }
 
@@ -2244,5 +2293,39 @@ func buildContractSignedEvent(c *contract.Contract, d *deal.Deal, now time.Time)
 		}
 		event.Data.Parties = parties
 	}
+	event.Data.Guarantee = buildContractGuaranteePayload(c)
 	return event
+}
+
+func buildContractGuaranteePayload(c *contract.Contract) *contract.ContractGuaranteePayload {
+	if c == nil || (c.Guarantee == nil && c.SecurityDeposit <= 0) {
+		return nil
+	}
+	gp := &contract.ContractGuaranteePayload{
+		SecurityDeposit: c.SecurityDeposit,
+	}
+	if g := c.Guarantee; g != nil {
+		gp.ID = g.ID
+		gp.Type = string(g.Type)
+		gp.LegalCategory = string(g.LegalCategory)
+		gp.Subtype = string(g.Subtype)
+		gp.WorkflowStatus = string(g.WorkflowStatus)
+		gp.PayoutMode = string(g.PayoutMode)
+		gp.ProviderCode = g.ProviderCode
+		gp.ProviderName = g.ProviderName
+		gp.PolicyOrRef = g.PolicyOrRef
+		gp.TotalAmountCents = g.TotalAmountCents
+		gp.Installments = g.Installments
+		gp.InstallmentCents = g.InstallmentCents
+		gp.ChargeMonthly = g.ChargeMonthly
+		gp.BillingChannel = string(g.BillingChannel)
+		gp.ValidFrom = g.ValidFrom
+		gp.ValidUntil = g.ValidUntil
+		gp.BaseRentCents = g.BaseRentCents
+		gp.PackageCents = g.PackageCents
+		gp.TenantTotalMonthlyCents = g.TenantTotalMonthlyCents
+		gp.CommissionKind = string(g.CommissionKind)
+		gp.CommissionCents = g.CommissionCents
+	}
+	return gp
 }

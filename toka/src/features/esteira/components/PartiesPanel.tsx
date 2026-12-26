@@ -16,7 +16,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "../../../shared/ui/dropdown-menu";
-import { Crown, Loader2, MoreHorizontal, Pencil, Scale, Send, Star, Trash2, Undo2, UserPlus, UserX, Users } from "lucide-react";
+import { AlertTriangle, Crown, Loader2, MoreHorizontal, Pencil, Scale, Send, ShieldCheck, Star, Trash2, Undo2, UserPlus, UserX, Users } from "lucide-react";
 import { useNavigate } from "react-router";
 import { StatusDot, StatusPill, type StatusTone } from "./esteira/PanelPrimitives";
 import { formatCpfCnpj, formatDateBR, formatPhoneBR } from "../../../shared/utils/masks";
@@ -24,6 +24,8 @@ import { FieldProvenanceIndicator } from "../../../shared/ui/FieldWithProvenance
 import { notifyApiError } from "../../../shared/services/errorToast";
 import { useRequestScopeGuard } from "../../../shared/hooks/useRequestScopeGuard";
 import { useSubscriptionAccess } from "../../../shared/context/SubscriptionAccessContext";
+import { useDealGuarantee } from "../../../shared/hooks/useDealGuarantee";
+import { formatGuaranteeTypeLabel } from "../../../shared/components/contracts/ContractGuaranteeCard";
 
 function partyInitials(name: string, email?: string): string {
   const source = (name && name.trim()) || (email && email.trim()) || "?";
@@ -115,6 +117,19 @@ export function PartiesPanel({
   const beginSpouseDeclarationRequest = useRequestScopeGuard(deal.id);
 
   const parties = deal.parties ?? [];
+  const guaranteeQuery = useDealGuarantee(deal.id, deal.type === "RENT");
+  const activeGuarantee = guaranteeQuery.data?.active ?? null;
+  const guarantors = useMemo(() => parties.filter((p) => p.role === "guarantor"), [parties]);
+  const guarantorsMissingSpouseCheck = useMemo(
+    () =>
+      guarantors.filter(
+        (g) =>
+          g.kind !== "company" &&
+          !g.no_spouse_declared &&
+          !parties.some((p) => p.role === "spouse" && p.spouse_of_party_id === g.id),
+      ),
+    [guarantors, parties],
+  );
 
   useEffect(() => {
     spouseDeclarationRequests.current.clear();
@@ -210,6 +225,35 @@ export function PartiesPanel({
           Adicionar
         </Button>
       </div>
+
+      {deal.type === "RENT" && activeGuarantee?.type === "FIADOR" && (
+        <div className="flex items-start gap-2.5 rounded-xl border border-status-info/25 bg-status-info-soft px-4 py-3 text-xs text-foreground">
+          <ShieldCheck className="mt-0.5 size-4 shrink-0 text-status-info" />
+          <div className="space-y-1">
+            <p className="font-bold">
+              Garantia selecionada: Fiador —{" "}
+              {guarantors.length === 0 ? "Obrigatório adicionar 1 Fiador" : `${guarantors.length} fiador(es) cadastrado(s)`}
+            </p>
+            {guarantorsMissingSpouseCheck.length > 0 && (
+              <p className="text-muted-foreground">
+                Atenção à outorga conjugal (Súmula 332 STJ / separação obrigatória): confirme cônjuge ou marque &ldquo;Sem cônjuge&rdquo; para{" "}
+                <strong>{guarantorsMissingSpouseCheck.map(displayPartyLabel).join(", ")}</strong>.
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {deal.type === "RENT" && activeGuarantee && activeGuarantee.type !== "FIADOR" && guarantors.length > 0 && (
+        <div className="flex items-start gap-2.5 rounded-xl border border-status-warning/30 bg-status-warning-soft px-4 py-3 text-xs text-foreground">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-status-warning" />
+          <div>
+            <strong>Alerta Art. 37 (dupla garantia):</strong> a modalidade atual é{" "}
+            <strong>{formatGuaranteeTypeLabel(activeGuarantee.type, activeGuarantee.subtype)}</strong>, mas existe{" "}
+            {guarantors.length} parte(s) com papel <strong>Fiador/Avalista</strong> neste negócio. Remova o fiador ou troque a garantia antes de gerar a minuta.
+          </div>
+        </div>
+      )}
 
       <AddPartyDialog
         open={openAdd}

@@ -114,6 +114,32 @@ export default async function ListingDetailPage({ params }: DetailParams) {
   const creci = agency.contact?.creci?.trim()
   const condo = formatCurrency(listing.condoFee)
   const tax = formatCurrency(listing.propertyTax)
+  const monthlyTax =
+    listing.propertyTax && listing.propertyTax > 0
+      ? formatCurrency(listing.propertyTax / 12)
+      : null
+  const isRent = listing.listingType === 'rent' || Boolean(listing.rentPrice && listing.rentPrice > 0)
+  const packageBase =
+    isRent && listing.rentPrice
+      ? formatCurrency(
+          listing.rentPrice +
+            (listing.condoFee ?? 0) +
+            (listing.propertyTax ? listing.propertyTax / 12 : 0),
+        )
+      : null
+  const guaranteeLabels: Record<string, string> = {
+    CAUCAO: 'Caução',
+    FIADOR: 'Fiador',
+    SEGURO_FIANCA: 'Seguro-fiança',
+    TITULO_CAPITALIZACAO: 'Título de capitalização',
+    GARANTIA_DIGITAL: 'Garantia digital',
+    CARTA_FIANCA_BANCARIA: 'Carta-fiança bancária',
+    CESSAO_FIDUCIARIA: 'Cessão fiduciária',
+    SEM_GARANTIA: 'Sem garantia',
+  }
+  const acceptedGuarantees = (listing.acceptedGuarantees ?? [])
+    .map((code) => guaranteeLabels[code] || code)
+    .filter(Boolean)
   const totalArea = formatArea(listing.features?.areaTotal)
   const builtArea = formatArea(listing.features?.areaBuilt)
   const jsonLd = buildListingJsonLd(context, listing)
@@ -317,7 +343,21 @@ export default async function ListingDetailPage({ params }: DetailParams) {
                 {tax ? (
                   <div>
                     <dt>IPTU</dt>
-                    <dd>{tax}</dd>
+                    <dd>
+                      {tax}/ano{monthlyTax ? ` (≈ ${monthlyTax}/mês)` : ''}
+                    </dd>
+                  </div>
+                ) : null}
+                {packageBase ? (
+                  <div>
+                    <dt>Pacote base estimado</dt>
+                    <dd>{packageBase}/mês</dd>
+                  </div>
+                ) : null}
+                {isRent && acceptedGuarantees.length > 0 ? (
+                  <div>
+                    <dt>Garantias aceitas</dt>
+                    <dd>{acceptedGuarantees.join(', ')}</dd>
                   </div>
                 ) : null}
                 {totalArea ? (
@@ -333,6 +373,12 @@ export default async function ListingDetailPage({ params }: DetailParams) {
                   </div>
                 ) : null}
               </dl>
+              {isRent ? (
+                <p className="detail-note">
+                  {listing.guaranteeNotes ? `${listing.guaranteeNotes} ` : ''}
+                  O desembolso mensal total pode variar conforme a garantia locatícia escolhida.
+                </p>
+              ) : null}
             </section>
 
           </div>

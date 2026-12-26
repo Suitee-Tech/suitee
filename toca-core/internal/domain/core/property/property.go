@@ -48,6 +48,12 @@ type Property struct {
 	// Available business types: a property can be available for sale, rent and/or exchange simultaneously
 	AvailableFor []ListingType `json:"available_for,omitempty" bson:"available_for,omitempty"`
 
+	// AcceptedGuarantees lists rental guarantee modalities accepted by this
+	// property (empty = inherit all modalities enabled by the tenant policy).
+	AcceptedGuarantees []string `json:"accepted_guarantees,omitempty" bson:"accepted_guarantees,omitempty"`
+	// GuaranteeNotes holds optional owner/agency notes about rental guarantees.
+	GuaranteeNotes string `json:"guarantee_notes,omitempty" bson:"guarantee_notes,omitempty"`
+
 	// IntermediationContractID references the intermediation/administration/brokerage contract
 	IntermediationContractID string `json:"intermediation_contract_id,omitempty" bson:"intermediation_contract_id,omitempty"`
 

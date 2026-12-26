@@ -191,6 +191,8 @@ export const mapPropertyDtoToProperty = (dto: PropertyDTO): Property => {
       : undefined,
     intermediationContractId: dto.intermediation_contract_id,
     availableFor: Array.isArray(dto.available_for) ? dto.available_for : undefined,
+    acceptedGuarantees: Array.isArray(dto.accepted_guarantees) ? dto.accepted_guarantees : undefined,
+    guaranteeNotes: dto.guarantee_notes || undefined,
     interestedLeads: Array.isArray(dto.interested_leads)
       ? dto.interested_leads.map((l) => ({ id: l.lead_id, date: l.interested_at, source: l.source }))
       : undefined,

@@ -6,10 +6,13 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 	_ "time/tzdata"
 
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/audit"
+	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/pagination"
 	"github.com/oginoino/toca/pkg/response"
@@ -30,11 +33,17 @@ const (
 )
 
 type InspectionHandler struct {
-	service *services.InspectionService
+	service            *services.InspectionService
+	permissionProvider auth.PermissionProvider
 }
 
 func NewInspectionHandler(svc *services.InspectionService) *InspectionHandler {
 	return &InspectionHandler{service: svc}
+}
+
+func (h *InspectionHandler) WithPermissionProvider(p auth.PermissionProvider) *InspectionHandler {
+	h.permissionProvider = p
+	return h
 }
 
 type CreateInspectionRequest struct {
@@ -51,16 +60,19 @@ type CreateInspectionRequest struct {
 }
 
 type UpdateInspectionRequest struct {
-	TimeZone      string               `json:"time_zone"`
-	Type          string               `json:"type"`
-	ScheduledDate *time.Time           `json:"scheduled_date"`
-	CompletedDate *time.Time           `json:"completed_date"`
-	InspectorID   string               `json:"inspector_id"`
-	InspectorName string               `json:"inspector_name"`
-	Status        string               `json:"status"`
-	Notes         *string              `json:"notes"`
-	ReportURL     string               `json:"report_url"`
-	Findings      []inspection.Finding `json:"findings"`
+	TimeZone              string               `json:"time_zone"`
+	Type                  string               `json:"type"`
+	ScheduledDate         *time.Time           `json:"scheduled_date"`
+	CompletedDate         *time.Time           `json:"completed_date"`
+	InspectorID           string               `json:"inspector_id"`
+	InspectorName         string               `json:"inspector_name"`
+	Status                string               `json:"status"`
+	Notes                 *string              `json:"notes"`
+	ReportURL             string               `json:"report_url"`
+	Findings              []inspection.Finding `json:"findings"`
+	KeysReleased          *bool                `json:"keys_released,omitempty"`
+	KeysOverrideReason    string               `json:"keys_override_reason,omitempty"`
+	OverrideGuaranteeGate bool                 `json:"override_guarantee_gate,omitempty"`
 }
 
 func (h *InspectionHandler) Create(c *gin.Context) {
@@ -244,10 +256,34 @@ func (h *InspectionHandler) Update(c *gin.Context) {
 	if req.Findings != nil {
 		existing.Findings = req.Findings
 	}
+	if req.KeysReleased != nil {
+		existing.KeysReleased = *req.KeysReleased
+	}
+	if req.OverrideGuaranteeGate {
+		canOverride := h.permissionProvider != nil &&
+			(auth.HasPermission(c, h.permissionProvider, "deals:approve") ||
+				auth.HasPermission(c, h.permissionProvider, "settings:manage_rent_analysis"))
+		if !canOverride {
+			response.Forbidden(c, "permissão de aprovação necessária para liberar chaves com garantia pendente")
+			return
+		}
+		reason := strings.TrimSpace(req.KeysOverrideReason)
+		reasonLen := len([]rune(reason))
+		if reasonLen < 10 || reasonLen > 500 {
+			response.ValidationError(c, "keys_override_reason deve ter entre 10 e 500 caracteres")
+			return
+		}
+		existing.OverrideGuaranteeGate = true
+		existing.KeysOverrideReason = reason
+	}
 
 	if err := h.service.Update(c.Request.Context(), existing); err != nil {
 		if errors.Is(err, opserrors.ErrConcurrentModification) {
 			response.Error(c, http.StatusConflict, err.Error())
+			return
+		}
+		if errors.Is(err, services.ErrGuaranteeRequiredForKeys) {
+			response.Error(c, http.StatusUnprocessableEntity, err.Error())
 			return
 		}
 		if errors.Is(err, services.ErrInvalidInspector) || errors.Is(err, services.ErrInvalidInspectionStatus) {
@@ -256,6 +292,19 @@ func (h *InspectionHandler) Update(c *gin.Context) {
 		}
 		response.InternalError(c, err)
 		return
+	}
+	if req.OverrideGuaranteeGate {
+		actorID, _ := context.GetAccountID(c.Request.Context())
+		audit.Record(c.Request.Context(), audit.Entry{
+			Action:     "inspection.keys_guarantee_override",
+			EntityType: "Inspection",
+			EntityID:   id,
+			After: map[string]any{
+				"keys_released": existing.KeysReleased,
+				"overridden_by": actorID,
+				"reason":        strings.TrimSpace(req.KeysOverrideReason),
+			},
+		})
 	}
 
 	response.Success(c, "Inspection updated successfully", existing)

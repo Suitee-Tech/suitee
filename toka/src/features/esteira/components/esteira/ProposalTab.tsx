@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeftRight, CheckCircle2, Clock, FileCheck, History, Plus, Users } from "lucide-react";
+import { ArrowLeftRight, CheckCircle2, Clock, FileCheck, History, Plus, ShieldCheck, Users } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
 import { useWsSubscription } from "../../../../shared/ws/useWsSubscription";
@@ -17,6 +17,12 @@ import { usePermissionsContext } from "../../../../lib/permissions/PermissionsCo
 import { CommissionSplitCard } from "./CommissionSplitCard";
 import { ProposalNotesContent } from "../../../../shared/components/proposals/ProposalNotesContent";
 import { ProposalRichTextEditor } from "../../../../shared/components/proposals/ProposalRichTextEditor";
+import { useDealGuarantee } from "../../../../shared/hooks/useDealGuarantee";
+import {
+  formatGuaranteeStatusLabel,
+  formatGuaranteeTypeLabel,
+} from "../../../../shared/components/contracts/ContractGuaranteeCard";
+import { formatCurrencyBRL } from "../../../../shared/utils/format";
 
 type TabType = "proposta" | "partes" | "documentacao" | "analise" | "contrato";
 
@@ -59,6 +65,9 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
   const beginScopedRequest = useRequestScopeGuard(contract.id);
   const { can } = usePermissionsContext();
   const canAcceptCounter = can("deals:approve");
+  const isRentalDeal = dealDetails?.type === "RENT" || contract.type === "Locação";
+  const guaranteeQuery = useDealGuarantee(dealDetails?.id, isRentalDeal);
+  const activeGuarantee = guaranteeQuery.data?.active ?? null;
 
   useEffect(() => {
     proposalRequestPending.current = false;
@@ -343,6 +352,33 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
             {/* Em telas estreitas (≤360px) os dois botões não cabem lado a
                 lado: com `flex-1` fixo o "Histórico" passava da borda da tela.
                 Empilha abaixo de `xs`-like (sm) e mantém lado a lado no resto. */}
+            {isRentalDeal && (
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted/30 px-3.5 py-2.5">
+                <div className="min-w-0 flex items-start gap-2.5">
+                  <ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" />
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-foreground">
+                      {activeGuarantee
+                        ? formatGuaranteeTypeLabel(activeGuarantee.type, activeGuarantee.subtype)
+                        : "Garantia locatícia não selecionada"}
+                    </p>
+                    <p className="text-micro text-muted-foreground">
+                      {activeGuarantee
+                        ? `${formatGuaranteeStatusLabel(activeGuarantee.workflow_status)}${
+                            activeGuarantee.tenant_total_monthly_cents > 0
+                              ? ` · desembolso ${formatCurrencyBRL(activeGuarantee.tenant_total_monthly_cents / 100)}/mês`
+                              : ""
+                          }`
+                        : "Compare entrada, impacto mensal e renda mínima antes da análise."}
+                    </p>
+                  </div>
+                </div>
+                <Button size="sm" variant="outline" onClick={() => onGoToTab("contrato")} className="shrink-0">
+                  {activeGuarantee ? "Revisar garantia" : "Selecionar garantia"}
+                </Button>
+              </div>
+            )}
+
             <div className="mt-4 flex flex-col gap-2 sm:flex-row">
               <Button
                 onClick={() => setIsAdding(!isAdding)}

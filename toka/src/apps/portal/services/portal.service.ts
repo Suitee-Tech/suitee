@@ -1,6 +1,7 @@
 import portalApi, { setPortalAccessToken, unwrapPortalData } from './portal-api';
 import { isAxiosError } from 'axios';
 import type { DealDTO } from '../../../shared/services/deal.service';
+import type { RentalGuaranteeSummary } from '../../../shared/services/rental.service';
 import type { LoginResponse, TwoFactorMethod } from '../../../shared/services/auth.service';
 import { send2FAChallengeEmailCode, verifyLogin2FA } from '../../../shared/services/auth.service';
 
@@ -359,6 +360,29 @@ export interface PortalSignatureView {
 
 export type PortalMyRentalRole = 'tenant' | 'owner' | 'both' | '';
 
+export interface PortalGuaranteeView {
+  id: string;
+  type: string;
+  label: string;
+  legal_category: string;
+  subtype?: string;
+  workflow_status: string;
+  status_label: string;
+  provider_name?: string;
+  total_amount_cents?: number;
+  installments?: number;
+  installment_cents?: number;
+  billing_channel?: string;
+  base_rent_cents?: number;
+  package_cents?: number;
+  tenant_total_monthly_cents?: number;
+  move_in_cents?: number;
+  valid_from?: string;
+  valid_until?: string;
+  restriction_note?: string;
+  public_message?: string;
+}
+
 export interface PortalRental {
   id: string;
   tenant_id: string;
@@ -373,6 +397,7 @@ export interface PortalRental {
   end_date: string;
   monthly_value_cents: number;
   status: 'ACTIVE' | 'ENDED' | 'RESCINDED';
+  guarantee?: RentalGuaranteeSummary;
   created_at: string;
   updated_at: string;
 }
@@ -595,6 +620,16 @@ export const portalService = {
   },
   patchPreferences: async (data: Record<string, unknown>) => {
     await portalApi.patch('/settings/preferences', data);
+  },
+
+  getMyDealGuarantee: async (dealId: string): Promise<PortalGuaranteeView | null> => {
+    try {
+      const response = await portalApi.get(`/client-portal/deals/${dealId}/guarantee`);
+      return unwrapPortalData<PortalGuaranteeView | null>(response);
+    } catch (error) {
+      if (isAxiosError(error) && error.response?.status === 404) return null;
+      throw error;
+    }
   },
 
   getMyRentals: async (): Promise<PortalRentalDTO[]> => {

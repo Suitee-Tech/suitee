@@ -37,6 +37,10 @@ func SetupRouter(
 	delinquencyService *service.DelinquencyService,
 	planMaterializer *service.SalePlanMaterializationService,
 ) *gin.Engine {
+	if config.IsReleaseEnv(os.Getenv("APP_ENV"), cfg.AppMode) {
+		gin.SetMode(gin.ReleaseMode)
+	}
+
 	// Initialize JWKS for Supabase JWT validation
 	if err := auth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
 		logger.Error("Failed to initialize JWKS", map[string]interface{}{"error": err.Error()})
@@ -618,6 +622,7 @@ func SetupRouter(
 		reports.GET("/financial/dre", auth.RequireAnyPermission(permissionProvider, "reports:read", "finance:read"), financialReportHandler.DRE)
 		reports.GET("/financial/cashflow", auth.RequireAnyPermission(permissionProvider, "reports:read", "finance:read"), financialReportHandler.CashFlow)
 		reports.GET("/financial/chart-of-accounts", auth.RequireAnyPermission(permissionProvider, "reports:read", "finance:read"), financialReportHandler.ChartOfAccounts)
+		reports.GET("/financial/guarantee-commissions", auth.RequireAnyPermission(permissionProvider, "reports:read", "finance:read"), financialReportHandler.GuaranteeCommissions)
 		reports.GET("/financial/kpis", auth.RequireAnyPermission(permissionProvider, "reports:read", "finance:read"), financialReportHandler.KPIs)
 		// FIN-COM-14: reconciliation dry-run report
 		reports.GET("/financial/reconciliation", auth.RequireAnyPermission(permissionProvider, "reports:read", "finance:read"), reconciliationHandler.Run)

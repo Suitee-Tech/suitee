@@ -39,6 +39,8 @@ const (
 	AccountTaxWithheld       Account = "tax_withheld"       // tributo retido a recolher
 	AccountOtherPayable      Account = "other_payable"      // outras retenções a destinar
 	AccountWithdrawalPayable Account = "withdrawal_payable" // saque a pagar
+	AccountDepositPayable    Account = "deposit_payable"    // cauções e garantias de terceiros a devolver (2.1.08)
+	AccountInsurerPayable    Account = "insurer_payable"    // prêmios de seguro/garantidoras a repassar (2.1.09)
 	// Patrimônio líquido.
 	AccountEquity Account = "equity" // patrimônio líquido da imobiliária (disponível para saque)
 	// Resultado.
@@ -58,6 +60,8 @@ var ValidAccounts = map[Account]bool{
 	AccountTaxWithheld:        true,
 	AccountOtherPayable:       true,
 	AccountWithdrawalPayable:  true,
+	AccountDepositPayable:     true,
+	AccountInsurerPayable:     true,
 	AccountEquity:             true,
 	AccountRevenue:            true,
 	AccountCommissionExpense:  true,

@@ -145,9 +145,15 @@ type Inspection struct {
 	Status        string      `json:"status" bson:"status"`
 	Findings      []Finding   `json:"findings" bson:"findings"`
 	Notes         string      `json:"notes" bson:"notes"`
-	ReportURL     string      `json:"report_url,omitempty" bson:"report_url,omitempty"`
-	Deductions    []Deduction `json:"deductions,omitempty" bson:"deductions,omitempty"`
-	CreatedAt     time.Time   `json:"created_at" bson:"created_at"`
+	ReportURL             string      `json:"report_url,omitempty" bson:"report_url,omitempty"`
+	Deductions            []Deduction `json:"deductions,omitempty" bson:"deductions,omitempty"`
+	GuaranteeStatus       string      `json:"guarantee_status,omitempty" bson:"guarantee_status,omitempty"`
+	GuaranteeType         string      `json:"guarantee_type,omitempty" bson:"guarantee_type,omitempty"`
+	LastGuaranteeEventAt  string      `json:"last_guarantee_event_at,omitempty" bson:"last_guarantee_event_at,omitempty"`
+	KeysReleased          bool        `json:"keys_released,omitempty" bson:"keys_released,omitempty"`
+	KeysOverrideReason    string      `json:"keys_override_reason,omitempty" bson:"keys_override_reason,omitempty"`
+	OverrideGuaranteeGate bool        `json:"override_guarantee_gate,omitempty" bson:"-"`
+	CreatedAt             time.Time   `json:"created_at" bson:"created_at"`
 	UpdatedAt     time.Time   `json:"updated_at" bson:"updated_at"`
 }
 

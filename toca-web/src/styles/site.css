@@ -1984,6 +1984,14 @@ a.contact-card:hover {
   text-align: right;
 }
 
+.detail-note {
+  margin-top: 12px;
+  margin-bottom: 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
 .listing-detail__aside {
   position: sticky;
   top: calc(var(--header-height) + 24px);

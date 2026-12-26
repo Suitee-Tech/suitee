@@ -43,6 +43,7 @@ export interface AmendContractRequest {
   auto_adjust?: boolean;
   next_adjustment?: string;
   security_deposit?: number;
+  clear_security_deposit?: boolean;
   content?: string;
   signatories?: Contract["signatories"];
 }

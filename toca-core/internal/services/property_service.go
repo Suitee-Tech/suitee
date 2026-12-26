@@ -32,6 +32,58 @@ type AmenitiesValidationError struct{ Message string }
 
 func (e *AmenitiesValidationError) Error() string { return e.Message }
 
+// GuaranteeValidationError marca modalidades/notas de garantia inválidas (400).
+type GuaranteeValidationError struct{ Message string }
+
+func (e *GuaranteeValidationError) Error() string { return e.Message }
+
+var validPropertyGuaranteeTypes = map[string]struct{}{
+	"CAUCAO":                {},
+	"FIADOR":                {},
+	"SEGURO_FIANCA":         {},
+	"TITULO_CAPITALIZACAO":  {},
+	"GARANTIA_DIGITAL":      {},
+	"CARTA_FIANCA_BANCARIA": {},
+	"CESSAO_FIDUCIARIA":     {},
+	"SEM_GARANTIA":          {},
+}
+
+func normalizeAndValidateGuarantees(p *property.Property) error {
+	if p == nil {
+		return nil
+	}
+	p.GuaranteeNotes = strings.TrimSpace(p.GuaranteeNotes)
+	if len([]rune(p.GuaranteeNotes)) > 500 {
+		return &GuaranteeValidationError{Message: "Observações de garantia devem ter no máximo 500 caracteres"}
+	}
+	if len(p.AcceptedGuarantees) == 0 {
+		p.AcceptedGuarantees = nil
+		return nil
+	}
+	seen := make(map[string]struct{}, len(p.AcceptedGuarantees))
+	out := make([]string, 0, len(p.AcceptedGuarantees))
+	for _, raw := range p.AcceptedGuarantees {
+		code := strings.ToUpper(strings.TrimSpace(raw))
+		if code == "" {
+			continue
+		}
+		if _, ok := validPropertyGuaranteeTypes[code]; !ok {
+			return &GuaranteeValidationError{Message: fmt.Sprintf("Modalidade de garantia inválida: %s", raw)}
+		}
+		if _, dup := seen[code]; dup {
+			continue
+		}
+		seen[code] = struct{}{}
+		out = append(out, code)
+	}
+	if len(out) == 0 {
+		p.AcceptedGuarantees = nil
+		return nil
+	}
+	p.AcceptedGuarantees = out
+	return nil
+}
+
 // validateSharingConsistency rejects a property that is both shared in the
 // partnership portfolio AND has an exclusive capture. Called on create/update.
 func validateSharingConsistency(p *property.Property) error {
@@ -218,6 +270,9 @@ func (s *propertyService) Create(ctx context.Context, p *property.Property) erro
 	if err := validateAmenities(p); err != nil {
 		return err
 	}
+	if err := normalizeAndValidateGuarantees(p); err != nil {
+		return err
+	}
 	normalizeListingPurpose(p)
 
 	// Phase 1 captação gate: when the create payload already includes
@@ -297,6 +352,9 @@ func (s *propertyService) Update(ctx context.Context, p *property.Property) erro
 		return err
 	}
 	if err := validateAmenities(p); err != nil {
+		return err
+	}
+	if err := normalizeAndValidateGuarantees(p); err != nil {
 		return err
 	}
 	normalizeListingPurpose(p)

@@ -23,6 +23,8 @@ import { partyRoleLabel } from "../../deals/partyLabels";
 import type { DealType, PartyRole } from "../../services/deal.service";
 import { SectionCard, FieldRow, Toggle, type TabRef } from "./_shared";
 import { useSettingsLoad, SettingsLoadState } from "./useSettingsLoad";
+import { GuaranteePolicySection } from "./GuaranteePolicySection";
+import type { GuaranteePolicy } from "../../services/guarantee.service";
 
 interface AnalysisRulesTabProps {
   dealType: DealType;
@@ -106,6 +108,10 @@ export const AnalysisRulesTab = forwardRef<TabRef, AnalysisRulesTabProps>(
       spouseInherits: true,
       roleRules: cloneRoleRules(defaultRoleRules, defaultRoleRules),
     }));
+    const [guaranteePolicy, setGuaranteePolicy] = useState<GuaranteePolicy | null>(null);
+    const [loadedGuaranteePolicy, setLoadedGuaranteePolicy] = useState<GuaranteePolicy | null>(null);
+    const [guaranteeDirty, setGuaranteeDirty] = useState(false);
+    const [guaranteeLoadError, setGuaranteeLoadError] = useState<string | null>(null);
 
     const applyPolicy = useCallback(
       (policy: AnalysisPolicyDTO) => {
@@ -120,12 +126,33 @@ export const AnalysisRulesTab = forwardRef<TabRef, AnalysisRulesTabProps>(
 
     const load = useSettingsLoad(
       useCallback(async () => {
-        const policy =
+        const [policy, guaranteeResult] = await Promise.all([
           typeof settingsService.getAnalysisPolicy === "function"
-            ? await settingsService.getAnalysisPolicy()
-            : DEFAULT_ANALYSIS_POLICY;
+            ? settingsService.getAnalysisPolicy()
+            : Promise.resolve(DEFAULT_ANALYSIS_POLICY),
+          dealType === "RENT" && typeof settingsService.getGuaranteePolicy === "function"
+            ? settingsService
+                .getGuaranteePolicy()
+                .then((data) => ({ data, error: null as string | null }))
+                .catch(() => ({
+                  data: null as GuaranteePolicy | null,
+                  error: "Não foi possível carregar a política de garantias locatícias.",
+                }))
+            : Promise.resolve({ data: null as GuaranteePolicy | null, error: null as string | null }),
+        ]);
         applyPolicy(policy ?? DEFAULT_ANALYSIS_POLICY);
-      }, [applyPolicy]),
+        if (dealType === "RENT") {
+          setGuaranteePolicy(guaranteeResult.data);
+          setLoadedGuaranteePolicy(guaranteeResult.data);
+          setGuaranteeLoadError(guaranteeResult.error);
+          setGuaranteeDirty(false);
+        } else {
+          setGuaranteePolicy(null);
+          setLoadedGuaranteePolicy(null);
+          setGuaranteeLoadError(null);
+          setGuaranteeDirty(false);
+        }
+      }, [applyPolicy, dealType]),
     );
 
     useImperativeHandle(ref, () => ({
@@ -144,10 +171,36 @@ export const AnalysisRulesTab = forwardRef<TabRef, AnalysisRulesTabProps>(
         applyPolicy(saved);
         queryClient?.setQueryData(analysisPolicyQueryKey(tenantId), saved);
         void queryClient?.invalidateQueries({ queryKey: ["analysis-policy"] });
+
+        if (
+          dealType === "RENT" &&
+          guaranteeDirty &&
+          guaranteePolicy &&
+          typeof settingsService.updateGuaranteePolicy === "function"
+        ) {
+          try {
+            const savedGuarantee = await settingsService.updateGuaranteePolicy({
+              expected_revision: loadedGuaranteePolicy?.revision,
+              enabled_types: guaranteePolicy.enabled_types,
+              default_income_multiple: guaranteePolicy.default_income_multiple,
+              block_signature_without_guarantee: guaranteePolicy.block_signature_without_guarantee,
+              require_active_for_keys: guaranteePolicy.require_active_for_keys,
+            });
+            setGuaranteePolicy(savedGuarantee);
+            setLoadedGuaranteePolicy(savedGuarantee);
+            setGuaranteeDirty(false);
+            void queryClient?.invalidateQueries({ queryKey: ["deal-guarantee"] });
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : "erro inesperado";
+            throw new Error(`Regras de análise salvas, porém falhou ao salvar a política de garantias: ${msg}`);
+          }
+        }
       },
       discard: () => {
         setSpouseInherits(loadedSnapshot.spouseInherits);
         setRoleRules(cloneRoleRules(loadedSnapshot.roleRules, defaultRoleRules));
+        setGuaranteePolicy(loadedGuaranteePolicy);
+        setGuaranteeDirty(false);
       },
     }));
 
@@ -254,6 +307,30 @@ export const AnalysisRulesTab = forwardRef<TabRef, AnalysisRulesTabProps>(
             </div>
           </div>
         </SectionCard>
+
+        {dealType === "RENT" && guaranteeLoadError && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-status-warning/30 bg-status-warning-soft px-4 py-3 text-xs text-foreground">
+            <span>{guaranteeLoadError}</span>
+            <button
+              type="button"
+              onClick={() => void load.retry()}
+              className="rounded-lg border border-border bg-card px-3 py-1.5 font-semibold hover:bg-muted"
+            >
+              Tentar novamente
+            </button>
+          </div>
+        )}
+
+        {dealType === "RENT" && guaranteePolicy && (
+          <GuaranteePolicySection
+            policy={guaranteePolicy}
+            onChange={(next) => {
+              setGuaranteePolicy(next);
+              setGuaranteeDirty(true);
+              onChange();
+            }}
+          />
+        )}
       </div>
     );
   },

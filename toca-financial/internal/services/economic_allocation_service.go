@@ -236,8 +236,13 @@ func (s *EconomicAllocationService) buildPaymentAllocations(
 
 		allocationType := allocationTypeForItem(c, item)
 		purpose := charge.AllocationPurpose("")
-		if allocationType == charge.AllocationTypeRevenue && strings.EqualFold(strings.TrimSpace(item.SourceID), "admin_fee") {
-			purpose = charge.AllocationPurposeAdminFee
+		if allocationType == charge.AllocationTypeRevenue {
+			switch strings.ToLower(strings.TrimSpace(item.SourceID)) {
+			case "admin_fee":
+				purpose = charge.AllocationPurposeAdminFee
+			case "guarantee_commission", "comissao_garantia":
+				purpose = charge.AllocationPurposeGuaranteeCommission
+			}
 		}
 		allocation, allocationErr := charge.NewAllocationWithPurpose(paymentID, item.ID, item.EconomicOwnerID, allocationType, share.cents, ruleVersionID, purpose, "")
 		if allocationErr != nil {
@@ -301,6 +306,17 @@ func percentageCents(baseCents int64, percentage float64) int64 {
 func allocationTypeForItem(c *charge.Charge, item charge.LineItem) charge.AllocationType {
 	if item.AllocationType != "" {
 		return item.AllocationType
+	}
+	if strings.EqualFold(strings.TrimSpace(item.SourceType), "rental_bundled_item") {
+		key := strings.ToLower(strings.TrimSpace(item.SourceID))
+		switch key {
+		case "guarantee_commission", "comissao_garantia":
+			return charge.AllocationTypeRevenue
+		case "caucao":
+			if item.SettlementMode == charge.SettlementModeDirectLiquidation {
+				return charge.AllocationTypeDepositPayable
+			}
+		}
 	}
 	switch item.EconomicOwnerID {
 	case c.TenantID:

@@ -50,8 +50,10 @@ export interface ContractTermination {
   terminated_at: string;
   reason?: string;
   early_termination_fee?: number;
+  security_deposit_held?: number;
   security_deposit_return?: number;
   security_deposit_deductions?: number;
+  guarantee_closure_checklist?: string[];
   exit_inspection_id?: string;
   triggered_by?: string;
   distrato_document_url?: string;
@@ -69,6 +71,38 @@ export interface ContractAmendmentEntry {
   reason?: string;
   triggered_by?: string;
   superseded_at?: string;
+  guarantee_diff?: string;
+  guarantor_released?: boolean;
+}
+
+export interface ContractGuaranteeSnapshot {
+  id?: string;
+  type: string;
+  legal_category: string;
+  subtype?: string;
+  workflow_status: string;
+  payout_mode: string;
+  provider_code?: string;
+  provider_name?: string;
+  policy_or_ref?: string;
+  total_amount_cents?: number;
+  installments?: number;
+  installment_cents?: number;
+  charge_monthly?: boolean;
+  billing_channel?: string;
+  valid_from?: string;
+  valid_until?: string;
+  base_rent_cents?: number;
+  condominium_cents?: number;
+  iptu_monthly_cents?: number;
+  fire_insurance_cents?: number;
+  package_cents?: number;
+  tenant_total_monthly_cents?: number;
+  move_in_cents?: number;
+  commission_kind?: string;
+  commission_cents?: number;
+  coverages?: string[];
+  details?: Record<string, unknown>;
 }
 
 export interface Contract {
@@ -96,6 +130,7 @@ export interface Contract {
   late_fee_pct?: number;
   monthly_interest_pct?: number;
   security_deposit?: number;
+  guarantee?: ContractGuaranteeSnapshot;
   rental_fiscal_code?: string;
   has_mixed_issqn_service?: boolean;
   adjustments?: ContractAdjustmentEntry[];
@@ -203,6 +238,7 @@ export interface CreateContractRequest {
   client?: string;
   value?: number;
   commission_pct?: number;
+  security_deposit?: number;
 }
 
 export interface SignContractRequest {

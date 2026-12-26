@@ -16,6 +16,7 @@ import (
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-deal/internal/domain/contract"
+	"github.com/oginoino/toca/toca-deal/internal/domain/guarantee"
 	service "github.com/oginoino/toca/toca-deal/internal/services"
 )
 
@@ -167,9 +168,13 @@ func respondContractCreateError(c *gin.Context, err error) {
 		response.Unauthorized(c, err.Error())
 	case err.Error() == "deal not found":
 		response.NotFound(c, err.Error())
-	case errors.Is(err, service.ErrSalePlanNotReady):
-		// T-01: guard server-side do plano financeiro — mensagem operacional
-		// direta (mesmo gate que a esteira aplica no frontend).
+	case errors.Is(err, service.ErrSalePlanNotReady),
+		errors.Is(err, guarantee.ErrArt37),
+		errors.Is(err, guarantee.ErrCapExceeded),
+		errors.Is(err, guarantee.ErrTransition),
+		errors.Is(err, guarantee.ErrValidation),
+		errors.Is(err, guarantee.ErrNotAllowed):
+		// T-01 / Art. 37: guards server-side de plano e garantia.
 		response.UnprocessableEntity(c, err.Error())
 	case contract.IsValidationError(err):
 		response.ValidationError(c, err.Error())
@@ -579,9 +584,13 @@ func (h *ContractHandler) SendForSignature(c *gin.Context) {
 		switch {
 		case err.Error() == "contract not found":
 			response.NotFound(c, err.Error())
-		case errors.Is(err, service.ErrSalePlanNotReady):
-			// T-01: venda sem plano de recebimento ativo/compatível não sai
-			// para assinatura (o contract.signed não fabrica fallback).
+		case errors.Is(err, service.ErrSalePlanNotReady),
+			errors.Is(err, guarantee.ErrArt37),
+			errors.Is(err, guarantee.ErrCapExceeded),
+			errors.Is(err, guarantee.ErrTransition),
+			errors.Is(err, guarantee.ErrValidation),
+			errors.Is(err, guarantee.ErrNotAllowed):
+			// T-01 / Art. 37: venda sem plano ou locação com garantia inválida não sai para assinatura.
 			response.UnprocessableEntity(c, err.Error())
 		case errors.Is(err, service.ErrContractLockedForSignature), errors.Is(err, contract.ErrConcurrentModification):
 			response.Conflict(c, err.Error())
@@ -971,8 +980,9 @@ type AmendContractRequest struct {
 	AdjustIndex        string               `json:"adjust_index,omitempty"`
 	AutoAdjust         *bool                `json:"auto_adjust,omitempty"`
 	NextAdjustment     string               `json:"next_adjustment,omitempty"`
-	SecurityDeposit    float64              `json:"security_deposit,omitempty"`
-	Content            string               `json:"content,omitempty"`
+	SecurityDeposit      float64              `json:"security_deposit,omitempty"`
+	ClearSecurityDeposit bool                 `json:"clear_security_deposit,omitempty"`
+	Content              string               `json:"content,omitempty"`
 	Signatories        []contract.Signatory `json:"signatories,omitempty"`
 }
 
@@ -1018,17 +1028,22 @@ func (h *ContractHandler) Amend(c *gin.Context) {
 		AdjustIndex:        req.AdjustIndex,
 		AutoAdjust:         req.AutoAdjust,
 		NextAdjustment:     req.NextAdjustment,
-		SecurityDeposit:    req.SecurityDeposit,
-		Content:            req.Content,
+		SecurityDeposit:      req.SecurityDeposit,
+		ClearSecurityDeposit: req.ClearSecurityDeposit,
+		Content:              req.Content,
 		Signatories:        req.Signatories,
 	})
 	if err != nil {
-		switch err.Error() {
-		case "contract not found":
+		switch {
+		case err.Error() == "contract not found":
 			response.NotFound(c, err.Error())
-		case "amendment reason is required",
-			"can only amend an active (SIGNED/ACTIVE) contract",
-			"an amendment is already in progress for this contract":
+		case errors.Is(err, guarantee.ErrArt37),
+			errors.Is(err, guarantee.ErrCapExceeded),
+			errors.Is(err, guarantee.ErrValidation):
+			response.UnprocessableEntity(c, err.Error())
+		case err.Error() == "amendment reason is required",
+			err.Error() == "can only amend an active (SIGNED/ACTIVE) contract",
+			err.Error() == "an amendment is already in progress for this contract":
 			response.ValidationError(c, err.Error())
 		default:
 			response.InternalError(c, err)

@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { AlertCircle, Check, CheckCircle2, ChevronsUpDown, Clock, Crown, Download, FileSignature, FileText, Loader2, Plus, Send, User, UserPlus, X } from "lucide-react";
+import { AlertCircle, AlertTriangle, Check, CheckCircle2, ChevronsUpDown, Clock, Crown, Download, FileSignature, FileText, Loader2, Plus, Send, ShieldCheck, User, UserPlus, X } from "lucide-react";
 import { NativeSelect } from "../../../../shared/ui/native-select";
 import { clsx } from "clsx";
 import { useNavigate } from "react-router";
@@ -18,6 +18,8 @@ import { Popover, PopoverContent, PopoverTrigger } from "../../../../shared/ui/p
 import type { ContractSignatureEnvelopeController } from "./useContractSignatureEnvelope";
 import { openSafeExternalUrl, safeExternalUrl } from "../../../../shared/utils/sanitizeHtmlUrl";
 import { resolveEffectiveSignerStatus } from "../../../../shared/contracts/contractSelection";
+import { useDealGuarantee } from "../../../../shared/hooks/useDealGuarantee";
+import { formatGuaranteeTypeLabel } from "../../../../shared/components/contracts/ContractGuaranteeCard";
 
 const SIGNER_ROLE_LABEL: Record<string, string> = {
   comprador: "Comprador",
@@ -214,6 +216,9 @@ export function ContractSignatureSection({
 
   const provider = envelope?.provider ?? "clicksign";
   const isDocumenso = provider === "documenso";
+  const guaranteeQuery = useDealGuarantee(dealDetails?.id, dealDetails?.type === "RENT");
+  const activeGuarantee = guaranteeQuery.data?.active ?? null;
+  const hasFiadorSigner = signers.some((s) => (s.role ?? "").toLowerCase() === "fiador");
 
   return (
     <>
@@ -312,6 +317,25 @@ export function ContractSignatureSection({
                 Confirmar cancelamento
               </Button>
             </div>
+          </div>
+        )}
+
+        {dealDetails?.type === "RENT" && activeGuarantee?.type === "FIADOR" && !hasFiadorSigner && (
+          <div className="mx-4 mt-4 flex items-start gap-2 rounded-xl border border-status-warning/30 bg-status-warning-soft px-3.5 py-2.5 text-xs text-foreground">
+            <ShieldCheck className="mt-0.5 size-4 shrink-0 text-status-warning" />
+            <span>
+              Garantia definida como <strong>Fiador</strong>: inclua ao menos um signatário com papel <strong>fiador</strong> antes de enviar para assinatura.
+            </span>
+          </div>
+        )}
+
+        {dealDetails?.type === "RENT" && activeGuarantee && activeGuarantee.type !== "FIADOR" && hasFiadorSigner && (
+          <div className="mx-4 mt-4 flex items-start gap-2 rounded-xl border border-status-critical/30 bg-status-critical-soft px-3.5 py-2.5 text-xs text-foreground">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-status-critical" />
+            <span>
+              <strong>Conflito Art. 37:</strong> a garantia selecionada é{" "}
+              <strong>{formatGuaranteeTypeLabel(activeGuarantee.type, activeGuarantee.subtype)}</strong>, mas há signatário <strong>fiador</strong>. Remova o signatário ou troque a modalidade para Fiador.
+            </span>
           </div>
         )}
 

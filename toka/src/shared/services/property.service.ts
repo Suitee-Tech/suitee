@@ -161,6 +161,10 @@ export interface PropertyDTO {
  capturing_brokers?: CapturingBrokerRef[];
  /** Business types the property is available for (sale, rent, exchange) */
  available_for?: ListingType[];
+ /** Accepted rental guarantee codes (empty = inherit tenant policy) */
+ accepted_guarantees?: string[];
+ /** Public notes about rental guarantees (max 500 chars) */
+ guarantee_notes?: string;
  /** Reference to intermediation/administration/brokerage contract */
  intermediation_contract_id?: string;
  /** Leads interested in this property */

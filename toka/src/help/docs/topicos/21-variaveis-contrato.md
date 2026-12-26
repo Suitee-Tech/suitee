@@ -1084,3 +1084,22 @@ Código entre `{{ }}`. Campos opcionais viram linha de preenchimento quando o da
 | `{{current_date_plus_30_days}}` | Data atual + 30 dias — Troque 30 pelo prazo desejado. Aceita days, business_days (exclui apenas sábados e domingos; feriados são contados), months e years; plus ou minus; sufixos _iso ou _written. | `{{current_date_plus_30_days}}` |
 | `{{current_date_plus_5_business_days}}` | Data atual + 5 dias úteis — Dias úteis excluem apenas sábados e domingos; feriados são contados. | `{{current_date_plus_5_business_days}}` |
 | `{{contract_start_date_plus_12_months}}` | Início do contrato + 12 meses — Calcula a partir da data de início efetivamente preenchida. Sem data base, fica vazio. | `{{contract_start_date_plus_12_months_written}}` |
+| `{{guarantee_type}}` | Garantia locatícia (Modalidade) | — |
+| `{{guarantee_legal_category}}` | Garantia locatícia (Enquadramento Art. 37) | — |
+| `{{guarantee_clause}}` | Garantia locatícia (Cláusula padrão) | — |
+| `{{guarantee_provider}}` | Garantia locatícia (Seguradora/Garantidora) | — |
+| `{{guarantee_policy_number}}` | Garantia locatícia (Apólice/Proposta) | — |
+| `{{guarantee_amount}}` | Garantia locatícia (Valor) | — |
+| `{{guarantee_amount_written}}` | Garantia locatícia (Valor por extenso) | — |
+| `{{guarantee_installments}}` | Garantia locatícia (Parcelas) | — |
+| `{{guarantee_installment_amount}}` | Garantia locatícia (Valor da parcela) | — |
+| `{{guarantee_billing_channel}}` | Garantia locatícia (Canal de cobrança) | — |
+| `{{guarantee_valid_from}}` | Garantia locatícia (Início da vigência) | — |
+| `{{guarantee_valid_until}}` | Garantia locatícia (Fim da vigência) | — |
+| `{{guarantee_coverages}}` | Garantia locatícia (Coberturas) | — |
+| `{{guarantee_property_registration}}` | Garantia locatícia (Matrícula do imóvel) | — |
+| `{{guarantee_notary_office}}` | Garantia locatícia (Cartório de RI) | — |
+| `{{guarantee_bank_account}}` | Garantia locatícia (Poupança vinculada) | — |
+| `{{guarantee_advance_payment_flag}}` | Garantia locatícia (Aluguel antecipado Art. 42) | — |
+| `{{rental_package_amount}}` | Pacote mensal base (Aluguel + Condomínio + IPTU) | — |
+| `{{tenant_total_monthly_amount}}` | Desembolso mensal do inquilino | — |

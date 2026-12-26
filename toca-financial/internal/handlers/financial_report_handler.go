@@ -42,6 +42,27 @@ func (h *FinancialReportHandler) ChartOfAccounts(c *gin.Context) {
 	response.Success(c, "Chart of accounts retrieved", journal.GetChartOfAccounts())
 }
 
+// GuaranteeCommissions returns accessory rental guarantee commissions (3.1.05),
+// separate from rental administration fees (3.1.02).
+func (h *FinancialReportHandler) GuaranteeCommissions(c *gin.Context) {
+	tenantID, err := pkgcontext.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	from, to, err := reportRange(c.Request.Context(), tenantID, c.Query("from"), c.Query("to"))
+	if err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+	rep, err := h.service.GuaranteeCommissions(c.Request.Context(), tenantID, from, to)
+	if err != nil {
+		respondInternalError(c, err)
+		return
+	}
+	response.Success(c, "Guarantee commissions report retrieved", rep)
+}
+
 // Summary godoc
 // @Summary      Consolidated financial report
 // @Description  Tenant-scoped summary of receivables, withdrawals, distributions and delinquency. Optional from/to window (RFC3339 or YYYY-MM-DD).

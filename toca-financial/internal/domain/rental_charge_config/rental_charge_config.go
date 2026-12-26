@@ -62,7 +62,7 @@ type BundledItem struct {
 // policies (seguro_fianca, seguro_incendio) charge in full unless overridden.
 func DefaultApplyProRataForKey(key string) bool {
 	switch strings.ToLower(strings.TrimSpace(key)) {
-	case "seguro_fianca", "seguro_incendio":
+	case "seguro_fianca", "seguro_incendio", "garantia_digital":
 		return false
 	default:
 		return true

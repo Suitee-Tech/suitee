@@ -58,7 +58,7 @@ func (b *PromptBuilder) SystemPrompt(ctx PromptContext) string {
 			"- Leads: search_leads, get_lead_by_id, get_lead_by_email, get_lead_by_phone, get_lead_by_display_id\n" +
 			"- Imóveis: search_properties, get_property_by_id\n" +
 			"- Site de imóveis/vitrine (como configurar, publicar, TLS): search_help, get_help_topic\n" +
-			"- Deals: search_deals, get_deal_by_id\n" +
+			"- Deals: search_deals, get_deal_by_id, get_deal_guarantee (garantia locatícia, camadas de preço do pacote e alertas do Art. 37; nunca exponha dados internos de bureau/recusa)\n" +
 			"- Financeiro: search_charges, search_transactions, search_transfers, search_invoices\n" +
 			"- Agenda: search_appointments, get_appointment_by_id\n"
 

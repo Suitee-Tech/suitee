@@ -24,6 +24,8 @@ import (
 	"github.com/oginoino/toca/toca-deal/internal/api/v1/handlers"
 	"github.com/oginoino/toca/toca-deal/internal/domain/contract"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
+	"github.com/oginoino/toca/toca-deal/internal/guarantee/bureau"
+	"github.com/oginoino/toca/toca-deal/internal/guarantee/provider"
 	repository "github.com/oginoino/toca/toca-deal/internal/repositories"
 	service "github.com/oginoino/toca/toca-deal/internal/services"
 	swaggerFiles "github.com/swaggo/files"
@@ -33,9 +35,11 @@ import (
 // Services exposes the wired service layer to main.go so it can register
 // EventBus subscribers without duplicating the construction graph.
 type Services struct {
-	Contract *service.ContractService
-	Document *service.DocumentService
-	Deal     *service.DealService
+	Contract   *service.ContractService
+	Document   *service.DocumentService
+	Deal       *service.DealService
+	Guarantee  *service.GuaranteeService
+	AuthClient *clients.AuthClient
 
 	// Repos exported so projection-refresh subscribers in main.go can
 	// query/Update directly without going through the service layer (they
@@ -46,6 +50,10 @@ type Services struct {
 }
 
 func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus events.EventBus, storageService storage.Service) (*gin.Engine, Services) {
+	if config.IsReleaseEnv(os.Getenv("APP_ENV"), cfg.AppMode) {
+		gin.SetMode(gin.ReleaseMode)
+	}
+
 	// Initialize JWKS for Supabase JWT validation
 	if err := auth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
 		logger.Error("Failed to initialize JWKS", map[string]interface{}{"error": err.Error()})
@@ -128,6 +136,14 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 	// signers must sign" gate when the contract is already SIGNED.
 	dealService.WithSignerSyncer(contractService)
 	dealService.WithContractRepo(contractRepo)
+	guaranteeRepo := repository.NewGuaranteePostgresRepository(pgDB)
+	authPolicyClient := clients.NewAuthClient()
+	guaranteeService := service.NewGuaranteeService(guaranteeRepo, dealRepo, eventBus, provider.NewRegistry(), bureau.NewRegistry()).
+		WithPolicyProvider(service.NewAuthGuaranteePolicyAdapter(authPolicyClient))
+	if os.Getenv("CORE_SERVICE_URL") != "" {
+		guaranteeService.WithPropertyGuaranteeProvider(service.NewCorePropertyGuaranteeAdapter(clients.NewPropertyClient()))
+	}
+	contractService.WithGuaranteeService(guaranteeService)
 	// dealHandler also needs contractService for the portal signature view —
 	// it crosses domains (deal access check + contract + envelope projection).
 	dealHandler.WithContractService(contractService)
@@ -176,6 +192,8 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 	// dynamicamente se o caller tem permission `deals:approve` ao
 	// movimentar deals de alto valor.
 	dealHandler.WithPermissionProvider(permissionProvider)
+	guaranteeHandler := handlers.NewGuaranteeHandler(guaranteeService, dealService).
+		WithPermissionProvider(permissionProvider)
 
 	// API V1
 	v1 := r.Group("/api/v1")
@@ -230,6 +248,7 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 		clientPortal.GET("/deals/:id", dealHandler.GetMyDeal)
 		clientPortal.GET("/deals/:id/property", dealHandler.GetMyDealProperty)
 		clientPortal.GET("/deals/:id/signature", dealHandler.GetMyDealSignature)
+		clientPortal.GET("/deals/:id/guarantee", guaranteeHandler.GetMyDealGuarantee)
 		clientPortal.GET("/deals/:id/recommendations", dealHandler.GetMyDealRecommendations)
 		clientPortal.GET("/deals/:id/properties", dealHandler.SearchMyDealProperties)
 		clientPortal.GET("/deals/:id/checklist", dealHandler.GetMyDealChecklist)
@@ -288,6 +307,12 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 		deals.POST("/:id/accept-counter-offer", auth.RequirePermission(permissionProvider, "deals:approve"), dealHandler.AcceptCounterOffer)
 		deals.PUT("/:id/due-diligence", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.UpdateDueDiligence)
 		deals.PATCH("/:id/analysis-policy", auth.RequireAnyPermission(permissionProvider, "deals:approve", "settings:manage_sale_analysis", "settings:manage_rent_analysis"), dealHandler.UpdateAnalysisOverrides)
+		deals.GET("/:id/guarantee", auth.RequirePermission(permissionProvider, "deals:read"), guaranteeHandler.GetForDeal)
+		deals.PUT("/:id/guarantee", auth.RequirePermission(permissionProvider, "deals:write"), guaranteeHandler.SelectForDeal)
+		deals.POST("/:id/guarantee/transition", auth.RequirePermission(permissionProvider, "deals:write"), guaranteeHandler.Transition)
+		deals.POST("/:id/guarantee/submit-provider", auth.RequirePermission(permissionProvider, "deals:write"), guaranteeHandler.SubmitToProvider)
+		deals.POST("/:id/guarantee/bureau-check", auth.RequirePermission(permissionProvider, "deals:write"), guaranteeHandler.RunBureauCheck)
+		deals.POST("/:id/guarantee/activate", auth.RequirePermission(permissionProvider, "deals:write"), guaranteeHandler.Activate)
 		deals.POST("/:id/signers", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.AddSigner)
 		deals.PATCH("/:id/signers/:signerId", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.UpdateSignerStatus)
 		deals.PUT("/:id/signers/:signerId", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.UpdateSigner)
@@ -426,6 +451,8 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 		Contract:     contractService,
 		Document:     docService,
 		Deal:         dealService,
+		Guarantee:    guaranteeService,
+		AuthClient:   authPolicyClient,
 		ContractRepo: contractRepo,
 		DealRepo:     dealRepo,
 	}

@@ -19,6 +19,8 @@ import {
   resolvePartyCriterionRequirement,
 } from "../../../../shared/documents/analysisPolicy";
 import { useAnalysisPolicy } from "../../../../shared/hooks/useAnalysisPolicy";
+import { useDealGuarantee } from "../../../../shared/hooks/useDealGuarantee";
+import { formatGuaranteeTypeLabel } from "../../../../shared/components/contracts/ContractGuaranteeCard";
 import { formatCurrencyBRL } from "../../../../shared/utils/format";
 import { DocumentViewerDialog } from "../../../../shared/components/DocumentViewerDialog";
 import { MetricValue } from "../../../../shared/ui/metric-value";
@@ -548,6 +550,14 @@ export function MultiPartyAnalysis({
     () => computeHouseholdCompositions(dealDetails),
     [dealDetails],
   );
+  const guaranteeQuery = useDealGuarantee(dealDetails.id, dealDetails.type === "RENT");
+  const activeGuarantee = guaranteeQuery.data?.active ?? null;
+  const incomeMultiple = activeGuarantee?.income_multiple || guaranteeQuery.data?.policy?.default_income_multiple || 3.0;
+  const packageAmountReais =
+    activeGuarantee && activeGuarantee.package_cents > 0
+      ? activeGuarantee.package_cents / 100
+      : dealDetails.value ?? 0;
+  const requiredPackageIncome = packageAmountReais * incomeMultiple;
   const householdByMemberId = useMemo(() => {
     const map = new Map<string, (typeof householdCompositions)[number]>();
     for (const group of householdCompositions) {
@@ -833,31 +843,65 @@ export function MultiPartyAnalysis({
         <section className="rounded-2xl border border-primary/20 bg-primary/5 px-4 py-3 sm:px-5">
           <p className="text-micro font-bold uppercase tracking-wide text-primary">
             Composição do núcleo familiar (locação)
+            {activeGuarantee ? ` · ${formatGuaranteeTypeLabel(activeGuarantee.type, activeGuarantee.subtype)}` : ""}
           </p>
           <div
             className={`mt-2 grid grid-cols-1 gap-2 ${
               householdCompositions.length > 1 ? "sm:grid-cols-2" : ""
             }`}
           >
-            {householdCompositions.map((group) => (
-              <div
-                key={group.principalId}
-                className="rounded-xl border border-primary/15 bg-card px-3.5 py-2.5 text-caption"
-              >
-                <p className="font-semibold text-foreground">
-                  {group.memberNames.join(" + ")}
-                </p>
-                <p className="mt-0.5 text-muted-foreground">
-                  Renda composta:{" "}
-                  <strong className="text-foreground">
-                    {group.combinedIncome > 0 ? formatCurrencyBRL(group.combinedIncome) : "Não informada"}
-                  </strong>
-                  {group.rentCommitmentPct !== null ? ` (${group.rentCommitmentPct}% do aluguel)` : ""}
-                  {group.averageScore !== null ? ` · Score médio: ${group.averageScore} pts` : ""}
-                </p>
-              </div>
-            ))}
+            {householdCompositions.map((group) => {
+              const meetsPackageMultiple =
+                requiredPackageIncome > 0 && group.combinedIncome > 0
+                  ? group.combinedIncome >= requiredPackageIncome
+                  : null;
+              return (
+                <div
+                  key={group.principalId}
+                  className="rounded-xl border border-primary/15 bg-card px-3.5 py-2.5 text-caption"
+                >
+                  <p className="font-semibold text-foreground">
+                    {group.memberNames.join(" + ")}
+                  </p>
+                  <p className="mt-0.5 text-muted-foreground">
+                    Renda composta:{" "}
+                    <strong className="text-foreground">
+                      {group.combinedIncome > 0 ? formatCurrencyBRL(group.combinedIncome) : "Não informada"}
+                    </strong>
+                    {group.rentCommitmentPct !== null ? ` (${group.rentCommitmentPct}% do aluguel)` : ""}
+                    {group.averageScore !== null ? ` · Score médio: ${group.averageScore} pts` : ""}
+                  </p>
+                  {requiredPackageIncome > 0 && (
+                    <p
+                      className={`mt-1 text-micro font-medium ${
+                        meetsPackageMultiple === true
+                          ? "text-status-ok"
+                          : meetsPackageMultiple === false
+                            ? "text-status-warning"
+                            : "text-muted-foreground"
+                      }`}
+                    >
+                      {meetsPackageMultiple === true
+                        ? `Atende à meta de ${incomeMultiple}× o pacote (${formatCurrencyBRL(requiredPackageIncome)}).`
+                        : meetsPackageMultiple === false
+                          ? `Abaixo de ${incomeMultiple}× o pacote (${formatCurrencyBRL(requiredPackageIncome)}) — considere adicionar segundo proponente ou migrar para Seguro-Fiança / Garantia Digital.`
+                          : `Meta de renda (${incomeMultiple}× o pacote): ${formatCurrencyBRL(requiredPackageIncome)}.`}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
           </div>
+          {onGoToTab && requiredPackageIncome > 0 && householdCompositions.some((g) => g.combinedIncome > 0 && g.combinedIncome < requiredPackageIncome) && (
+            <div className="mt-2.5 flex flex-wrap gap-2">
+              <Button type="button" size="sm" variant="outline" onClick={() => onGoToTab("partes")}>
+                Adicionar proponente
+              </Button>
+              <Button type="button" size="sm" variant="outline" onClick={() => onGoToTab("contrato")}>
+                Revisar modalidade de garantia
+              </Button>
+            </div>
+          )}
           <p className="mt-2 text-micro text-muted-foreground">
             Cada cônjuge mantém análise independente por CPF, mas compõe renda e score em conjunto para avaliação da locação.
           </p>

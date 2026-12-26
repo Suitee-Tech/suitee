@@ -118,6 +118,51 @@ func TestCreate_RejectsCommissionSplitExcludingResponsibleBroker(t *testing.T) {
 	}
 }
 
+func TestCreate_AllowsApproverCommissionSplitExcludingSelf(t *testing.T) {
+	const tenantID = "tenant-1"
+	const actor = "owner-1"
+	body := `{"type":"RENT","property_id":"prop-1","owner_id":"lead-owner","customer_id":"lead-1","value":3200,"broker_id":"` + actor + `","broker_participations":[` +
+		`{"broker_id":"captador-1","role":"captador","percentage":100}]}`
+
+	makeRouter := func(profile string, p *allowingProvider, d *denyingProvider) *gin.Engine {
+		gin.SetMode(gin.TestMode)
+		h := NewDealHandler(services.NewDealService(deal.Repository(nil), nil, nil, nil, nil))
+		if p != nil {
+			h.WithPermissionProvider(*p)
+		} else if d != nil {
+			h.WithPermissionProvider(*d)
+		}
+		r := gin.New()
+		r.Use(gin.Recovery())
+		r.Use(func(c *gin.Context) {
+			ctx := pkgcontext.WithTenantID(c.Request.Context(), tenantID)
+			ctx = pkgcontext.WithAccountID(ctx, actor)
+			c.Request = c.Request.WithContext(ctx)
+			c.Set("tenant_id", tenantID)
+			c.Set("permission", profile)
+			c.Set("functional_role", "corretor")
+			c.Next()
+		})
+		r.POST("/deals", h.Create)
+		return r
+	}
+
+	allow := allowingProvider{}
+	deny := denyingProvider{}
+
+	// Owner / approver assigning deal to self on a property captured by another broker passes N14 gate.
+	wOwner := postDeal(makeRouter("owner", &allow, nil), body)
+	if wOwner.Code == http.StatusForbidden {
+		t.Fatalf("owner com deals:approve não deveria levar 403: %s", wOwner.Body.String())
+	}
+
+	// Non-approver broker without deals:approve stays blocked by N14.
+	wBroker := postDeal(makeRouter("member", nil, &deny), body)
+	if wBroker.Code != http.StatusForbidden || !strings.Contains(wBroker.Body.String(), "exclude the responsible broker") {
+		t.Fatalf("corretor sem deals:approve deveria seguir bloqueado com 403 (veio %d: %s)", wBroker.Code, wBroker.Body.String())
+	}
+}
+
 // A matriz "pode/não pode" é testada na função extraída: os casos PERMITIDOS
 // seguiriam para o repositório (nulo neste harness) e o teste mediria um panic,
 // não a guarda. Mesmo padrão de `actorCanApproveDeal`.

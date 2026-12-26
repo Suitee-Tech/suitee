@@ -78,8 +78,10 @@ type property struct {
 		Suites        *int `json:"suites"`
 		ParkingSpaces *int `json:"parking_spaces"`
 	} `json:"features"`
-	Amenities []string `json:"amenities"`
-	Media     struct {
+	Amenities          []string `json:"amenities"`
+	AcceptedGuarantees []string `json:"accepted_guarantees"`
+	GuaranteeNotes     string   `json:"guarantee_notes"`
+	Media              struct {
 		Images []struct {
 			URL         string `json:"url"`
 			Description string `json:"description"`
@@ -225,8 +227,10 @@ func snapshotFrom(p property) *site.PropertySnapshot {
 			Suites:        p.Features.Suites,
 			ParkingSpaces: p.Features.ParkingSpaces,
 		},
-		Amenities: p.Amenities,
-		AreaTotal: p.Areas.TotalAreaM2,
+		Amenities:          p.Amenities,
+		AcceptedGuarantees: p.AcceptedGuarantees,
+		GuaranteeNotes:     p.GuaranteeNotes,
+		AreaTotal:          p.Areas.TotalAreaM2,
 		AreaBuilt: builtArea(p.Areas.BuiltAreaM2, p.Areas.UsableAreaM2),
 		// O core não expõe updated_at no agregado; o instante do sync é a
 		// melhor aproximação e é suficiente para o ISR.

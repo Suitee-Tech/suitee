@@ -54,6 +54,8 @@ type RentalChargeOverdueEventPayload struct {
 	PropertyTitle   string  `json:"property_title,omitempty"`
 	ContractID      string  `json:"contract_id,omitempty"`
 	ReferenceMonth  string  `json:"reference_month,omitempty"`
+	GuarantorLeadID string  `json:"guarantor_lead_id,omitempty"`
+	GuaranteeType   string  `json:"guarantee_type,omitempty"`
 	Timestamp       string  `json:"timestamp"`
 }
 

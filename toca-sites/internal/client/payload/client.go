@@ -140,9 +140,11 @@ type listingPayload struct {
 	CondoFee        float64         `json:"condoFee"`
 	PropertyTax     float64         `json:"propertyTax"`
 	Address         listingAddress  `json:"address"`
-	Features        listingFeatures `json:"features"`
-	Amenities       []string        `json:"amenities"`
-	Images          []listingImage  `json:"images"`
+	Features           listingFeatures `json:"features"`
+	Amenities          []string        `json:"amenities"`
+	AcceptedGuarantees []string        `json:"acceptedGuarantees"`
+	GuaranteeNotes     string          `json:"guaranteeNotes"`
+	Images             []listingImage  `json:"images"`
 	Status          string          `json:"status"`
 	PublishedAt     string          `json:"publishedAt,omitempty"`
 	SourceUpdatedAt string          `json:"sourceUpdatedAt,omitempty"`
@@ -212,8 +214,10 @@ func (c *Client) UpsertListing(ctx context.Context, s *site.Site, l *site.Listin
 			AreaTotal:     l.Features.AreaTotal,
 			AreaBuilt:     l.Features.AreaBuilt,
 		},
-		Amenities:       append([]string{}, l.Amenities...),
-		Images:          toImages(l.Images),
+		Amenities:          append([]string{}, l.Amenities...),
+		AcceptedGuarantees: append([]string{}, l.AcceptedGuarantees...),
+		GuaranteeNotes:     l.GuaranteeNotes,
+		Images:             toImages(l.Images),
 		Status:          string(l.Status),
 		SourceUpdatedAt: l.SourceUpdatedAt.UTC().Format(time.RFC3339),
 	}

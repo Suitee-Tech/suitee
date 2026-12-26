@@ -83,6 +83,7 @@ import { AmendDocumentPanel } from "../components/AmendDocumentPanel";
 import { ContractRentalTab } from "../components/ContractRentalTab";
 import { BillingPlanWizard } from "../components/BillingPlanWizard";
 import { RentalFiscalClassificationCard } from "../components/RentalFiscalClassificationCard";
+import { ContractGuaranteeCard } from "../components/contracts/ContractGuaranteeCard";
 import { ResponsiveTable } from "../ui/responsive-table";
 
 import { canAmendContractStatus, canHaveSignedDocument, isRentalContractType } from "../contracts/contractSelection";
@@ -639,11 +640,17 @@ export function ContractDetails() {
                 Motivo do retorno do distrato: {contract.termination.distrato_failure_reason}
               </p>
             )}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-2">
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-3 mt-2">
               {(contract.termination.early_termination_fee || 0) > 0 && (
                 <div>
                   <p className="text-xs text-muted-foreground uppercase tracking-wider">Multa</p>
                   <p className="font-bold text-foreground">{formatCurrency(contract.termination.early_termination_fee || 0)}</p>
+                </div>
+              )}
+              {(contract.termination.security_deposit_held || 0) > 0 && (
+                <div>
+                  <p className="text-xs text-muted-foreground uppercase tracking-wider">Caução retida</p>
+                  <p className="font-bold text-foreground">{formatCurrency(contract.termination.security_deposit_held || 0)}</p>
                 </div>
               )}
               {(contract.termination.security_deposit_return || 0) > 0 && (
@@ -659,6 +666,18 @@ export function ContractDetails() {
                 </div>
               )}
             </div>
+            {contract.termination.guarantee_closure_checklist && contract.termination.guarantee_closure_checklist.length > 0 && (
+              <div className="rounded-lg border border-border bg-card/70 p-3 mt-2">
+                <p className="text-xs font-bold uppercase tracking-wider text-foreground mb-1.5">
+                  Pendências de encerramento da garantia
+                </p>
+                <ul className="list-disc pl-4 space-y-1 text-xs text-muted-foreground">
+                  {contract.termination.guarantee_closure_checklist.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <div className="flex flex-wrap items-center gap-2 pt-2">
               {canSendDistrato && (
                 <Button
@@ -972,6 +991,9 @@ export function ContractDetails() {
             <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="grid grid-cols-1 lg:grid-cols-3 gap-6">
               <div className="lg:col-span-2 space-y-6">
                 {renderTerminationCard()}
+                {isRentalContractType(contract.type) && !contract.termination && (
+                  <ContractGuaranteeCard guarantee={contract.guarantee} legacyDeposit={contract.security_deposit} />
+                )}
                 <div className="bg-card rounded-xl border border-border p-6 shadow-sm">
                   <h3 className="text-lg font-bold text-foreground mb-4 flex items-center gap-2">
                     <FileText className="w-5 h-5 text-primary-600" />

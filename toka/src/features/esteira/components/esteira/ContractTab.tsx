@@ -67,6 +67,8 @@ import { fetchContractOperationalData } from "../../../../shared/contracts/contr
 import { buildContractVariableData } from "../../../../shared/utils/contractVariableData";
 import { useContractSignatureEnvelope } from "./useContractSignatureEnvelope";
 import { FinancialPlanRestricted, isRentalPreContractPlanReady, PreContractFinancialSetup } from "./PreContractFinancialSetup";
+import { GuaranteeSelectorCard } from "./GuaranteeSelectorCard";
+import { useDealGuarantee } from "../../../../shared/hooks/useDealGuarantee";
 import { usePermissionsContext } from "../../../../shared/context/PermissionsContext";
 import {
   addMonthsClamped,
@@ -157,6 +159,8 @@ export function ContractTab({
   const [email, setEmail] = useState("");
   const [role, setRole] = useState(dealDetails?.type === "SALE" ? "comprador" : "inquilino");
   const [isFullScreen, setIsFullScreen] = useState(false);
+  const guaranteeQuery = useDealGuarantee(dealDetails?.id, dealDetails?.type === "RENT");
+  const activeGuarantee = guaranteeQuery.data?.active ?? null;
 
   const [buyerLead, setBuyerLead] = useState<ApiLead | null>(null);
   const [sellerLead, setSellerLead] = useState<ApiLead | null>(null);
@@ -778,6 +782,7 @@ export function ContractTab({
       firstChargeType,
       defaultDueDay,
       contract,
+      guarantee: activeGuarantee ?? contract?.guarantee ?? null,
       preferContractDates: !!contract && !regenerating,
       company: currentCompany,
       companySettings: companySettingsQuery.data ?? null,
@@ -964,6 +969,12 @@ export function ContractTab({
         end_date: endDateIso,
         type: dealDetails.type === "SALE" ? "venda" : "locacao",
         property_title: property?.title || "",
+        ...(isRentalDeal &&
+        activeGuarantee?.type === "CAUCAO" &&
+        activeGuarantee.subtype === "DINHEIRO" &&
+        activeGuarantee.total_amount_cents > 0
+          ? { security_deposit: activeGuarantee.total_amount_cents / 100 }
+          : {}),
       };
 
       const created = regenerating && contract
@@ -988,12 +999,26 @@ export function ContractTab({
             monthly_amount: dealDetails.value || 0,
           };
           try {
+            let savedConfigId: string | null = null;
+            let savedBundledItems: Array<{
+              key: string;
+              description: string;
+              amount_cents: number;
+              enabled: boolean;
+              apply_pro_rata?: boolean;
+            }> = [];
             if (regenerating) {
-              const existingCfg = await rentalChargeConfigService.getByContractId(created.id).catch(() => null);
+              const existingCfg = await rentalChargeConfigService.getByContractId(created.id).catch((err: unknown) => {
+                const status = (err as { response?: { status?: number } })?.response?.status;
+                if (status === 404) return null;
+                throw err;
+              });
               if (!existingCfg) {
-                await rentalChargeConfigService.create(rentalConfigPayload);
+                const res = await rentalChargeConfigService.create(rentalConfigPayload);
+                savedConfigId = res.config.id;
+                savedBundledItems = res.config.bundled_items ?? [];
               } else if (!existingCfg.first_charge_paid) {
-                await rentalChargeConfigService.update(existingCfg.id, {
+                const updatedCfg = await rentalChargeConfigService.update(existingCfg.id, {
                   first_charge_date: rentalConfigPayload.first_charge_date,
                   default_due_day: rentalConfigPayload.default_due_day,
                   first_charge_type: rentalConfigPayload.first_charge_type,
@@ -1001,9 +1026,54 @@ export function ContractTab({
                   end_date: rentalConfigPayload.end_date,
                   monthly_amount: rentalConfigPayload.monthly_amount,
                 });
+                savedConfigId = updatedCfg.id;
+                savedBundledItems = updatedCfg.bundled_items ?? existingCfg.bundled_items ?? [];
+              } else {
+                toast.warning("A primeira cobrança já foi paga; os itens da garantia no boleto não foram alterados automaticamente.");
               }
             } else {
-              await rentalChargeConfigService.create(rentalConfigPayload);
+              const res = await rentalChargeConfigService.create(rentalConfigPayload);
+              savedConfigId = res.config.id;
+              savedBundledItems = res.config.bundled_items ?? [];
+            }
+            if (savedConfigId) {
+              const guaranteeItemKeys = new Set(["seguro_fianca", "garantia_digital", "carta_fianca_bancaria"]);
+              const filtered = savedBundledItems.filter((item) => !guaranteeItemKeys.has(item.key));
+              const hadGuaranteeItem = filtered.length !== savedBundledItems.length;
+              const shouldBillInSlip =
+                activeGuarantee &&
+                activeGuarantee.charge_monthly &&
+                activeGuarantee.billing_channel === "BOLETO" &&
+                activeGuarantee.installment_cents > 0 &&
+                (activeGuarantee.type === "SEGURO_FIANCA" ||
+                  activeGuarantee.type === "GARANTIA_DIGITAL" ||
+                  activeGuarantee.type === "CARTA_FIANCA_BANCARIA");
+              if (shouldBillInSlip) {
+                const itemKey =
+                  activeGuarantee.type === "SEGURO_FIANCA"
+                    ? "seguro_fianca"
+                    : activeGuarantee.type === "GARANTIA_DIGITAL"
+                      ? "garantia_digital"
+                      : "carta_fianca_bancaria";
+                const itemDesc =
+                  activeGuarantee.type === "SEGURO_FIANCA"
+                    ? "Seguro-fiança"
+                    : activeGuarantee.type === "GARANTIA_DIGITAL"
+                      ? "Garantia digital"
+                      : "Carta fiança bancária";
+                await rentalChargeConfigService.updateBundledItems(savedConfigId, [
+                  ...filtered,
+                  {
+                    key: itemKey,
+                    description: itemDesc,
+                    amount_cents: activeGuarantee.installment_cents,
+                    enabled: true,
+                    apply_pro_rata: false,
+                  },
+                ]);
+              } else if (hadGuaranteeItem) {
+                await rentalChargeConfigService.updateBundledItems(savedConfigId, filtered);
+              }
             }
             queryClient.removeQueries({ queryKey: rentalPlanCacheKey });
             queryClient.invalidateQueries({ queryKey: ["financial-preview"] });
@@ -1437,6 +1507,20 @@ export function ContractTab({
               </p>
             )}
           </div>
+
+          {dealDetails && !regenerating && dealDetails.type === "RENT" && (
+            <GuaranteeSelectorCard
+              dealId={dealDetails.id}
+              baseRentReais={dealDetails.value || 0}
+              condominiumReais={property?.pricing?.condominium_fee?.current_amount ?? 0}
+              iptuMonthlyReais={
+                property?.pricing?.property_tax?.current_amount
+                  ? Math.round((property.pricing.property_tax.current_amount / 12) * 100) / 100
+                  : 0
+              }
+              onGoToDocumentation={() => onGoToTab("documentacao")}
+            />
+          )}
 
           {dealDetails && !regenerating && (
             isLoadingPermissions ? (

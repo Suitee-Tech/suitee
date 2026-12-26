@@ -332,7 +332,10 @@ describe("ContractTab regeneration", () => {
     const user = userEvent.setup();
     mount(correctedDeal);
 
-    await user.click(await screen.findByRole("button", { name: "Enviar para Assinatura" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Enviar para Assinatura" })).toBeEnabled(),
+    );
+    await user.click(screen.getByRole("button", { name: "Enviar para Assinatura" }));
     expect(await screen.findByText("corrigido@example.com")).toBeInTheDocument();
   });
 

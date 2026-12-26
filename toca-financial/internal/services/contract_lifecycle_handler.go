@@ -42,6 +42,11 @@ func NewContractTerminatedEventHandler(
 			}
 			payload = *raw
 		case map[string]interface{}:
+			legacyDeposit := getFloat(raw, "security_deposit")
+			depReturn := getFloat(raw, "security_deposit_return")
+			if depReturn == 0 && legacyDeposit > 0 {
+				depReturn = legacyDeposit
+			}
 			payload = contracts.ContractTerminatedEventPayload{
 				TenantID:                  getString(raw, "tenant_id"),
 				ContractID:                getString(raw, "contract_id"),
@@ -52,10 +57,22 @@ func NewContractTerminatedEventHandler(
 				TerminationDate:           getString(raw, "termination_date"),
 				Reason:                    getString(raw, "reason"),
 				EarlyTerminationFee:       getFloat(raw, "early_termination_fee"),
-				SecurityDeposit:           getFloat(raw, "security_deposit"),
+				SecurityDeposit:           depReturn,
+				SecurityDepositHeld:       getFloat(raw, "security_deposit_held"),
+				SecurityDepositReturn:     depReturn,
 				SecurityDepositDeductions: getFloat(raw, "security_deposit_deductions"),
 				TriggeredBy:               getString(raw, "triggered_by"),
 				Timestamp:                 getString(raw, "timestamp"),
+			}
+			if gMap, ok := raw["guarantee"].(map[string]interface{}); ok {
+				payload.Guarantee = &contracts.ContractGuaranteePayload{
+					ID:             getString(gMap, "id"),
+					Type:           getString(gMap, "type"),
+					LegalCategory:  getString(gMap, "legal_category"),
+					Subtype:        getString(gMap, "subtype"),
+					WorkflowStatus: getString(gMap, "workflow_status"),
+					PayoutMode:     getString(gMap, "payout_mode"),
+				}
 			}
 		default:
 			return fmt.Errorf("invalid payload type: %T", event.Payload())
@@ -153,6 +170,9 @@ func NewContractTerminatedEventHandler(
 			if err := createTerminationTransaction(ctx, txService, sourceEventID, contractID, tenantID, desc, math.Abs(net)); err != nil {
 				log.Printf("[WARN] contract.terminated: deposit acerto failed: %v", err)
 			}
+			if net == 0 && depositDeductions > 0 {
+				log.Printf("[INFO] contract.terminated: deposit fully consumed by deductions (contract=%s, deductions=%.2f)", contractID, depositDeductions)
+			}
 		}
 
 		return nil
@@ -181,14 +201,21 @@ func NewContractReadjustedEventHandler(rentalConfigService *RentalChargeConfigSe
 			}
 			payload = *raw
 		case map[string]interface{}:
+			rebalance, _ := raw["guarantee_rebalance_needed"].(bool)
 			payload = contracts.ContractReadjustedEventPayload{
-				TenantID:      getString(raw, "tenant_id"),
-				ContractID:    getString(raw, "contract_id"),
-				DealID:        getString(raw, "deal_id"),
-				PreviousValue: getFloat(raw, "previous_value"),
-				NewValue:      getFloat(raw, "new_value"),
-				EffectiveFrom: getString(raw, "effective_from"),
-				Timestamp:     getString(raw, "timestamp"),
+				TenantID:                 getString(raw, "tenant_id"),
+				ContractID:               getString(raw, "contract_id"),
+				DealID:                   getString(raw, "deal_id"),
+				PreviousValue:            getFloat(raw, "previous_value"),
+				NewValue:                 getFloat(raw, "new_value"),
+				IndexName:                getString(raw, "index_name"),
+				IndexValue:               getFloat(raw, "index_value"),
+				EffectiveFrom:            getString(raw, "effective_from"),
+				NextAdjustment:           getString(raw, "next_adjustment"),
+				GuaranteeRebalanceNeeded: rebalance,
+				GuaranteeType:            getString(raw, "guarantee_type"),
+				TriggeredBy:              getString(raw, "triggered_by"),
+				Timestamp:                getString(raw, "timestamp"),
 			}
 		default:
 			return fmt.Errorf("invalid payload type: %T", event.Payload())
@@ -222,8 +249,79 @@ func NewContractReadjustedEventHandler(rentalConfigService *RentalChargeConfigSe
 			log.Printf("contract.readjusted: no rental_charge_config for contract=%s tenant=%s — skipping charge recalc", payload.ContractID, payload.TenantID)
 			return nil
 		}
+		if payload.GuaranteeRebalanceNeeded {
+			log.Printf("[WARN] contract.readjusted: guarantee rebalance/endorsement needed (tenant=%s contract=%s type=%s prev=%.2f new=%.2f)",
+				payload.TenantID, payload.ContractID, payload.GuaranteeType, payload.PreviousValue, payload.NewValue)
+		}
 		log.Printf("[AUDIT] contract.readjusted tenant=%s contract=%s effective_from=%s newCents=%d updatedCharges=%d",
 			payload.TenantID, payload.ContractID, effectiveFrom.Format(time.RFC3339), newCents, updated)
+		return nil
+	}
+}
+
+// NewContractAmendedEventHandler keeps rental metadata aware of emitted
+// rental amendments without prematurely altering billing (billing changes
+// apply only when the signed amendment triggers deal.contract.signed).
+func NewContractAmendedEventHandler(rentalRepo rental.Repository) events.EventHandler {
+	return func(ctx context.Context, event events.Event) error {
+		if rentalRepo == nil || event == nil {
+			return nil
+		}
+		var payload contracts.ContractAmendedEventPayload
+		switch raw := event.Payload().(type) {
+		case contracts.ContractAmendedEventPayload:
+			payload = raw
+		case *contracts.ContractAmendedEventPayload:
+			if raw == nil {
+				return fmt.Errorf("invalid nil contract.amended payload")
+			}
+			payload = *raw
+		case map[string]interface{}:
+			changed, _ := raw["guarantee_changed"].(bool)
+			released, _ := raw["guarantor_released"].(bool)
+			payload = contracts.ContractAmendedEventPayload{
+				TenantID:           getString(raw, "tenant_id"),
+				OriginalContractID: getString(raw, "original_contract_id"),
+				NewContractID:      getString(raw, "new_contract_id"),
+				DealID:             getString(raw, "deal_id"),
+				Reason:             getString(raw, "reason"),
+				GuaranteeChanged:   changed,
+				GuarantorReleased:  released,
+				TriggeredBy:        getString(raw, "triggered_by"),
+				Timestamp:          getString(raw, "timestamp"),
+			}
+		default:
+			return fmt.Errorf("invalid payload type: %T", event.Payload())
+		}
+		if payload.TenantID == "" || (payload.OriginalContractID == "" && payload.DealID == "") {
+			return nil
+		}
+		var ren *rental.Rental
+		if payload.OriginalContractID != "" {
+			if r, err := rentalRepo.GetByContractID(ctx, payload.TenantID, payload.OriginalContractID); err == nil && r != nil {
+				ren = r
+			} else if err != nil && !isRentalNotFoundErr(err) {
+				return err
+			}
+		}
+		if ren == nil && payload.DealID != "" {
+			if r, err := rentalRepo.GetByDealID(ctx, payload.TenantID, payload.DealID); err == nil && r != nil {
+				ren = r
+			} else if err != nil && !isRentalNotFoundErr(err) {
+				return err
+			}
+		}
+		if ren == nil {
+			return nil
+		}
+		log.Printf("[AUDIT] contract.amended tenant=%s original=%s new=%s guarantee_changed=%t guarantor_released=%t",
+			payload.TenantID, payload.OriginalContractID, payload.NewContractID, payload.GuaranteeChanged, payload.GuarantorReleased)
+		if payload.GuarantorReleased && ren.Guarantee != nil && ren.Guarantee.GuarantorLeadID != "" {
+			ren.Guarantee.GuarantorLeadID = ""
+			if err := rentalRepo.Update(ctx, ren); err != nil {
+				return err
+			}
+		}
 		return nil
 	}
 }

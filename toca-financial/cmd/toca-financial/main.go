@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -14,11 +16,14 @@ import (
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/pkg/health"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/timeutil"
 	"github.com/oginoino/toca/pkg/tracing"
+	"github.com/oginoino/toca/toca-financial/internal/domain/collection"
 	"github.com/oginoino/toca/toca-financial/internal/handlers"
+	"github.com/oginoino/toca/toca-financial/internal/insurer"
 	repository "github.com/oginoino/toca/toca-financial/internal/repositories"
 	service "github.com/oginoino/toca/toca-financial/internal/services"
 )
@@ -97,6 +102,7 @@ func main() {
 	// service is built inside the rb branch below once the event bus
 	// exists, so we only declare the repo here.
 	rentalRepo := repository.NewRentalPostgresRepository(pgDB)
+	authPolicyClient := clients.NewAuthClient()
 	utilityAccountRepo := repository.NewUtilityAccountPostgresRepository(pgDB)
 	utilityAccountService := service.NewUtilityAccountService(utilityAccountRepo).
 		WithRentalRepo(rentalRepo).
@@ -258,6 +264,15 @@ func main() {
 			} else {
 				logger.Info("Subscribed to deal.contract.signed")
 			}
+			guaranteeLifecycleHandler := service.NewGuaranteeLifecycleEventHandler(rentalRepo)
+			for _, topic := range []string{"deal.guarantee.updated", "deal.guarantee.activated", "deal.guarantee.uncovered"} {
+				queue := "toca-financial." + topic
+				if err := rb.SubscribeWithQueue(queue, topic, guaranteeLifecycleHandler); err != nil {
+					logger.Error("Failed to subscribe to guarantee lifecycle event", "topic", topic, "error", err)
+				} else {
+					logger.Info("Subscribed to " + topic)
+				}
+			}
 
 			chargePaidHandler := service.NewChargePaidEventHandler(payoutOrchestration)
 			if err := rb.SubscribeWithQueue("toca-financial.charge.paid", "charge.paid", chargePaidHandler); err != nil {
@@ -329,6 +344,29 @@ func main() {
 			} else {
 				logger.Info("Subscribed to contract.readjusted")
 			}
+			amendedHandler := service.NewContractAmendedEventHandler(rentalRepo)
+			if err := rb.SubscribeWithQueue("toca-financial.contract.amended", "contract.amended", amendedHandler); err != nil {
+				logger.Error("Failed to subscribe to contract.amended events", "error", err)
+			} else {
+				logger.Info("Subscribed to contract.amended")
+			}
+			if err := rb.SubscribeWithQueue("toca-financial.tenant.guarantee_policy_updated", "tenant.guarantee_policy_updated", func(_ context.Context, evt events.Event) error {
+				switch raw := evt.Payload().(type) {
+				case contracts.GuaranteePolicyUpdatedEventPayload:
+					authPolicyClient.InvalidateGuaranteePolicy(raw.TenantID)
+				case contracts.GuaranteePolicyUpdatedEvent:
+					authPolicyClient.InvalidateGuaranteePolicy(raw.Data.TenantID)
+				case map[string]interface{}:
+					if tid, ok := raw["tenant_id"].(string); ok {
+						authPolicyClient.InvalidateGuaranteePolicy(tid)
+					}
+				}
+				return nil
+			}); err != nil {
+				logger.Error("Failed to subscribe to tenant.guarantee_policy_updated events", "error", err)
+			} else {
+				logger.Info("Subscribed to tenant.guarantee_policy_updated")
+			}
 
 			rb.StartDLQConsumers()
 		}
@@ -344,9 +382,23 @@ func main() {
 		WithAgreementRepository(agreementRepo).
 		WithChargeService(chargeService).
 		WithTransactionService(txService).
+		WithInsurer(insurer.Default()).
+		WithInsurerRegistry(insurer.NewRegistry(insurer.Default())).
 		WithApprovalThreshold(service.AdjustmentApprovalThresholdBRL())
+	guaranteedPayoutDays := 15
+	if raw := strings.TrimSpace(os.Getenv("GUARANTEED_PAYOUT_TRIGGER_DAYS")); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil && v >= 1 && v <= 90 {
+			guaranteedPayoutDays = v
+		}
+	}
 	delinquencyService := service.NewDelinquencyService(chargeRepo, collectionRepo, eventBus, service.DefaultDelinquencyConfig()).
-		WithAgreementFulfiller(collectionService.ReconcileAgreement)
+		WithAgreementFulfiller(collectionService.ReconcileAgreement).
+		WithRentalRepository(rentalRepo).
+		WithGuaranteePolicyReader(authPolicyClient).
+		WithGuaranteeActivator(guaranteedPayoutDays, func(ctx context.Context, tenantID, collectionID string, gtype collection.GuaranteeType, providerCode string, amount float64, reason, actor string) error {
+			_, err := collectionService.ActivateGuaranteeWithProvider(ctx, tenantID, collectionID, gtype, providerCode, amount, reason, actor)
+			return err
+		})
 	chargeService.SetCollectionResolver(delinquencyService)
 	// Wire the deal client so the engine can read per-contract multa/juros
 	// overrides; falls back to the global config when nothing is set on the

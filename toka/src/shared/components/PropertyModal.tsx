@@ -57,6 +57,7 @@ import { formatCep, parseCep } from "../utils/masks";
 import { Button } from "../ui/button";
 import { notifyApiError } from "../services/errorToast";
 import { NativeSelect } from "../ui/native-select";
+import { GUARANTEE_CATALOG } from "../lib/guaranteePricing";
 
 interface PropertyModalProps {
   isOpen: boolean;
@@ -215,6 +216,8 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
         owners: property.owners || [],
         capturingBrokers: property.capturingBrokers || [],
         availableFor: property.availableFor || ["sale"],
+        acceptedGuarantees: property.acceptedGuarantees || [],
+        guaranteeNotes: property.guaranteeNotes || "",
         intermediationContractId: property.intermediationContractId || "",
         captureExclusivity: property.captureExclusivity || "open",
         partnershipPortfolio: property.partnershipPortfolio ?? false,
@@ -260,6 +263,8 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
         owners: [],
         capturingBrokers: user ? [{ id: user.id, role: "captador" }] : [],
         availableFor: ["sale"],
+        acceptedGuarantees: [],
+        guaranteeNotes: "",
         intermediationContractId: "",
         captureExclusivity: "open",
         partnershipPortfolio: false,
@@ -1011,7 +1016,7 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
                 </div>
                 <div>
                   <label className="flex items-center gap-2 text-xs font-bold text-foreground mb-2">
-                    IPTU (R$)
+                    IPTU anual (R$/ano)
                   </label>
                   <Controller
                     control={control}
@@ -1029,6 +1034,9 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
                       />
                     )}
                   />
+                  <p className="mt-1 text-micro text-muted-foreground">
+                    Na simulação de locação e no site público, o valor mensal usa IPTU ÷ 12.
+                  </p>
                 </div>
               </div>
 
@@ -1057,6 +1065,57 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
                   hint="Digite e confirme com Enter ou vírgula. Dá para colar a lista inteira separada por vírgulas."
                 />
               </div>
+
+              {hasRentPurpose && (
+                <div className="md:col-span-2 rounded-2xl border border-border bg-muted/35 p-4 space-y-3">
+                  <div>
+                    <p className="text-sm font-bold text-foreground">Garantias locatícias aceitas neste imóvel</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      Se nenhuma for marcada, o imóvel herda automaticamente todas as modalidades habilitadas na imobiliária.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {GUARANTEE_CATALOG.map((item) => {
+                      const current = watch("acceptedGuarantees") || [];
+                      const checked = current.includes(item.type);
+                      return (
+                        <button
+                          key={item.type}
+                          type="button"
+                          aria-pressed={checked}
+                          onClick={() => {
+                            const next = checked
+                              ? current.filter((code) => code !== item.type)
+                              : [...current, item.type];
+                            setValue("acceptedGuarantees", next, { shouldDirty: true });
+                          }}
+                          className={clsx(
+                            "rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                            checked
+                              ? "border-primary/45 bg-primary/12 text-primary hover:bg-primary/20"
+                              : "border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground",
+                          )}
+                        >
+                          {item.shortLabel}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div>
+                    <label htmlFor="property-guarantee-notes" className="mb-1 block text-xs font-medium text-muted-foreground">
+                      Observações sobre garantias (opcional — exibido no site público)
+                    </label>
+                    <textarea
+                      id="property-guarantee-notes"
+                      maxLength={500}
+                      rows={2}
+                      {...register("guaranteeNotes")}
+                      placeholder="Ex.: Aceita seguro-fiança ou título de capitalização (6× pacote)."
+                      className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground outline-none focus:ring-2 focus:ring-primary/20 resize-none"
+                    />
+                  </div>
+                </div>
+              )}
 
               <div className="md:col-span-2">
                 <PropertyMediaSection

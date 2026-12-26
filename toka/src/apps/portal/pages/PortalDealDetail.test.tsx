@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   getDeal: vi.fn(), fetchDeal: vi.fn(), updateDeal: vi.fn(), invalidateDeal: vi.fn(),
   updateDealAppointment: vi.fn(), cancelDealAppointment: vi.fn(), createDealAppointment: vi.fn(),
   getDealAppointments: vi.fn(), getDealProperty: vi.fn(), getDealChecklist: vi.fn(), getDealSignature: vi.fn(),
+  getMyDealGuarantee: vi.fn(),
   getSite: vi.fn(),
   downloadDealAppointmentCalendar: vi.fn(),
   openDirectChannel: vi.fn(), openDealChannel: vi.fn(),
@@ -56,6 +57,7 @@ beforeEach(() => {
     branding: { primary_color: "#1C905B" },
   });
   mocks.getDealSignature.mockResolvedValue(null);
+  mocks.getMyDealGuarantee.mockResolvedValue(null);
   mocks.onMessage.mockImplementation((listener) => { mocks.listeners.add(listener); return () => mocks.listeners.delete(listener); });
   Element.prototype.scrollIntoView = vi.fn();
 });

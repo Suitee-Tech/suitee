@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"os"
+
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/clients"
@@ -14,6 +16,10 @@ import (
 )
 
 func SetupRouter(cfg config.BaseConfig, maintenanceService *services.MaintenanceService, keyService *services.KeyService, inspectionService *services.InspectionService, ticketService *services.TicketService, supplierService *services.SupplierService) *gin.Engine {
+	if config.IsReleaseEnv(os.Getenv("APP_ENV"), cfg.AppMode) {
+		gin.SetMode(gin.ReleaseMode)
+	}
+
 	if err := auth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
 		logger.Error("Failed to initialize JWKS", "error", err.Error())
 	}
@@ -44,6 +50,8 @@ func SetupRouter(cfg config.BaseConfig, maintenanceService *services.Maintenance
 	// P1/A12: o efeito financeiro da manutenção (cobrança do inquilino, dedução
 	// do repasse do proprietário) passa a exigir permissão financeira.
 	maintenanceHandler = maintenanceHandler.WithPermissionProvider(permissionProvider)
+	keyHandler = keyHandler.WithPermissionProvider(permissionProvider)
+	inspectionHandler = inspectionHandler.WithPermissionProvider(permissionProvider)
 
 	r.Any("/health", func(c *gin.Context) {
 		c.JSON(200, gin.H{

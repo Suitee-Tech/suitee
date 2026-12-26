@@ -39,6 +39,7 @@ type DealChecklistsContextValue = {
       requestMode?: "upload" | "form";
       requestedFields?: ChecklistRequestedFieldDTO[];
     },
+    options?: { silent?: boolean },
   ) => Promise<DocumentChecklistItem | undefined>;
   removeChecklistItem: (dealId: string, itemId: string) => Promise<void>;
   updateChecklistItemStatus: (dealId: string, itemId: string, status: ChecklistItemStatus, reason?: string) => Promise<void>;
@@ -195,6 +196,7 @@ export function DealChecklistsProvider({
         requestMode?: "upload" | "form";
         requestedFields?: ChecklistRequestedFieldDTO[];
       },
+      options?: { silent?: boolean },
     ): Promise<DocumentChecklistItem | undefined> => {
       try {
         const previousIds = new Set((dealChecklists[dealId] || []).map((i) => i.id));
@@ -208,7 +210,9 @@ export function DealChecklistsProvider({
           requested_fields: item.requestedFields,
         });
         if (deal) updateChecklistFromDeal(dealId, deal);
-        toast.success(`"${item.name}" adicionado ao checklist.`);
+        if (!options?.silent) {
+          toast.success(`"${item.name}" adicionado ao checklist.`);
+        }
         const normName = item.name.trim().toLowerCase();
         const createdDto =
           deal?.checklist?.find((c) => !previousIds.has(c.id)) ??
@@ -233,7 +237,9 @@ export function DealChecklistsProvider({
           ...prev,
           [dealId]: [...(prev[dealId] || []), newItem],
         }));
-        toast.success(`"${item.name}" adicionado localmente.`);
+        if (!options?.silent) {
+          toast.success(`"${item.name}" adicionado localmente.`);
+        }
         return newItem;
       }
     },

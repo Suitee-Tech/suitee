@@ -141,9 +141,11 @@ export function TerminationPanel({
     }
     setSaving(true);
     try {
+      const deductions = data?.deposit?.deductions_pending;
       await contractService.terminate(contractId, {
         reason: `${terminationType}: ${reason.trim()}`,
         ...(depositReturn !== null ? { security_deposit_return: depositReturn } : {}),
+        ...(typeof deductions === 'number' && deductions > 0 ? { security_deposit_deductions: deductions } : {}),
       });
     } catch (err) {
       toast.error(serverMessage(err, 'Erro ao encerrar o contrato.'));

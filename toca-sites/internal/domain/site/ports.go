@@ -22,8 +22,10 @@ type PropertySnapshot struct {
 
 	Address   Address
 	Features  Features
-	Amenities []string
-	Images    []Image
+	Amenities          []string
+	AcceptedGuarantees []string
+	GuaranteeNotes     string
+	Images             []Image
 	AreaTotal float64
 	AreaBuilt float64
 

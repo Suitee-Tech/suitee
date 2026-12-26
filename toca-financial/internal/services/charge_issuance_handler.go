@@ -7,7 +7,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/pkg/logger"
+	"github.com/oginoino/toca/toca-financial/internal/domain/rental"
 	"github.com/oginoino/toca/toca-financial/internal/domain/rental_charge_config"
 )
 
@@ -108,6 +110,7 @@ func (h *ChargeIssuanceHandler) applyRentalAmendment(ctx context.Context, in Con
 		StartDate:         in.StartDate,
 		EndDate:           in.EndDate,
 		MonthlyValueCents: monthlyCents,
+		Guarantee:         guaranteeSummaryFromEventWithParties(p.Guarantee, p.Parties),
 	})
 	if err != nil {
 		return resolvedPriorIDs, fmt.Errorf("failed to apply rental amendment: %w", err)
@@ -222,6 +225,7 @@ func (h *ChargeIssuanceHandler) createRentalAggregate(ctx context.Context, in Co
 		StartDate:         in.StartDate,
 		EndDate:           in.EndDate,
 		MonthlyValueCents: monthlyCents,
+		Guarantee:         guaranteeSummaryFromEventWithParties(p.Guarantee, p.Parties),
 	}); err != nil {
 		return fmt.Errorf("failed to create rental aggregate: %w", err)
 	}
@@ -261,4 +265,50 @@ func (h *ChargeIssuanceHandler) provisionSalePlan(ctx context.Context, in Contra
 		}
 	}
 	return nil
+}
+
+func guaranteeSummaryFromEvent(gp *contracts.ContractGuaranteePayload) *rental.GuaranteeSummary {
+	return guaranteeSummaryFromEventWithParties(gp, nil)
+}
+
+func guaranteeSummaryFromEventWithParties(gp *contracts.ContractGuaranteePayload, parties []contracts.PartyPayload) *rental.GuaranteeSummary {
+	if gp == nil || (gp.Type == "" && gp.SecurityDeposit <= 0) {
+		return nil
+	}
+	heldCents := int64(0)
+	if gp.SecurityDeposit > 0 {
+		heldCents = int64(math.Round(gp.SecurityDeposit * 100))
+	} else if gp.LegalCategory == "CAUCAO" && gp.Subtype == "DINHEIRO" && gp.TotalAmountCents > 0 {
+		heldCents = gp.TotalAmountCents
+	}
+	guarantorLeadID := strings.TrimSpace(gp.GuarantorLeadID)
+	if guarantorLeadID == "" {
+		for _, party := range parties {
+			role := strings.ToLower(strings.TrimSpace(party.Role))
+			if (role == "fiador" || role == "guarantor") && strings.TrimSpace(party.LeadID) != "" {
+				guarantorLeadID = strings.TrimSpace(party.LeadID)
+				break
+			}
+		}
+	}
+	return &rental.GuaranteeSummary{
+		ID:                       gp.ID,
+		Type:                     gp.Type,
+		LegalCategory:            gp.LegalCategory,
+		Subtype:                  gp.Subtype,
+		WorkflowStatus:           gp.WorkflowStatus,
+		PayoutMode:               gp.PayoutMode,
+		ProviderCode:             gp.ProviderCode,
+		ProviderName:             gp.ProviderName,
+		PolicyOrRef:              gp.PolicyOrRef,
+		SecurityDepositHeldCents: heldCents,
+		BillingChannel:           gp.BillingChannel,
+		Installments:             gp.Installments,
+		InstallmentCents:         gp.InstallmentCents,
+		ValidFrom:                gp.ValidFrom,
+		ValidUntil:               gp.ValidUntil,
+		CommissionKind:           gp.CommissionKind,
+		CommissionCents:          gp.CommissionCents,
+		GuarantorLeadID:          guarantorLeadID,
+	}
 }
