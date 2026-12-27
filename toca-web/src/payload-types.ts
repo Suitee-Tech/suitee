@@ -383,6 +383,14 @@ export interface Listing {
    */
   amenities?: string[] | null;
   /**
+   * Modalidades aceitas para locação (vazio = todas as habilitadas pela imobiliária).
+   */
+  acceptedGuarantees?: string[] | null;
+  /**
+   * Condições adicionais ou orientações sobre as garantias aceitas.
+   */
+  guaranteeNotes?: string | null;
+  /**
    * URLs externas do Storage. A primeira imagem (order 0) é a capa.
    */
   images?:

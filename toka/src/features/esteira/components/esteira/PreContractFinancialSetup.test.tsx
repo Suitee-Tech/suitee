@@ -67,6 +67,10 @@ describe("PreContractFinancialSetup", () => {
 
     expect(screen.getByText("Plano financeiro antes do contrato")).toBeInTheDocument();
     expect(screen.getByText("A proposta não substitui o plano operacional")).toBeInTheDocument();
+    const mapToggle = screen.getByRole("button", { name: /Mapa de lançamentos e contas/i });
+    expect(mapToggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(mapToggle);
+    expect(mapToggle).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText("Contas a receber")).toBeInTheDocument();
     expect(screen.getByText("Repasse ao proprietário")).toBeInTheDocument();
     expect(screen.queryByText(/será gerada 1 cobrança à vista/i)).not.toBeInTheDocument();
@@ -90,9 +94,12 @@ describe("PreContractFinancialSetup", () => {
     );
 
     expect(screen.getByText("Calendário e primeiro aluguel")).toBeInTheDocument();
+    const mapToggle = screen.getByRole("button", { name: /Mapa de lançamentos e contas/i });
+    expect(mapToggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(mapToggle);
     expect(screen.getByText("Receita de administração")).toBeInTheDocument();
     expect(screen.getAllByText("Passivo de terceiros", { selector: "span" }).length).toBeGreaterThan(0);
-    expect(screen.getByText(/320,00/)).toBeInTheDocument();
+    expect(screen.getAllByText(/320,00/).length).toBeGreaterThan(0);
     expect(screen.getByText(/2\.880,00/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /acumular no próximo mês/i }));
@@ -122,7 +129,7 @@ describe("PreContractFinancialSetup", () => {
     const termField = screen.getByLabelText(/Prazo do contrato \(meses\)/i);
     expect(termField).toHaveValue(30);
     // Término coerente com (início + prazo): 15/09/2026 + 30 meses.
-    expect(screen.getByLabelText(/Término do contrato/i)).toHaveValue("2029-03-15");
+    expect(screen.getByLabelText(/Término do contrato/i)).toHaveValue("15/03/2029");
     expect(screen.getByText(/30 meses a partir do início/i)).toBeInTheDocument();
 
     fireEvent.change(termField, { target: { value: "12" } });
@@ -170,6 +177,79 @@ describe("PreContractFinancialSetup", () => {
     expect(isRentalPreContractPlanReady(rentalPlan({ termMonths: 0 }))).toBe(false);
     expect(isRentalPreContractPlanReady(rentalPlan({ termMonths: 121 }))).toBe(false);
     expect(isRentalPreContractPlanReady(rentalPlan({ termMonths: 1 }))).toBe(true);
+  });
+
+  it("exibe comissão de intermediação e taxa de administração com integração aos padrões da imobiliária", () => {
+    const onAdminFeePctChange = vi.fn();
+    const onResetAdminFeePct = vi.fn();
+    const onGoToCommission = vi.fn();
+
+    const { rerender } = render(
+      <PreContractFinancialSetup
+        deal={rentalDeal}
+        rentalPlan={rentalPlan({
+          adminFeePct: 10,
+          defaultAdminFeePct: 10,
+          adminFeeOverridden: false,
+          defaultCommissionPctRent: 100,
+          onAdminFeePctChange,
+          onResetAdminFeePct,
+        })}
+        saleDraftCurrent={false}
+        ready
+        onConfigureSale={vi.fn()}
+        onOpenFinancialPreview={vi.fn()}
+        onGoToCommission={onGoToCommission}
+      />,
+    );
+
+    expect(screen.getByText("Remuneração da imobiliária e intermediação")).toBeInTheDocument();
+    expect(screen.getByText("Comissão de intermediação")).toBeInTheDocument();
+    expect(screen.getAllByText("Padrão da imobiliária")).toHaveLength(2);
+    expect(screen.getByText(/100%/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Alterar padrões/i })).toHaveAttribute("href", "/configuracoes/financeiro");
+
+    fireEvent.click(screen.getByRole("button", { name: /Ajustar comissão e rateio/i }));
+    expect(onGoToCommission).toHaveBeenCalledTimes(1);
+
+    const adminFeeInput = screen.getByLabelText(/Taxa de administração mensal/i);
+    fireEvent.change(adminFeeInput, { target: { value: "8,5" } });
+    expect(onAdminFeePctChange).toHaveBeenCalledWith(8.5);
+
+    rerender(
+      <PreContractFinancialSetup
+        deal={{ ...rentalDeal, commission: 80 }}
+        rentalPlan={rentalPlan({
+          adminFeePct: 0,
+          defaultAdminFeePct: 10,
+          adminFeeOverridden: true,
+          defaultCommissionPctRent: 100,
+          onAdminFeePctChange,
+          onResetAdminFeePct,
+        })}
+        saleDraftCurrent={false}
+        ready
+        onConfigureSale={vi.fn()}
+        onOpenFinancialPreview={vi.fn()}
+        onGoToCommission={onGoToCommission}
+      />,
+    );
+
+    expect(screen.getByText("Definida no negócio")).toBeInTheDocument();
+    expect(screen.getByText("Personalizada neste contrato")).toBeInTheDocument();
+    expect(screen.getByText("Receita adm. mensal (0%)")).toBeInTheDocument();
+    expect(screen.getByText("R$ 0,00")).toBeInTheDocument();
+    expect(screen.queryByText("Conforme parâmetros")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Usar padrão \(10%\)/i }));
+    expect(onResetAdminFeePct).toHaveBeenCalledTimes(1);
+  });
+
+  it("valida faixa de taxa de administração entre 0% e 100%", () => {
+    expect(isRentalPreContractPlanReady(rentalPlan({ adminFeePct: 0 }))).toBe(true);
+    expect(isRentalPreContractPlanReady(rentalPlan({ adminFeePct: 100 }))).toBe(true);
+    expect(isRentalPreContractPlanReady(rentalPlan({ adminFeePct: 101 }))).toBe(false);
+    expect(isRentalPreContractPlanReady(rentalPlan({ adminFeePct: -1 }))).toBe(false);
   });
 });
 

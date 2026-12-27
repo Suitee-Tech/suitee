@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { clsx } from 'clsx';
 import { toast } from 'sonner';
-import { Calendar, ChevronDown, Handshake } from 'lucide-react';
+import { ChevronDown, Handshake } from 'lucide-react';
 import { ExpandableSidePanel } from '../ExpandableSidePanel';
 import { Button } from '../../ui/button';
+import { DatePicker } from '../../ui/date-picker';
 import { MoneyInput } from '../../ui/money-input';
 import {
   collectionService,
@@ -516,16 +517,12 @@ export function AgreementPanel({
                 <label className={LABEL_CLASS} htmlFor="agreement-first-due-date">
                   Data da 1ª Parcela *
                 </label>
-                <div className="relative">
-                  <input
-                    id="agreement-first-due-date"
-                    type="date"
-                    value={firstDueDate}
-                    onChange={(event) => setFirstDueDate(event.target.value)}
-                    className={FIELD_CLASS}
-                  />
-                  <Calendar className="w-4 h-4 text-muted-foreground absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                </div>
+                <DatePicker
+                  id="agreement-first-due-date"
+                  value={firstDueDate}
+                  onChange={setFirstDueDate}
+                  required
+                />
               </div>
             </div>
 

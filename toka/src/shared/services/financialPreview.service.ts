@@ -81,13 +81,20 @@ class FinancialPreviewService {
    * o prazo padrão de 30 meses — um calendário diferente do que o operador
    * configurou (pró-rata do primeiro mês e residual do último).
    */
-  async getByDeal(dealId: string, dates?: { startDate?: string; endDate?: string }): Promise<FinancialPreview> {
+  async getByDeal(
+    dealId: string,
+    overrides?: { startDate?: string; endDate?: string; adminFeePct?: number },
+  ): Promise<FinancialPreview> {
     const response = await api.get<{ data: FinancialPreview }>(
       `${this.baseUrl}/deals/${dealId}`,
       {
         params: {
-          start_date: dates?.startDate || undefined,
-          end_date: dates?.endDate || undefined,
+          start_date: overrides?.startDate || undefined,
+          end_date: overrides?.endDate || undefined,
+          admin_fee_percent:
+            overrides?.adminFeePct !== undefined && Number.isFinite(overrides.adminFeePct)
+              ? overrides.adminFeePct
+              : undefined,
         },
       },
     );

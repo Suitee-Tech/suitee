@@ -2,6 +2,7 @@ import { clsx } from "clsx";
 import { motion } from "motion/react";
 import { History, Shield, ArrowRight } from "lucide-react";
 import { Button } from "../../../ui/button";
+import { DatePicker } from "../../../ui/date-picker";
 import { ResponsiveTable } from "../../../ui/responsive-table";
 import React from "react";
 import { NativeSelect } from "../../../ui/native-select";
@@ -200,14 +201,28 @@ export function HistoryTab({
                   className="px-3 py-2 rounded-lg border border-border bg-card text-xs font-medium text-foreground placeholder:text-muted-foreground"
                 />
               </label>
-              <label className="text-xs font-bold text-muted-foreground flex flex-col gap-1">
-                De
-                <input type="date" value={auditFrom} onChange={(e) => setAuditFrom(e.target.value)} className="px-3 py-2 rounded-lg border border-border bg-card text-xs font-medium text-foreground" />
-              </label>
-              <label className="text-xs font-bold text-muted-foreground flex flex-col gap-1">
-                Até
-                <input type="date" value={auditTo} onChange={(e) => setAuditTo(e.target.value)} className="px-3 py-2 rounded-lg border border-border bg-card text-xs font-medium text-foreground" />
-              </label>
+              <div className="text-xs font-bold text-muted-foreground flex flex-col gap-1">
+                <span>De</span>
+                <DatePicker
+                  aria-label="De"
+                  compact
+                  clearable
+                  value={auditFrom}
+                  onChange={setAuditFrom}
+                  className="w-[148px]"
+                />
+              </div>
+              <div className="text-xs font-bold text-muted-foreground flex flex-col gap-1">
+                <span>Até</span>
+                <DatePicker
+                  aria-label="Até"
+                  compact
+                  clearable
+                  value={auditTo}
+                  onChange={setAuditTo}
+                  className="w-[148px]"
+                />
+              </div>
             </div>
           </div>
           <div className="overflow-x-auto">

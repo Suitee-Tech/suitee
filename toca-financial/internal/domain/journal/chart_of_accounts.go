@@ -41,10 +41,13 @@ const (
 	CodeTaxWithheld          = "2.1.05"
 	CodeOtherPayable         = "2.1.06"
 	CodeWithdrawalPayable    = "2.1.07"
+	CodeDepositPayable       = "2.1.08"
+	CodeInsurerPayable       = "2.1.09"
 	CodeSaleIntermediation   = "3.1.01"
 	CodeRentalAdministration = "3.1.02"
 	CodeRentalIntermediation = "3.1.03"
 	CodeRentalRevenuePending = "3.1.04"
+	CodeGuaranteeCommission  = "3.1.05"
 	CodeRevenuePending       = "3.1.99"
 	CodeCommissionExpense    = "4.1.01"
 	CodeExpense              = "4.1.02"
@@ -61,10 +64,13 @@ var chartAccounts = []ChartAccount{
 	{CodeTaxWithheld, "Tributos retidos a recolher", NatureLiability, AccountTaxWithheld, []string{"sale", "rent"}, "Tributos retidos que permanecem comprometidos até o recolhimento."},
 	{CodeOtherPayable, "Outras retenções a destinar", NatureLiability, AccountOtherPayable, []string{"sale", "rent"}, "Outros valores retidos com destinação pendente, sem reconhecimento como receita própria."},
 	{CodeWithdrawalPayable, "Saques a pagar", NatureLiability, AccountWithdrawalPayable, []string{"sale", "rent"}, "Valores já comprometidos em solicitações de saque e ainda não liquidados."},
+	{CodeDepositPayable, "Cauções e garantias de terceiros a devolver", NatureLiability, AccountDepositPayable, []string{"rent"}, "Cauções em dinheiro e retenções de terceiros mantidas em custódia. Nunca compõem receita ou despesa própria da imobiliária."},
+	{CodeInsurerPayable, "Prêmios de seguro e garantidoras a repassar", NatureLiability, AccountInsurerPayable, []string{"rent"}, "Valores de seguro-fiança ou garantia digital arrecadados do inquilino e destinados à seguradora/garantidora, separados do repasse ao proprietário."},
 	{CodeSaleIntermediation, "Intermediação de vendas", NatureRevenue, AccountRevenue, []string{"sale"}, "Parcela da intermediação de venda reconhecida como receita própria da imobiliária."},
 	{CodeRentalAdministration, "Administração de locações", NatureRevenue, AccountRevenue, []string{"rent"}, "Taxa de administração identificada na destinação do recebimento de aluguel."},
 	{CodeRentalIntermediation, "Intermediação de locações", NatureRevenue, AccountRevenue, []string{"rent"}, "Parcela da intermediação de locação pertencente à imobiliária, identificada na destinação do recebimento."},
 	{CodeRentalRevenuePending, "Receitas de locação a classificar", NatureRevenue, AccountRevenue, []string{"rent"}, "Receita identificada como locação cuja finalidade ainda precisa ser apurada."},
+	{CodeGuaranteeCommission, "Comissões acessórias de garantias locatícias", NatureRevenue, AccountRevenue, []string{"rent"}, "Receita própria de comissão sobre seguro-fiança, garantia digital ou capitalização, separada da taxa de administração e fora do Grupo 99.03."},
 	{CodeRevenuePending, "Receitas com modalidade a apurar", NatureRevenue, AccountRevenue, []string{"sale", "rent"}, "Receita sem modalidade confiável no lançamento; preserva a classificação pendente sem inferir venda ou locação."},
 	{CodeCommissionExpense, "Despesas com comissões", NatureExpense, AccountCommissionExpense, []string{"sale", "rent"}, "Comissões suportadas pela imobiliária registradas como despesa própria."},
 	{CodeExpense, "Outras despesas da imobiliária", NatureExpense, AccountExpense, []string{"sale", "rent"}, "Despesas de responsabilidade econômica da imobiliária, inclusive encargos por ela assumidos."},
@@ -77,7 +83,7 @@ func GetChartOfAccounts() ChartOfAccounts {
 	for i, account := range chartAccounts {
 		accounts[i] = copyChartAccount(account)
 	}
-	return ChartOfAccounts{Version: "1", Accounts: accounts}
+	return ChartOfAccounts{Version: "2", Accounts: accounts}
 }
 
 // ClassifyLegAccount resolves a reporting account only from recorded economic
@@ -105,7 +111,8 @@ func ClassifyLegAccount(leg Leg) (ChartAccount, bool) {
 		// revenue on older legs that predate the explicit modality field.
 		if leg.AllocationPurpose == string(charge.AllocationPurposeAdminFee) ||
 			leg.AllocationPurpose == string(charge.AllocationPurposeRentalIntermediationAgency) ||
-			leg.AllocationPurpose == string(charge.AllocationPurposeRentalIntermediationBroker) {
+			leg.AllocationPurpose == string(charge.AllocationPurposeRentalIntermediationBroker) ||
+			leg.AllocationPurpose == string(charge.AllocationPurposeGuaranteeCommission) {
 			code = rentalRevenueCode(leg.AllocationPurpose)
 		}
 	}
@@ -123,6 +130,8 @@ func rentalRevenueCode(purpose string) string {
 		return CodeRentalAdministration
 	case charge.AllocationPurposeRentalIntermediationAgency, charge.AllocationPurposeRentalIntermediationBroker:
 		return CodeRentalIntermediation
+	case charge.AllocationPurposeGuaranteeCommission:
+		return CodeGuaranteeCommission
 	default:
 		return CodeRentalRevenuePending
 	}

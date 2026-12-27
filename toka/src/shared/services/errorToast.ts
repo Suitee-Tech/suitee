@@ -23,6 +23,9 @@ const KNOWN_MESSAGES: Array<{ pattern: RegExp; copy: string }> = [
   { pattern: /invalid signatory role/i, copy: 'Um dos papéis de assinatura não é compatível com este tipo de contrato.' },
   { pattern: /invalid contract type/i, copy: 'O tipo de contrato informado não é válido.' },
   { pattern: /end_date must be >= start_date/i, copy: 'A data de término não pode ser anterior à data de início.' },
+  { pattern: /invalid capturing broker/i, copy: 'O corretor captador selecionado não está cadastrado ou ativo nesta imobiliária. Selecione um corretor válido ou remova o vínculo para adicioná-lo depois.' },
+  { pattern: /invalid owner (lead )?for tenant/i, copy: 'O proprietário selecionado não foi encontrado nesta imobiliária. Selecione um cliente/lead válido ou remova o vínculo.' },
+  { pattern: /exclusive capture cannot be shared/i, copy: 'Imóveis com captação exclusiva não podem ser compartilhados no portfólio de parceiros.' },
 ];
 
 function statusFallback(status?: number): string | null {

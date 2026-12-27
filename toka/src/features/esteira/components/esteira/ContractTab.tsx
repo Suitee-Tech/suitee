@@ -2,7 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
-import { AlertCircle, Check, CheckCircle2, ChevronsUpDown, Clock, CreditCard, Download, Eye, ExternalLink, FileCheck, FileSignature, FileText, Loader2, Lock, Maximize2, Minimize2, Pencil, Plus, RefreshCw, Send, SlidersHorizontal, User, UserPlus, X } from "lucide-react";
+import { AlertCircle, ArrowLeft, ArrowRight, Check, CheckCircle2, ChevronsUpDown, Clock, CreditCard, Download, Eye, ExternalLink, FileCheck, FileSignature, FileText, Loader2, Lock, Maximize2, Minimize2, Pencil, Percent, Plus, RefreshCw, Send, ShieldCheck, SlidersHorizontal, User, UserPlus, X } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
 import { logger } from "../../../../lib/logger";
@@ -23,22 +23,21 @@ import { contractService } from "../../../../shared/services/contract.service";
 import type { Contract, CreateContractRequest, SendForSignatureRequest } from "../../../../shared/contracts/types";
 import {
   canHaveSignedDocument,
+  resolveEffectiveSignerStatus,
   selectPrimaryEsteiraContract,
   sortContractsNewestFirst,
 } from "../../../../shared/contracts/contractSelection";
+import { formatGuaranteeStatusLabel } from "../../../../shared/components/contracts/ContractGuaranteeCard";
 import { SignatureStatusBadge } from "../../../../shared/components/signature/SignatureStatusBadge";
 import { SignedDocumentsSection } from "../../../../shared/components/signature/SignedDocumentsSection";
 import { SendForSignatureModal, type SignerPatch } from "../../../../shared/components/signature/SendForSignatureModal";
 import { rentalChargeConfigService } from "../../../../shared/services/rentalChargeConfig.service";
-import { saleBillingPlanService, SaleBillingPlanDraft } from "../../../../shared/services/saleBillingPlan.service";
-import { tenantFinancialSettingsService } from "../../../../shared/services/tenantFinancialSettings.service";
 import { settingsService } from "../../../../shared/services/settings.service";
 import { BillingPlanWizard } from "../../../../shared/components/BillingPlanWizard";
 import { propertyService, PropertyDTO } from "../../../../shared/services/property.service";
 import type { BrokerDTO } from "../../../../shared/services/broker.service";
 import { resolveBrokersByIds } from "../../../../shared/utils/brokerLookup";
 import { templateService, ContractTemplate } from "../../../../shared/services/template.service";
-import type { FirstChargeType } from "../../../../shared/rentals/types";
 import { unwrapApiData } from "../../../../shared/services/api";
 import { notifyApiError } from "../../../../shared/services/errorToast";
 import {
@@ -49,7 +48,7 @@ import {
 } from "../../../../shared/utils/docx";
 import { classifyContractTemplate, sortTemplatesByPriority } from "../../../../shared/utils/contractTemplateMeta";
 import { formatPhoneBR } from "../../../../shared/utils/masks";
-import { formatDateISOBRT, formatISODateBR } from "../../../../shared/utils/format";
+import { formatISODateBR } from "../../../../shared/utils/format";
 import { SuperDocEditor, SuperDocRef } from "@superdoc-dev/react";
 import "@superdoc-dev/react/style.css";
 import {
@@ -66,21 +65,29 @@ import { ContractSignatureSection } from "./ContractSignatureSection";
 import { fetchContractOperationalData } from "../../../../shared/contracts/contractOperationalData";
 import { buildContractVariableData } from "../../../../shared/utils/contractVariableData";
 import { useContractSignatureEnvelope } from "./useContractSignatureEnvelope";
-import { FinancialPlanRestricted, isRentalPreContractPlanReady, PreContractFinancialSetup } from "./PreContractFinancialSetup";
+import { useRentalPreContractPlan, useSaleBillingPlanDraft } from "./usePreContractPlan";
+import { useDealGuarantee } from "../../../../shared/hooks/useDealGuarantee";
 import { usePermissionsContext } from "../../../../shared/context/PermissionsContext";
-import {
-  addMonthsClamped,
-  DEFAULT_LEASE_TERM_MONTHS,
-  MAX_LEASE_TERM_MONTHS,
-  MIN_LEASE_TERM_MONTHS,
-  wholeMonthsBetween,
-} from "../../../../shared/lib/finance/rentalProration";
-import {
-  type CachedRentalPreContractPlan,
-  rentalPlanCacheKey as buildRentalPlanCacheKey,
-} from "../../../../shared/lib/finance/preContractPlanCache";
+import type { NavigateEsteiraTab } from "./tabs";
 
-type TabType = "proposta" | "partes" | "documentacao" | "analise" | "contrato" | "financeiro";
+type SignatureStepId = "minuta" | "assinantes";
+type StepBadgeTone = "ok" | "warning" | "critical" | "info" | "muted";
+
+interface SignatureStepMeta {
+  id: SignatureStepId;
+  label: string;
+  badge: string;
+  tone: StepBadgeTone;
+  complete: boolean;
+}
+
+const STEP_BADGE_CLASS: Record<StepBadgeTone, string> = {
+  ok: "border-status-ok/25 bg-status-ok-soft text-status-ok",
+  warning: "border-status-warning/30 bg-status-warning-soft text-status-warning",
+  critical: "border-status-critical/30 bg-status-critical-soft text-status-critical",
+  info: "border-primary/25 bg-primary/10 text-primary",
+  muted: "border-border bg-muted text-muted-foreground",
+};
 
 /**
  * Texto do botão desabilitado por plano financeiro incompleto.
@@ -99,18 +106,6 @@ function financialReadyBlockedHint(canSeeFinancialPlan: boolean, dealType?: Deal
 }
 
 
-
-const isValidISODate = (value: string): boolean =>
-  Boolean(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`));
-
-const defaultFirstChargeDateFor = (startDate: string, dueDay: number): string => {
-  if (!isValidISODate(startDate)) return "";
-  const start = new Date(`${startDate}T00:00:00Z`);
-  const safeDueDay = Math.min(28, Math.max(1, dueDay));
-  const target = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), safeDueDay));
-  if (start.getUTCDate() > safeDueDay) target.setUTCMonth(target.getUTCMonth() + 1);
-  return target.toISOString().slice(0, 10);
-};
 
 const ROLE_LABEL: Record<string, string> = {
   tenant: "Inquilino",
@@ -145,7 +140,7 @@ export function ContractTab({
 }: {
   dealDetails: DealDTO | null;
   onRefresh: () => void;
-  onGoToTab: (t: TabType) => void;
+  onGoToTab: NavigateEsteiraTab;
 }) {
   const { createContractFromDeal } = useDealContractMutationsContext();
   const { inviteSigner } = useDealsContext();
@@ -157,6 +152,8 @@ export function ContractTab({
   const [email, setEmail] = useState("");
   const [role, setRole] = useState(dealDetails?.type === "SALE" ? "comprador" : "inquilino");
   const [isFullScreen, setIsFullScreen] = useState(false);
+  const guaranteeQuery = useDealGuarantee(dealDetails?.id, dealDetails?.type === "RENT");
+  const activeGuarantee = guaranteeQuery.data?.active ?? null;
 
   const [buyerLead, setBuyerLead] = useState<ApiLead | null>(null);
   const [sellerLead, setSellerLead] = useState<ApiLead | null>(null);
@@ -196,72 +193,28 @@ export function ContractTab({
   // A escolha é explícita: sem draft ativo o financeiro não fabrica uma
   // cobrança à vista e a UX não permite enviar a minuta para assinatura.
   const [showBillingDraftWizard, setShowBillingDraftWizard] = useState(false);
-  const [billingDraft, setBillingDraft] = useState<SaleBillingPlanDraft | null>(null);
-
-  // Carrega o draft ativo do deal (somente SALE). Re-busca sempre que o
-  // deal muda ou após o wizard salvar (via refreshBillingDraft).
-  const refreshBillingDraft = useMemo(() => {
-    return () => {
-      // O draft de recebimento é dado financeiro: sem acesso, nem busca (o
-      // endpoint exige `charges:read` e devolveria 403).
-      if (!dealDetails?.id || dealDetails?.type !== "SALE" || !canSeeFinancialPlan) {
-        setBillingDraft(null);
-        return;
-      }
-      saleBillingPlanService
-        .getDraft(dealDetails.id)
-        .then((d) => setBillingDraft(d))
-        .catch(() => setBillingDraft(null));
-    };
-  }, [dealDetails?.id, dealDetails?.type, canSeeFinancialPlan]);
-
-  useEffect(() => {
-    refreshBillingDraft();
-  }, [refreshBillingDraft]);
   const tenantId = auth?.user?.current_company_id ?? dealDetails?.tenant_id ?? "no-tenant";
-  const todayDate = formatDateISOBRT();
-  const rentalPlanCacheKey = useMemo(
-    () => buildRentalPlanCacheKey(dealDetails?.id, tenantId),
-    [dealDetails?.id, tenantId],
+  const { billingDraft, refreshBillingDraft } = useSaleBillingPlanDraft(
+    dealDetails,
+    tenantId,
+    canSeeFinancialPlan,
   );
-  const cachedRentalPlan = dealDetails?.id
-    ? queryClient.getQueryData<CachedRentalPreContractPlan>(rentalPlanCacheKey)
-    : undefined;
-  // Prazo do contrato em meses: é ele que dirige o término (o antigo 30 fixo
-  // virou campo). `addMonthsClamped` ancora no último dia do mês alvo — sem
-  // isso 31/08 + 30 meses vazava para 03/03 e o residual do último aluguel
-  // cobrava dias que não existem no contrato.
-  const [rentalStartDate, setRentalStartDate] = useState<string>(cachedRentalPlan?.startDate ?? todayDate);
-  const [rentalTermMonths, setRentalTermMonths] = useState<number>(
-    cachedRentalPlan?.termMonths ?? DEFAULT_LEASE_TERM_MONTHS,
-  );
-  const [rentalEndDate, setRentalEndDate] = useState<string>(
-    () => cachedRentalPlan?.endDate ?? addMonthsClamped(todayDate, DEFAULT_LEASE_TERM_MONTHS),
-  );
-  // Enquanto o usuário não editar o TÉRMINO à mão, ele acompanha o prazo. Ao
-  // editar direto, o prazo passa a ser derivado das datas (meses inteiros) e o
-  // excedente aparece como residual no último aluguel.
-  const rentalEndUserEdited = useRef(Boolean(cachedRentalPlan?.endDate));
-  const dueDayUserEdited = useRef(Boolean(cachedRentalPlan?.defaultDueDay));
-  // Prazo escolhido à mão (ou já gravado no rascunho) não é sobrescrito pelo
-  // padrão da imobiliária, que chega depois na query de parâmetros.
-  const termUserEdited = useRef(Boolean(cachedRentalPlan?.termMonths));
-  const firstChargeDateUserEdited = useRef(Boolean(cachedRentalPlan?.firstChargeDate));
-  const [defaultDueDay, setDefaultDueDay] = useState<number>(cachedRentalPlan?.defaultDueDay ?? 7);
-  const [firstChargeType, setFirstChargeType] = useState<FirstChargeType>(
-    cachedRentalPlan?.firstChargeType ?? "same_month_pro_rata",
-  );
-  const [firstChargeDate, setFirstChargeDate] = useState<string>(
-    () => cachedRentalPlan?.firstChargeDate ?? defaultFirstChargeDateFor(todayDate, 7),
-  );
-
-  const financialSettingsQuery = useQuery({
-    queryKey: ["financial-settings", tenantId],
-    queryFn: () => tenantFinancialSettingsService.get(),
-    // Sem acesso financeiro a consulta nem sai: o servidor responderia 403 e a
-    // tela ficaria com um erro de rede que o usuário não pode resolver.
-    enabled: Boolean(dealDetails?.id) && canSeeFinancialPlan,
-    staleTime: 5 * 60_000,
+  const {
+    rentalStartDate,
+    rentalEndDate,
+    computedEndDate,
+    firstChargeType,
+    firstChargeDate,
+    defaultDueDay,
+    effectiveAdminFeePct,
+    rentalPlanCacheKey,
+    rentalFinancialReady,
+    financialSettingsQuery,
+    applyContractConfig,
+  } = useRentalPreContractPlan({
+    dealDetails,
+    tenantId,
+    canSeeFinancialPlan,
   });
 
   const companySettingsQuery = useQuery({
@@ -294,61 +247,6 @@ export function ContractTab({
     enabled: Boolean(dealDetails?.id) && (canReadCharges || canInspectRentals),
     staleTime: 60_000,
   });
-
-  const computedEndDate = addMonthsClamped(rentalStartDate, rentalTermMonths);
-
-  useEffect(() => {
-    if (rentalEndUserEdited.current) return;
-    if (!computedEndDate) return;
-    setRentalEndDate(computedEndDate);
-  }, [computedEndDate]);
-
-  useEffect(() => {
-    const configuredDay = financialSettingsQuery.data?.default_due_day;
-    if (!configuredDay || dueDayUserEdited.current) return;
-    setDefaultDueDay(Math.min(28, Math.max(1, configuredDay)));
-  }, [financialSettingsQuery.data?.default_due_day]);
-
-  // Prazo padrão da imobiliária (Configurações financeiras → Padrões). Vale
-  // como sugestão inicial: quem já mexeu no prazo ou tem rascunho mantém o que
-  // escolheu.
-  const configuredTermMonths = financialSettingsQuery.data?.default_lease_term_months;
-  useEffect(() => {
-    if (termUserEdited.current) return;
-    if (!configuredTermMonths || configuredTermMonths < MIN_LEASE_TERM_MONTHS) return;
-    const months = Math.min(MAX_LEASE_TERM_MONTHS, configuredTermMonths);
-    setRentalTermMonths(months);
-    const derived = addMonthsClamped(rentalStartDate, months);
-    if (derived) setRentalEndDate(derived);
-  }, [configuredTermMonths, rentalStartDate]);
-
-  useEffect(() => {
-    if (firstChargeDateUserEdited.current) return;
-    setFirstChargeDate(defaultFirstChargeDateFor(rentalStartDate, defaultDueDay));
-  }, [rentalStartDate, defaultDueDay]);
-
-  useEffect(() => {
-    if (!dealDetails?.id || dealDetails.type !== "RENT") return;
-    queryClient.setQueryData<CachedRentalPreContractPlan>(rentalPlanCacheKey, {
-      startDate: rentalStartDate,
-      endDate: rentalEndDate,
-      firstChargeType,
-      firstChargeDate,
-      defaultDueDay,
-      termMonths: rentalTermMonths,
-    });
-  }, [
-    dealDetails?.id,
-    dealDetails?.type,
-    defaultDueDay,
-    firstChargeDate,
-    firstChargeType,
-    queryClient,
-    rentalEndDate,
-    rentalTermMonths,
-    rentalPlanCacheKey,
-    rentalStartDate,
-  ]);
 
   useEffect(() => {
     if (!dealDetails) return;
@@ -474,6 +372,8 @@ export function ContractTab({
   const [generating, setGenerating] = useState(false);
   const [regenerating, setRegenerating] = useState(false);
   const [preparingRegeneration, setPreparingRegeneration] = useState(false);
+  const [activeStep, setActiveStep] = useState<SignatureStepId>("minuta");
+  const stepInitializedForDealRef = useRef<string | null>(null);
   const generationBusy = useRef(false);
   const [templates, setTemplates] = useState<ContractTemplate[]>([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>("");
@@ -568,52 +468,6 @@ export function ContractTab({
     Boolean(billingDraft) && billingDraft!.total_amount_cents === Math.round(effectiveSaleDraftAmount * 100);
   const amendedSaleDraftMismatch =
     isAmendmentContract && dealDetails?.type === "SALE" && Boolean(billingDraft) && !saleDraftCurrent;
-  const rentalPreContractPlan = {
-    startDate: rentalStartDate,
-    endDate: rentalEndDate,
-    suggestedEndDate: computedEndDate,
-    firstChargeType,
-    firstChargeDate,
-    defaultDueDay,
-    termMonths: rentalTermMonths,
-    adminFeePct: financialSettingsQuery.data?.admin_fee_pct,
-    // Mudar o início recalcula o término pelo prazo vigente; mudar o prazo
-    // recalcula o término; editar o término à mão recalcula o prazo (meses
-    // inteiros). As três pontas nunca ficam incoerentes entre si.
-    onStartDateChange: (value: string) => {
-      rentalEndUserEdited.current = false;
-      setRentalStartDate(value);
-      const derived = addMonthsClamped(value, rentalTermMonths);
-      if (derived) setRentalEndDate(derived);
-    },
-    onTermMonthsChange: (value: number) => {
-      const months = Number.isFinite(value)
-        ? Math.min(MAX_LEASE_TERM_MONTHS, Math.max(MIN_LEASE_TERM_MONTHS, Math.trunc(value)))
-        : DEFAULT_LEASE_TERM_MONTHS;
-      termUserEdited.current = true;
-      rentalEndUserEdited.current = false;
-      setRentalTermMonths(months);
-      const derived = addMonthsClamped(rentalStartDate, months);
-      if (derived) setRentalEndDate(derived);
-    },
-    onEndDateChange: (value: string) => {
-      termUserEdited.current = true;
-      rentalEndUserEdited.current = true;
-      setRentalEndDate(value);
-      const months = wholeMonthsBetween(rentalStartDate, value);
-      if (months >= MIN_LEASE_TERM_MONTHS) setRentalTermMonths(Math.min(MAX_LEASE_TERM_MONTHS, months));
-    },
-    onFirstChargeTypeChange: setFirstChargeType,
-    onFirstChargeDateChange: (value: string) => {
-      firstChargeDateUserEdited.current = true;
-      setFirstChargeDate(value);
-    },
-    onDefaultDueDayChange: (value: number) => {
-      dueDayUserEdited.current = true;
-      setDefaultDueDay(Number.isFinite(value) ? value : 0);
-    },
-  };
-  const rentalFinancialReady = isRentalPreContractPlanReady(rentalPreContractPlan);
   const financialReady = dealDetails?.type === "SALE" ? saleDraftCurrent : rentalFinancialReady;
 
   const isMultiParty = !!(flags.multiPartyUI && parties.length > 0);
@@ -675,23 +529,46 @@ export function ContractTab({
   useEffect(() => {
     if (!dealDetails?.id) return;
     setLoadingContract(true);
+    let cancelled = false;
     contractService
       .listByDeal(dealDetails.id)
       .then((contracts) => {
+        if (cancelled) return;
         const sorted = sortContractsNewestFirst(contracts ?? []);
         setDealContracts(sorted);
+        const nextContract = sorted[0] ? selectPrimaryEsteiraContract(sorted) : null;
         setContract((prev) =>
           prev
-            ? sorted.find((item) => item.id === prev.id) ?? selectPrimaryEsteiraContract(sorted)
-            : selectPrimaryEsteiraContract(sorted),
+            ? sorted.find((item) => item.id === prev.id) ?? nextContract
+            : nextContract,
         );
+        if (stepInitializedForDealRef.current !== dealDetails.id) {
+          stepInitializedForDealRef.current = dealDetails.id;
+          setActiveStep("minuta");
+        }
       })
       .catch(() => {
+        if (cancelled) return;
         setDealContracts([]);
         setContract(null);
+        if (stepInitializedForDealRef.current !== dealDetails.id) {
+          stepInitializedForDealRef.current = dealDetails.id;
+          setActiveStep("minuta");
+        }
       })
-      .finally(() => setLoadingContract(false));
-  }, [dealDetails?.id]);
+      .finally(() => {
+        if (!cancelled) setLoadingContract(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [dealDetails?.id, dealDetails?.type]);
+
+  useEffect(() => {
+    if (regenerating) {
+      setActiveStep("minuta");
+    }
+  }, [regenerating]);
 
   const signatureEnvelope = useContractSignatureEnvelope({
     contract,
@@ -726,16 +603,17 @@ export function ContractTab({
     try {
       if (dealDetails?.type === "RENT") {
         const config = await rentalChargeConfigService.getByContractId(contract.id);
-        rentalEndUserEdited.current = true;
-        firstChargeDateUserEdited.current = true;
-        dueDayUserEdited.current = true;
-        setRentalStartDate(contract.start_date.slice(0, 10));
-        setRentalEndDate(contract.end_date?.slice(0, 10) || "");
-        if (config) {
-          setFirstChargeDate(config.first_charge_date.slice(0, 10));
-          setFirstChargeType(config.first_charge_type);
-          setDefaultDueDay(config.default_due_day);
-        }
+        applyContractConfig({
+          startDate: contract.start_date.slice(0, 10),
+          endDate: contract.end_date?.slice(0, 10) || "",
+          firstChargeDate: config?.first_charge_date.slice(0, 10),
+          firstChargeType: config?.first_charge_type,
+          defaultDueDay: config?.default_due_day,
+          adminFeePercent:
+            config?.admin_fee_configured || (config?.admin_fee_percent ?? 0) > 0
+              ? config?.admin_fee_percent
+              : undefined,
+        });
       }
       setShowPreview(false);
       setPreviewFile(null);
@@ -778,6 +656,7 @@ export function ContractTab({
       firstChargeType,
       defaultDueDay,
       contract,
+      guarantee: activeGuarantee ?? contract?.guarantee ?? null,
       preferContractDates: !!contract && !regenerating,
       company: currentCompany,
       companySettings: companySettingsQuery.data ?? null,
@@ -787,6 +666,7 @@ export function ContractTab({
         dealDetails?.type === "RENT"
           ? (financialSettingsQuery.data?.default_commission_pct_rent ?? 100)
           : (financialSettingsQuery.data?.default_commission_pct_sale ?? 6),
+      planAdminFeePct: effectiveAdminFeePct,
       rentalChargeConfig: contractOperationalQuery.data?.rentalChargeConfig ?? null,
       utilityAccounts: contractOperationalQuery.data?.utilityAccounts ?? null,
       entryInspection: contractOperationalQuery.data?.entryInspection ?? null,
@@ -964,6 +844,12 @@ export function ContractTab({
         end_date: endDateIso,
         type: dealDetails.type === "SALE" ? "venda" : "locacao",
         property_title: property?.title || "",
+        ...(isRentalDeal &&
+        activeGuarantee?.type === "CAUCAO" &&
+        activeGuarantee.subtype === "DINHEIRO" &&
+        activeGuarantee.total_amount_cents > 0
+          ? { security_deposit: activeGuarantee.total_amount_cents / 100 }
+          : {}),
       };
 
       const created = regenerating && contract
@@ -986,24 +872,85 @@ export function ContractTab({
             first_charge_type: firstChargeType,
             default_due_day: defaultDueDay,
             monthly_amount: dealDetails.value || 0,
+            ...(effectiveAdminFeePct !== undefined ? { admin_fee_percent: effectiveAdminFeePct } : {}),
           };
           try {
+            let savedConfigId: string | null = null;
+            let savedBundledItems: Array<{
+              key: string;
+              description: string;
+              amount_cents: number;
+              enabled: boolean;
+              apply_pro_rata?: boolean;
+            }> = [];
             if (regenerating) {
-              const existingCfg = await rentalChargeConfigService.getByContractId(created.id).catch(() => null);
+              const existingCfg = await rentalChargeConfigService.getByContractId(created.id).catch((err: unknown) => {
+                const status = (err as { response?: { status?: number } })?.response?.status;
+                if (status === 404) return null;
+                throw err;
+              });
               if (!existingCfg) {
-                await rentalChargeConfigService.create(rentalConfigPayload);
+                const res = await rentalChargeConfigService.create(rentalConfigPayload);
+                savedConfigId = res.config.id;
+                savedBundledItems = res.config.bundled_items ?? [];
               } else if (!existingCfg.first_charge_paid) {
-                await rentalChargeConfigService.update(existingCfg.id, {
+                const updatedCfg = await rentalChargeConfigService.update(existingCfg.id, {
                   first_charge_date: rentalConfigPayload.first_charge_date,
                   default_due_day: rentalConfigPayload.default_due_day,
                   first_charge_type: rentalConfigPayload.first_charge_type,
                   start_date: rentalConfigPayload.start_date,
                   end_date: rentalConfigPayload.end_date,
                   monthly_amount: rentalConfigPayload.monthly_amount,
+                  ...(effectiveAdminFeePct !== undefined ? { admin_fee_percent: effectiveAdminFeePct } : {}),
                 });
+                savedConfigId = updatedCfg.id;
+                savedBundledItems = updatedCfg.bundled_items ?? existingCfg.bundled_items ?? [];
+              } else {
+                toast.warning("A primeira cobrança já foi paga; os itens da garantia no boleto não foram alterados automaticamente.");
               }
             } else {
-              await rentalChargeConfigService.create(rentalConfigPayload);
+              const res = await rentalChargeConfigService.create(rentalConfigPayload);
+              savedConfigId = res.config.id;
+              savedBundledItems = res.config.bundled_items ?? [];
+            }
+            if (savedConfigId) {
+              const guaranteeItemKeys = new Set(["seguro_fianca", "garantia_digital", "carta_fianca_bancaria"]);
+              const filtered = savedBundledItems.filter((item) => !guaranteeItemKeys.has(item.key));
+              const hadGuaranteeItem = filtered.length !== savedBundledItems.length;
+              const shouldBillInSlip =
+                activeGuarantee &&
+                activeGuarantee.charge_monthly &&
+                activeGuarantee.billing_channel === "BOLETO" &&
+                activeGuarantee.installment_cents > 0 &&
+                (activeGuarantee.type === "SEGURO_FIANCA" ||
+                  activeGuarantee.type === "GARANTIA_DIGITAL" ||
+                  activeGuarantee.type === "CARTA_FIANCA_BANCARIA");
+              if (shouldBillInSlip) {
+                const itemKey =
+                  activeGuarantee.type === "SEGURO_FIANCA"
+                    ? "seguro_fianca"
+                    : activeGuarantee.type === "GARANTIA_DIGITAL"
+                      ? "garantia_digital"
+                      : "carta_fianca_bancaria";
+                const itemDesc =
+                  activeGuarantee.type === "SEGURO_FIANCA"
+                    ? "Seguro-fiança"
+                    : activeGuarantee.type === "GARANTIA_DIGITAL"
+                      ? "Garantia digital"
+                      : "Carta fiança bancária";
+                await rentalChargeConfigService.updateBundledItems(savedConfigId, [
+                  ...filtered,
+                  {
+                    key: itemKey,
+                    description: itemDesc,
+                    amount_cents: activeGuarantee.installment_cents,
+                    enabled: true,
+                    apply_pro_rata: false,
+                  },
+                ]);
+              } else if (hadGuaranteeItem) {
+                await rentalChargeConfigService.updateBundledItems(savedConfigId, filtered);
+              }
             }
             queryClient.removeQueries({ queryKey: rentalPlanCacheKey });
             queryClient.invalidateQueries({ queryKey: ["financial-preview"] });
@@ -1175,6 +1122,165 @@ export function ContractTab({
     return () => clearTimeout(timer);
   }, [searchLeadTerm, leadComboOpen]);
 
+  const isRentalDeal = dealDetails?.type === "RENT";
+  const envelopeSignerById = useMemo(() => {
+    const map = new Map<string, NonNullable<typeof envelope>["signers"][number]>();
+    for (const s of envelope?.signers ?? []) {
+      if (s.signer_id) map.set(s.signer_id, s);
+    }
+    return map;
+  }, [envelope?.signers]);
+  const envelopeSignerByEmail = useMemo(() => {
+    const map = new Map<string, NonNullable<typeof envelope>["signers"][number]>();
+    for (const s of envelope?.signers ?? []) {
+      if (s.email) map.set(s.email.toLowerCase(), s);
+    }
+    return map;
+  }, [envelope?.signers]);
+  const signedSignersCount = useMemo(
+    () =>
+      signers.filter((signer) => {
+        const envSigner =
+          (signer.id ? envelopeSignerById.get(signer.id) : undefined) ??
+          (signer.email ? envelopeSignerByEmail.get(signer.email.toLowerCase()) : undefined);
+        return resolveEffectiveSignerStatus(signer, envSigner, contract) === "SIGNED";
+      }).length,
+    [signers, envelopeSignerById, envelopeSignerByEmail, contract],
+  );
+
+  const guaranteeStepBadge: { badge: string; tone: StepBadgeTone; complete: boolean } = !activeGuarantee
+    ? { badge: "Pendente", tone: "warning", complete: false }
+    : activeGuarantee.workflow_status === "GARANTIA_ATIVA"
+      ? { badge: "Ativa", tone: "ok", complete: true }
+      : {
+          badge: formatGuaranteeStatusLabel(activeGuarantee.workflow_status),
+          tone:
+            activeGuarantee.workflow_status === "APROVADA"
+              ? "ok"
+              : activeGuarantee.workflow_status === "RECUSADA" || activeGuarantee.workflow_status === "GARANTIA_DESCOBERTA"
+                ? "critical"
+                : "warning",
+          complete: activeGuarantee.workflow_status === "APROVADA",
+        };
+
+  const financialStepBadge: { badge: string; tone: StepBadgeTone; complete: boolean } = isLoadingPermissions
+    ? { badge: "Verificando", tone: "muted", complete: false }
+    : !canSeeFinancialPlan
+      ? { badge: "Restrito", tone: "muted", complete: false }
+      : financialReady
+        ? { badge: "Pronto", tone: "ok", complete: true }
+        : { badge: "Pendente", tone: "warning", complete: false };
+
+  const draftStepBadge: { badge: string; tone: StepBadgeTone; complete: boolean } = regenerating
+    ? { badge: "Regerando", tone: "warning", complete: false }
+    : contractSigned
+      ? { badge: "Assinado", tone: "ok", complete: true }
+      : contract
+        ? { badge: "Gerada", tone: "ok", complete: true }
+        : showPreview
+          ? { badge: "Prévia", tone: "info", complete: false }
+          : { badge: "Não gerada", tone: "muted", complete: false };
+
+  const envelopeIsActive = envelope?.status === "RUNNING" || envelope?.status === "PARTIALLY_SIGNED";
+  const signersStepBadge: { badge: string; tone: StepBadgeTone; complete: boolean } =
+    signers.length === 0
+      ? { badge: "0 pessoas", tone: "warning", complete: false }
+      : contractSigned || signedSignersCount === signers.length
+        ? { badge: `${signedSignersCount}/${signers.length} OK`, tone: "ok", complete: true }
+        : envelopeIsActive
+          ? { badge: `${signedSignersCount}/${signers.length}`, tone: "warning", complete: false }
+          : {
+              badge: `${signers.length} ${signers.length === 1 ? "pessoa" : "pessoas"}`,
+              tone: "muted",
+              complete: false,
+            };
+
+  const dealParticipations = dealDetails?.broker_participations ?? [];
+  const commissionSplitSum = dealParticipations.reduce((sum, p) => sum + (p.percentage ?? 0), 0);
+  const commissionSplitInvalid = dealParticipations.length > 0 && Math.abs(commissionSplitSum - 100) >= 0.02;
+  const effectiveCommissionPct =
+    dealDetails?.commission && dealDetails.commission > 0
+      ? dealDetails.commission
+      : isRentalDeal
+        ? (financialSettingsQuery.data?.default_commission_pct_rent ?? 100)
+        : (financialSettingsQuery.data?.default_commission_pct_sale ?? 6);
+  const commissionBadge: { badge: string; tone: StepBadgeTone } = commissionSplitInvalid
+    ? { badge: "Revisar rateio", tone: "warning" }
+    : dealParticipations.length > 0 || (dealDetails?.commission ?? 0) > 0
+      ? { badge: `${effectiveCommissionPct}%`, tone: "ok" }
+      : { badge: `Padrão ${effectiveCommissionPct}%`, tone: "muted" };
+
+  const visibleSteps: SignatureStepMeta[] = useMemo(() => {
+    const list: SignatureStepMeta[] = [
+      { id: "minuta", label: "Minuta & Contrato", ...draftStepBadge },
+    ];
+    if (!regenerating) {
+      list.push({ id: "assinantes", label: "Assinantes & Envio", ...signersStepBadge });
+    }
+    return list;
+  }, [
+    regenerating,
+    draftStepBadge.badge,
+    draftStepBadge.tone,
+    draftStepBadge.complete,
+    signersStepBadge.badge,
+    signersStepBadge.tone,
+    signersStepBadge.complete,
+  ]);
+
+  const effectiveStep: SignatureStepId = visibleSteps.some((step) => step.id === activeStep)
+    ? activeStep
+    : visibleSteps[0].id;
+  const activeStepIndex = visibleSteps.findIndex((step) => step.id === effectiveStep);
+  const prevStep = activeStepIndex > 0 ? visibleSteps[activeStepIndex - 1] : null;
+  const nextStep = activeStepIndex >= 0 && activeStepIndex < visibleSteps.length - 1
+    ? visibleSteps[activeStepIndex + 1]
+    : null;
+
+  const renderStepFooter = () => {
+    if (!prevStep && !nextStep) return null;
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3.5">
+        {prevStep ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => setActiveStep(prevStep.id)}
+            className="gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground"
+          >
+            <ArrowLeft className="size-3.5" aria-hidden="true" />
+            {prevStep.label}
+          </Button>
+        ) : (
+          <span />
+        )}
+        {nextStep && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setActiveStep(nextStep.id)}
+            className="gap-1.5 text-xs font-semibold"
+          >
+            Próxima etapa: {nextStep.label}
+            <ArrowRight className="size-3.5" aria-hidden="true" />
+          </Button>
+        )}
+      </div>
+    );
+  };
+
+  const handleStepKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, idx: number) => {
+    if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+    event.preventDefault();
+    const delta = event.key === "ArrowRight" ? 1 : -1;
+    const nextIdx = (idx + delta + visibleSteps.length) % visibleSteps.length;
+    const nextId = visibleSteps[nextIdx].id;
+    setActiveStep(nextId);
+    document.getElementById(`signature-step-tab-${nextId}`)?.focus();
+  };
+
   if (loadingContract) {
     return (
       <div className="flex items-center justify-center py-16 text-muted-foreground">
@@ -1184,9 +1290,9 @@ export function ContractTab({
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {isMultiParty && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-2.5">
           <RequirementCard
             eyebrow="Partes"
             status={missingPrimaries ? "Primários pendentes" : "Primários OK"}
@@ -1242,678 +1348,806 @@ export function ContractTab({
         </div>
       )}
 
-      {!contract || regenerating ? (
-        <div className="bg-card p-6 rounded-2xl border border-border shadow-sm">
-          <div className="flex items-start gap-4 mb-5">
-            <div className="w-14 h-14 bg-primary/10 rounded-2xl flex items-center justify-center flex-shrink-0">
-              <FileText className="w-7 h-7 text-primary" />
-            </div>
-            <div>
-              <h3 className="font-bold text-foreground text-lg">{regenerating ? "Regerar contrato" : "Gerar Contrato"}</h3>
-              <p className="text-sm text-muted-foreground mt-1">Selecione o template e gere o contrato automaticamente com os dados da esteira.</p>
-              {regenerating && <p className="text-sm text-muted-foreground mt-2">Revise a nova minuta antes de salvar. A versão anterior ficará no histórico do mesmo contrato. A vigência e o plano financeiro serão preservados.</p>}
-            </div>
-          </div>
-
-          <div className="mb-5">
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-              <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Template</label>
-              {templates.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {canWriteTemplates && selectedTemplateId && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
-                      onClick={() => {
-                        setEditingTemplateId(selectedTemplateId);
-                        setCreatingTemplate(true);
-                      }}
-                    >
-                      <Pencil className="w-3.5 h-3.5" /> Editar modelo
-                    </Button>
-                  )}
-                  {canWriteTemplates && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      className="h-7 px-2 text-xs text-primary hover:text-primary"
-                      onClick={() => {
-                        setEditingTemplateId(undefined);
-                        setCreatingTemplate(true);
-                      }}
-                    >
-                      <Plus className="w-3.5 h-3.5" /> Novo modelo
-                    </Button>
-                  )}
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant="ghost"
-                    className="size-7 text-muted-foreground hover:text-foreground"
-                    title="Atualizar lista de modelos"
-                    aria-label="Atualizar lista de modelos"
-                    onClick={() => void loadTemplates()}
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                  </Button>
-                </div>
-              )}
-            </div>
-            {templates.length === 0 ? (
-              <div className="p-4 border border-border rounded-lg bg-muted/40 space-y-3">
-                <p className="text-sm text-muted-foreground">
-                  <span className="font-medium text-foreground">Nenhum modelo de contrato cadastrado.</span>{" "}
-                  Sem um modelo não há minuta para gerar nem enviar para assinatura.
-                </p>
-                {canWriteTemplates ? (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={() => {
-                        setEditingTemplateId(undefined);
-                        setCreatingTemplate(true);
-                      }}
-                    >
-                      <Plus className="w-4 h-4" /> Criar modelo de contrato
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => void loadTemplates()}
-                    >
-                      <RefreshCw className="w-4 h-4" /> Já criei — atualizar lista
-                    </Button>
-                    <span className="text-xs text-muted-foreground">
-                      O editor de modelos abre aqui mesmo; o negócio continua aberto atrás.
-                    </span>
-                  </div>
-                ) : (
-                  <p className="text-sm text-muted-foreground">
-                    Peça a um administrador ou gestor para cadastrar o modelo em{" "}
-                    <span className="font-medium text-foreground">Modelos de Contrato</span> — criar
-                    modelo exige a permissão de editar modelos.
-                  </p>
+      {visibleSteps.length > 1 && (
+        <div
+          role="tablist"
+          aria-label="Etapas da assinatura"
+          className={clsx(
+            "grid gap-1.5 rounded-2xl border border-border bg-card p-1.5 shadow-sm",
+            visibleSteps.length === 4
+              ? "grid-cols-2 sm:grid-cols-4"
+              : visibleSteps.length === 3
+                ? "grid-cols-1 sm:grid-cols-3"
+                : "grid-cols-2",
+          )}
+        >
+          {visibleSteps.map((step, index) => {
+            const selected = step.id === effectiveStep;
+            return (
+              <button
+                key={step.id}
+                id={`signature-step-tab-${step.id}`}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                aria-controls={`signature-step-panel-${step.id}`}
+                tabIndex={selected ? 0 : -1}
+                onClick={() => setActiveStep(step.id)}
+                onKeyDown={(event) => handleStepKeyDown(event, index)}
+                className={clsx(
+                  "flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30",
+                  selected
+                    ? "border-primary/40 bg-primary/10 shadow-xs"
+                    : "border-transparent bg-transparent hover:bg-muted/60",
                 )}
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {orderedTemplates.map((t) => {
-                  const selected = selectedTemplateId === t.id;
-                  const varCount = t.variables?.length ?? 0;
-                  const templateKind = classifyContractTemplate(t).label;
-                  return (
-                    <button
-                      key={t.id}
-                      type="button"
-                      onClick={() => {
-                        if (selected) return;
-                        selectTemplate(t.id);
-                      }}
-                      className={clsx(
-                        "p-3.5 rounded-xl border-2 text-left transition-all text-sm flex flex-col gap-1",
-                        selected
-                          ? "border-primary bg-primary/10 text-primary"
-                          : "border-border bg-card text-foreground hover:border-primary/40 hover:bg-muted/30",
-                      )}
-                    >
-                      <div className="flex items-center justify-between gap-2 w-full">
-                        <span className="inline-flex items-center gap-1.5 font-semibold min-w-0 truncate">
-                          <FileText className="w-4 h-4 shrink-0" />
-                          <span className="truncate">{t.name}</span>
-                        </span>
-                        <span className="inline-flex items-center gap-1 shrink-0">
-                          {templateKind && (
-                            <span className="text-micro font-semibold px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
-                              {templateKind}
-                            </span>
-                          )}
-                          <span
-                            className={clsx(
-                              "text-caption font-medium px-1.5 py-0.5 rounded",
-                              selected ? "bg-primary/15 text-primary" : "bg-muted text-muted-foreground",
-                            )}
-                          >
-                            {varCount} var.
-                          </span>
-                        </span>
-                      </div>
-                      {t.description && (
-                        <span className="text-xs text-muted-foreground line-clamp-1 font-normal">
-                          {t.description}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          <div className="bg-muted rounded-xl p-4 mb-5 border border-border">
-            <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-3">Dados do Contrato</h4>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
-              <div>
-                <span className="text-muted-foreground text-xs">Tipo</span>
-                <p className="font-medium text-foreground">{dealDetails?.type === "SALE" ? "Venda" : "Locação"}</p>
-              </div>
-              <div>
-                <span className="text-muted-foreground text-xs">Valor</span>
-                <p className="font-medium text-foreground">
-                  {(
-                    (latestProposal?.status === "ACCEPTED"
-                      ? latestProposal.counter_value && latestProposal.counter_value > 0
-                        ? latestProposal.counter_value
-                        : latestProposal.value
-                      : 0) ||
-                    dealDetails?.value ||
-                    0
-                  ).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}
-                </p>
-              </div>
-              <div>
-                <span className="text-muted-foreground text-xs">Comissão</span>
-                <p className="font-medium text-foreground">
-                  {dealDetails?.commission && dealDetails.commission > 0
-                    ? dealDetails.commission
-                    : dealDetails?.type === "RENT"
-                      ? (financialSettingsQuery.data?.default_commission_pct_rent ?? 100)
-                      : (financialSettingsQuery.data?.default_commission_pct_sale ?? 6)}%
-                </p>
-              </div>
-              <div>
-                <span className="text-muted-foreground text-xs">Signatários</span>
-                <p className="font-medium text-foreground">{signers.length} pessoa(s)</p>
-              </div>
-            </div>
-            {signers.length === 0 && (
-              <p className="text-xs text-status-warning mt-3 flex items-center gap-1">
-                <AlertCircle className="w-3.5 h-3.5" />
-                Adicione pelo menos um signatário antes de gerar o contrato.
-              </p>
-            )}
-          </div>
-
-          {dealDetails && !regenerating && (
-            isLoadingPermissions ? (
-              // Evita o "flash" do estado restrito enquanto as permissões do
-              // usuário chegam: mostrar restrição por engano é pior do que um
-              // instante de espera.
-              <div className="mb-5 flex items-center gap-2 rounded-2xl border border-border bg-card px-5 py-4 text-sm text-muted-foreground">
-                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                Verificando acesso à área financeira...
-              </div>
-            ) : canSeeFinancialPlan ? (
-              <PreContractFinancialSetup
-                deal={dealDetails}
-                latestProposal={latestProposal}
-                saleDraft={billingDraft}
-                saleDraftCurrent={saleDraftCurrent}
-                rentalPlan={dealDetails.type === "RENT" ? rentalPreContractPlan : undefined}
-                ready={financialReady}
-                onConfigureSale={() => setShowBillingDraftWizard(true)}
-                onOpenFinancialPreview={() => onGoToTab("financeiro")}
-              />
-            ) : (
-              <FinancialPlanRestricted />
-            )
-          )}
-
-          {showVariableForm && (
-            <div className="mb-5 border border-border rounded-xl bg-card overflow-hidden shadow-sm">
-              <PreviewVariableForm
-                key={`${selectedTemplateId}:${previewFormRevision}`}
-                templateVariables={previewVariableKeys}
-                autoFilledData={autoFilledData}
-                initialDraft={variableFormDraft}
-                onDraftChange={setVariableFormDraft}
-                onConfirm={handleVariableFormConfirm}
-                onCancel={() => setShowVariableForm(false)}
-              />
-            </div>
-          )}
-
-          {showPreview && previewFile && (
-            <div className={clsx("flex flex-col bg-card", isFullScreen ? "fixed inset-0 z-50 p-4 bg-muted" : "mb-5 border border-border rounded-xl h-[560px]")}>
-              <div className="flex flex-wrap justify-between items-center gap-2 px-4 py-2 border-b border-border bg-card">
-                <div className="flex items-center gap-2">
-                  <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Prévia Editável da Minuta</h4>
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={handleReopenVariableForm}
-                    className="gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
-                  >
-                    <SlidersHorizontal className="w-3.5 h-3.5" /> Revisar Variáveis
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      const url = URL.createObjectURL(previewFile);
-                      const a = document.createElement("a");
-                      a.href = url;
-                      a.download = previewFile.name;
-                      a.click();
-                      URL.revokeObjectURL(url);
-                    }}
-                    className="gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
-                  >
-                    <Download className="w-3.5 h-3.5" /> Baixar Prévia
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setIsFullScreen(!isFullScreen)}
-                    className="gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
-                  >
-                    {isFullScreen ? (
-                      <>
-                        <Minimize2 className="w-4 h-4" /> Sair da Tela Cheia
-                      </>
-                    ) : (
-                      <>
-                        <Maximize2 className="w-4 h-4" /> Tela Cheia
-                      </>
-                    )}
-                  </Button>
-                </div>
-              </div>
-              {previewIsStale && (
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-status-warning/30 bg-status-warning-soft px-4 py-2 text-xs text-status-warning">
-                  <span className="flex items-center gap-1.5">
-                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                    Os dados da negociação ou partes foram atualizados desde a geração desta prévia.
-                  </span>
-                  <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={handleRefreshPreviewVariables}>
-                    <RefreshCw className="w-3 h-3" /> Atualizar variáveis
-                  </Button>
-                </div>
-              )}
-              <SuperDocSurface
-                editorComponent={SuperDocEditor}
-                editorRef={editorRef}
-                hostId="contract-tab-preview"
-                document={previewFile}
-                user={editorUser}
-                hideToolbar={false}
-                ui={SUPERDOC_UI_CONFIG}
-                emptyMessage="O modelo selecionado gerou uma minuta em branco. Digite o texto diretamente no documento abaixo ou edite o modelo antes de finalizar."
-                className="flex-1 min-h-0"
-                stageClassName="bg-muted"
-              />
-              <div className="border-t border-border bg-muted/40 px-4 py-2 text-caption text-muted-foreground">
-                Você pode ajustar qualquer texto diretamente no documento antes de concluir abaixo.
-              </div>
-            </div>
-          )}
-
-          {flags.multiPartyUI && latestProposal && !canProceedContract && (
-            <div className="p-4 bg-status-warning-soft border border-status-warning/30 rounded-xl text-sm text-status-warning">É necessário o aceite das partes obrigatórias para gerar o contrato.</div>
-          )}
-          <div className="flex gap-3">
-            {regenerating && (
-              <Button variant="outline" disabled={generating} onClick={() => {
-                setRegenerating(false); setShowPreview(false); setPreviewFile(null); setShowVariableForm(false); setIsFullScreen(false);
-              }}>Cancelar</Button>
-            )}
-            {!showPreview ? (
-              <Button
-                variant="outline"
-                size="lg"
-                onClick={handlePreviewContract}
-                disabled={templates.length === 0 || signers.length === 0 || !canProceedContract}
-                className="flex-1 border-primary/20 bg-primary/10 font-bold text-primary hover:bg-primary/15 hover:text-primary"
               >
-                <Eye className="w-4 h-4" /> Pré-visualizar Contrato
-              </Button>
-            ) : (
-              <Button
-                size="lg"
-                onClick={handleGenerateContract}
-                loading={generating}
-                loadingText="Gerando contrato..."
-                disabled={regenerating ? !canRegenerate : !financialReady}
-                className="flex-1 font-bold"
-                title={!regenerating && !financialReady ? financialReadyBlockedHint(canSeeFinancialPlan, dealDetails?.type) : undefined}
-              >
-                <FileText className="w-4 h-4" /> {regenerating ? "Salvar nova minuta" : "Finalizar e Gerar Contrato"}
-              </Button>
-            )}
-          </div>
-        </div>
-      ) : (
-        <>
-        {dealContracts.length > 1 && (
-          <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card px-3 py-2">
-            <span className="text-xs font-semibold text-muted-foreground">Instrumentos do negócio:</span>
-            {dealContracts.map((item) => {
-              const selected = item.id === contract.id;
-              const isItemAmendment = Boolean(item.amends_contract_id?.trim());
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setContract(item)}
+                <span
+                  aria-hidden="true"
                   className={clsx(
-                    "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors",
-                    selected
-                      ? "border-primary/40 bg-primary/10 text-primary"
-                      : "border-border bg-muted/40 text-muted-foreground hover:text-foreground",
+                    "flex size-6 shrink-0 items-center justify-center rounded-full text-caption font-bold transition-colors",
+                    step.complete && !selected
+                      ? "bg-status-ok-soft text-status-ok"
+                      : selected
+                        ? "bg-primary text-primary-foreground"
+                        : "bg-muted text-muted-foreground",
                   )}
                 >
-                  <span>{isItemAmendment ? "Aditivo" : "Original"} {item.display_id || item.id.slice(0, 6)}</span>
-                  <SignatureStatusBadge kind="contract" status={item.status} size="sm" hideIcon />
-                </button>
-              );
-            })}
-          </div>
-        )}
-        <div className="bg-card p-5 rounded-2xl border border-border shadow-sm">
-          <div className="flex flex-col sm:flex-row gap-5 items-start">
-            <div className="w-14 h-14 bg-status-ok-soft rounded-2xl flex items-center justify-center flex-shrink-0">
-              <FileCheck className="w-7 h-7 text-status-ok" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-3 mb-1 flex-wrap">
-                <h3 className="font-bold text-foreground text-lg">
-                  {isAmendmentContract ? "Aditivo Gerado" : "Minuta Gerada"}
-                </h3>
-                <SignatureStatusBadge kind="contract" status={contract.status === "DRAFT" && !contract.sent_for_signature_at ? contract.status : envelope?.status ?? contract.status} hideIcon />
-              </div>
-              <p className="text-sm text-muted-foreground">
-                Contrato gerado em {formatISODateBR(contract.created_at)} usando template com dados validados na esteira.
-              </p>
-              {envelope?.status === "ERROR" && (
-                <div role="alert" className="mt-3 rounded-lg border border-status-critical/30 bg-status-critical-soft p-3 text-sm text-status-critical break-words">
-                  <p className="font-semibold">Falha no envio para assinatura</p>
-                  <p>{envelope.last_error || "O envio não foi concluído."}</p>
-                  {failedBeforeEnvelope && <p className="mt-2">Corrija a configuração indicada. Você pode regerar a minuta e enviar novamente.</p>}
-                </div>
-              )}
-              <div className="mt-3">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => navigate(`/contratos/${contract.id}`)}
-                  className="gap-1.5 text-xs font-bold"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" /> Abrir página do contrato
-                </Button>
-              </div>
-              {!contractSigned && (
-              <div className="mt-3 flex flex-wrap gap-2">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    if (!showPreview) {
-                      setIsFullScreen(false);
-                      setShowPreview(true);
-                    } else {
-                      setIsFullScreen(false);
-                      setShowPreview(false);
-                    }
-                  }}
-                  className="gap-1.5 bg-primary/10 text-xs font-bold text-primary hover:bg-primary/15 hover:text-primary"
-                >
-                  <Eye className="w-3.5 h-3.5" /> {showPreview ? "Ocultar Preview" : "Revisar Documento"}
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => {
-                    const file = base64ToFile(contract.content, `Contrato_${dealDetails?.id}.docx`);
-                    const url = URL.createObjectURL(file);
-                    const a = document.createElement("a");
-                    a.href = url;
-                    a.download = file.name;
-                    a.click();
-                    URL.revokeObjectURL(url);
-                  }}
-                  className="gap-1.5 text-xs font-bold text-muted-foreground"
-                >
-                  <Download className="w-3.5 h-3.5" /> Baixar DOCX
-                </Button>
-                {contract.status === "DRAFT" && dealDetails?.type === "SALE" && canSeeFinancialPlan && (
-                  <Button
-                    variant={billingDraft ? "secondary" : "outline"}
-                    size="sm"
-                    onClick={() => setShowBillingDraftWizard(true)}
-                    className="gap-1.5 text-xs font-bold"
-                    title={billingDraft
-                      ? `Configurada: ${billingDraft.mode === "INSTALLMENTS" ? `${billingDraft.installment_count}x` : "à vista"}`
-                      : isAmendmentContract
-                        ? "Opcional: configure apenas se este aditivo alterar valor ou parcelamento"
-                        : "Sem forma de recebimento configurada — nenhuma cobrança será fabricada automaticamente"}
+                  {step.complete && !selected ? <Check className="size-3.5" /> : index + 1}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span
+                    className={clsx(
+                      "block truncate text-xs font-bold leading-tight",
+                      selected ? "text-primary" : "text-foreground",
+                    )}
                   >
-                    <CreditCard className="w-3.5 h-3.5" />
-                    {billingDraft
-                      ? "Revisar recebimento"
-                      : isAmendmentContract
-                        ? "Ajustar recebimento (opcional)"
-                        : "Configurar recebimento"}
-                  </Button>
-                )}
-                {canRegenerate && (
-                  <Button variant="outline" size="sm" loading={preparingRegeneration} disabled={sendingForSignature} onClick={beginRegeneration} className="gap-1.5 text-xs font-bold">
-                    <RefreshCw className="w-3.5 h-3.5" /> Regerar contrato
-                  </Button>
-                )}
-                {canSend && canUseElectronicSignature && (
-                  <>
-                    <Button
-                      variant="success"
-                      size="sm"
-                      loading={sendingForSignature}
-                      loadingText="Enviando..."
-                      onClick={() => setSendForSignatureOpen(true)}
-                      disabled={(!isAmendmentContract && dealDetails?.type === "SALE" && !saleDraftCurrent) || amendedSaleDraftMismatch}
-                      className="gap-1.5 text-xs font-bold"
-                      title={
-                        (!isAmendmentContract && dealDetails?.type === "SALE" && !saleDraftCurrent) || amendedSaleDraftMismatch
-                          ? canSeeFinancialPlan
-                            ? "Revise a forma de recebimento antes de enviar"
-                            : "A área financeira ainda não concluiu o recebimento desta venda"
-                          : undefined
-                      }
-                    >
-                      <Send className="w-3.5 h-3.5" />
-                      Enviar para Assinatura
-                    </Button>
-                    <PremiumFeatureBadge feature="electronic_signature" compact />
-                  </>
-                )}
-              </div>
-              )}
-              {canSend && !canUseElectronicSignature && (
-                <CrossSellBanner
-                  className="mt-3"
-                  feature="electronic_signature"
-                  title="Assinatura Eletrônica"
-                  description="Envie contratos para assinatura eletrônica com validade jurídica direto da esteira no plano Pro."
-                />
-              )}
-              {Boolean(contract.draft_revisions?.length) && (
-                <details className="mt-3 text-sm">
-                  <summary className="cursor-pointer font-semibold">Versões anteriores da minuta ({contract.draft_revisions!.length})</summary>
-                  <ul className="mt-2 space-y-2">
-                    {contract.draft_revisions!.map((revision, index) => (
-                      <li key={`${revision.replaced_at}:${index}`}>
-                        <Button variant="outline" size="sm" onClick={() => {
-                          const file = base64ToFile(revision.content, `Contrato_${contract.id}_versao_${index + 1}.docx`);
-                          const url = URL.createObjectURL(file);
-                          const link = document.createElement("a");
-                          link.href = url; link.download = file.name; link.click(); URL.revokeObjectURL(url);
-                        }}>
-                          <Download className="w-3.5 h-3.5" /> Versão {index + 1} · substituída em {new Date(revision.replaced_at).toLocaleString("pt-BR")}
-                        </Button>
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-              )}
-              {contract.status === "DRAFT" && dealDetails?.type === "SALE" && !isAmendmentContract && canSeeFinancialPlan && !billingDraft && (
-                <div className="mt-2 flex items-start gap-2 rounded-lg border border-status-warning/30 bg-status-warning-soft px-3 py-2 text-xs text-status-warning">
-                  <AlertCircle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
-                  <p>
-                    Sem forma de recebimento configurada. O financeiro <strong>não cria uma cobrança automática</strong>{" "}
-                    sem uma escolha explícita. Configure entrada, parcelas, saldo ou dação antes de enviar para assinatura.
-                  </p>
-                </div>
-              )}
-              {contract.status === "DRAFT" && dealDetails?.type === "SALE" && canSeeFinancialPlan && billingDraft && (isAmendmentContract ? amendedSaleDraftMismatch : !saleDraftCurrent) && (
-                <div className="mt-2 flex items-start gap-2 rounded-lg border border-status-critical/30 bg-status-critical-soft px-3 py-2 text-xs text-status-critical">
-                  <AlertCircle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
-                  <p>
-                    A forma de recebimento foi calculada para outro valor. Revise o plano antes de enviar a minuta para assinatura.
-                  </p>
-                </div>
-              )}
-            </div>
-          </div>
-
-          <AnimatePresence>
-            {showPreview && generatedContractFile && !contractSigned && (
-              <motion.div
-                initial={isFullScreen ? { opacity: 0 } : { height: 0, opacity: 0 }}
-                animate={isFullScreen ? { opacity: 1 } : { height: "auto", opacity: 1 }}
-                exit={isFullScreen ? { opacity: 0 } : { height: 0, opacity: 0 }}
-                className={clsx("overflow-hidden", isFullScreen ? "fixed inset-0 z-50 flex flex-col bg-muted p-4" : "mt-4 rounded-xl border border-border bg-card")}
-              >
-                <div className="flex justify-between items-center px-4 py-2 border-b border-border bg-card">
-                  <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Visualização do Contrato</h4>
-                  <div className="flex items-center gap-1.5">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setIsFullScreen((value) => !value)}
-                      className="gap-1 text-xs font-medium text-muted-foreground"
-                    >
-                      {isFullScreen ? (
-                        <>
-                          <Minimize2 className="w-4 h-4" /> Sair da Tela Cheia
-                        </>
-                      ) : (
-                        <>
-                          <Maximize2 className="w-4 h-4" /> Tela Cheia
-                        </>
-                      )}
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label="Fechar visualização do contrato"
-                      onClick={() => {
-                        setIsFullScreen(false);
-                        setShowPreview(false);
-                      }}
-                      className="size-8 text-muted-foreground"
-                    >
-                      <X className="w-4 h-4" />
-                    </Button>
-                  </div>
-                </div>
-
-                <SuperDocSurface
-                  editorComponent={SuperDocEditor}
-                  hostId="contract-tab-viewing"
-                  document={generatedContractFile}
-                  user={editorUser}
-                  hideToolbar={true}
-                  documentMode="viewing"
-                  allowSelectionInViewMode={true}
-                  ui={SUPERDOC_VIEWING_UI_CONFIG}
-                  emptyMessage="Este contrato gerado está com o corpo em branco (sem texto, tabelas ou imagens). Regere o contrato com um modelo preenchido."
-                  className={isFullScreen ? "flex-1 min-h-0" : "h-[540px]"}
-                  stageClassName="bg-muted"
-                />
-              </motion.div>
-            )}
-          </AnimatePresence>
+                    {step.label}
+                  </span>
+                  <span
+                    className={clsx(
+                      "mt-1 inline-flex max-w-full items-center truncate rounded-full border px-1.5 py-px text-micro font-semibold leading-tight",
+                      STEP_BADGE_CLASS[step.tone],
+                    )}
+                  >
+                    {step.badge}
+                  </span>
+                </span>
+              </button>
+            );
+          })}
         </div>
-        {contractSigned && <SignedDocumentsSection contract={contract} />}
-        </>
       )}
 
-      <ContractSignatureSection
-        dealDetails={dealDetails}
-        contract={contract}
-        signers={signers}
-        signature={signatureEnvelope}
-        inviteSigner={inviteSigner}
-        newSigner={{
-          isAdding,
-          setIsAdding,
-          name,
-          setName,
-          email,
-          setEmail,
-          role,
-          setRole,
-          manualEntryMode,
-          setManualEntryMode,
-          selectedLead,
-          leadComboOpen,
-          setLeadComboOpen,
-          searchLeadTerm,
-          setSearchLeadTerm,
-          suggestedLeads,
-          setSuggestedLeads,
-          searchingLeads,
-          onSelectLead: handleSelectLead,
-          onClearSelection: handleClearSelection,
-          onEnterManualMode: handleEnterManualMode,
-          onCancel: () => {
-            setIsAdding(false);
-            setManualEntryMode(false);
-            setSelectedLead(null);
-            setSuggestedLeads([]);
-          },
-          onAddSigner: handleAddSigner,
-        }}
-      />
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div className="bg-foreground rounded-2xl p-5 text-white flex items-center gap-4">
-          <div className="w-12 h-12 bg-card/10 rounded-full flex items-center justify-center">
-            <Lock className="w-6 h-6 text-primary-300" />
-          </div>
-          <div>
-            <h4 className="font-bold">Cofre Digital</h4>
-            <p className="text-xs text-muted-foreground mt-0.5">Criptografia AES-256 ativa.</p>
-          </div>
+      {effectiveStep === "minuta" && (
+        <div
+          id="signature-step-panel-minuta"
+          role="tabpanel"
+          aria-labelledby={visibleSteps.length > 1 ? "signature-step-tab-minuta" : undefined}
+          className="space-y-4"
+        >
+          {!contract || regenerating ? (
+            <div className="bg-card p-6 rounded-2xl border border-border shadow-sm">
+              <div className="flex items-start gap-4 mb-5">
+                <div className="w-12 h-12 bg-primary/10 rounded-xl flex items-center justify-center flex-shrink-0">
+                  <FileText className="w-6 h-6 text-primary" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h3 className="font-bold text-foreground text-lg">{regenerating ? "Regerar contrato" : "Gerar Contrato"}</h3>
+                  <p className="text-sm text-muted-foreground mt-0.5">Selecione o template e gere o contrato automaticamente com os dados da esteira.</p>
+                  {regenerating && <p className="text-sm text-muted-foreground mt-2">Revise a nova minuta antes de salvar. A versão anterior ficará no histórico do mesmo contrato. A vigência e o plano financeiro serão preservados.</p>}
+                </div>
+              </div>
+
+              {!regenerating && (
+                <div className="mb-5 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-muted/35 px-3 py-2.5">
+                  <span className="mr-1 text-micro font-bold uppercase tracking-wider text-muted-foreground">
+                    Condições & pré-requisitos:
+                  </span>
+                  {isRentalDeal && (
+                    <button
+                      type="button"
+                      onClick={() => onGoToTab("condicoes", "garantia")}
+                      className={clsx(
+                        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors hover:opacity-90",
+                        STEP_BADGE_CLASS[guaranteeStepBadge.tone],
+                      )}
+                    >
+                      <ShieldCheck className="size-3.5" aria-hidden="true" />
+                      <span>Garantia: {guaranteeStepBadge.badge}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onGoToTab("condicoes", "comissao")}
+                    className={clsx(
+                      "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors hover:opacity-90",
+                      STEP_BADGE_CLASS[commissionBadge.tone],
+                    )}
+                  >
+                    <Percent className="size-3.5" aria-hidden="true" />
+                    <span>Comissão: {commissionBadge.badge}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onGoToTab("condicoes", "financeiro")}
+                    className={clsx(
+                      "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors hover:opacity-90",
+                      STEP_BADGE_CLASS[financialStepBadge.tone],
+                    )}
+                  >
+                    <CreditCard className="size-3.5" aria-hidden="true" />
+                    <span>Plano: {financialStepBadge.badge}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveStep("assinantes")}
+                    className={clsx(
+                      "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors hover:opacity-90",
+                      STEP_BADGE_CLASS[signersStepBadge.tone],
+                    )}
+                  >
+                    <User className="size-3.5" aria-hidden="true" />
+                    <span>Assinantes: {signersStepBadge.badge}</span>
+                  </button>
+                </div>
+              )}
+
+              <div className="mb-5">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                  <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Template</label>
+                  {templates.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {canWriteTemplates && selectedTemplateId && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
+                          onClick={() => {
+                            setEditingTemplateId(selectedTemplateId);
+                            setCreatingTemplate(true);
+                          }}
+                        >
+                          <Pencil className="w-3.5 h-3.5" /> Editar modelo
+                        </Button>
+                      )}
+                      {canWriteTemplates && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2 text-xs text-primary hover:text-primary"
+                          onClick={() => {
+                            setEditingTemplateId(undefined);
+                            setCreatingTemplate(true);
+                          }}
+                        >
+                          <Plus className="w-3.5 h-3.5" /> Novo modelo
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        className="size-7 text-muted-foreground hover:text-foreground"
+                        title="Atualizar lista de modelos"
+                        aria-label="Atualizar lista de modelos"
+                        onClick={() => void loadTemplates()}
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                      </Button>
+                    </div>
+                  )}
+                </div>
+                {templates.length === 0 ? (
+                  <div className="p-4 border border-border rounded-lg bg-muted/40 space-y-3">
+                    <p className="text-sm text-muted-foreground">
+                      <span className="font-medium text-foreground">Nenhum modelo de contrato cadastrado.</span>{" "}
+                      Sem um modelo não há minuta para gerar nem enviar para assinatura.
+                    </p>
+                    {canWriteTemplates ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() => {
+                            setEditingTemplateId(undefined);
+                            setCreatingTemplate(true);
+                          }}
+                        >
+                          <Plus className="w-4 h-4" /> Criar modelo de contrato
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => void loadTemplates()}
+                        >
+                          <RefreshCw className="w-4 h-4" /> Já criei — atualizar lista
+                        </Button>
+                        <span className="text-xs text-muted-foreground">
+                          O editor de modelos abre aqui mesmo; o negócio continua aberto atrás.
+                        </span>
+                      </div>
+                    ) : (
+                      <p className="text-sm text-muted-foreground">
+                        Peça a um administrador ou gestor para cadastrar o modelo em{" "}
+                        <span className="font-medium text-foreground">Modelos de Contrato</span> — criar
+                        modelo exige a permissão de editar modelos.
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {orderedTemplates.map((t) => {
+                      const selected = selectedTemplateId === t.id;
+                      const varCount = t.variables?.length ?? 0;
+                      const templateKind = classifyContractTemplate(t).label;
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => {
+                            if (selected) return;
+                            selectTemplate(t.id);
+                          }}
+                          className={clsx(
+                            "p-3.5 rounded-xl border-2 text-left transition-all text-sm flex flex-col gap-1",
+                            selected
+                              ? "border-primary bg-primary/10 text-primary"
+                              : "border-border bg-card text-foreground hover:border-primary/40 hover:bg-muted/30",
+                          )}
+                        >
+                          <div className="flex items-center justify-between gap-2 w-full">
+                            <span className="inline-flex items-center gap-1.5 font-semibold min-w-0 truncate">
+                              <FileText className="w-4 h-4 shrink-0" />
+                              <span className="truncate">{t.name}</span>
+                            </span>
+                            <span className="inline-flex items-center gap-1 shrink-0">
+                              {templateKind && (
+                                <span className="text-micro font-semibold px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
+                                  {templateKind}
+                                </span>
+                              )}
+                              <span
+                                className={clsx(
+                                  "text-caption font-medium px-1.5 py-0.5 rounded",
+                                  selected ? "bg-primary/15 text-primary" : "bg-muted text-muted-foreground",
+                                )}
+                              >
+                                {varCount} var.
+                              </span>
+                            </span>
+                          </div>
+                          {t.description && (
+                            <span className="text-xs text-muted-foreground line-clamp-1 font-normal">
+                              {t.description}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div className="bg-muted/60 rounded-xl p-3.5 mb-5 border border-border">
+                <h4 className="text-micro font-bold text-muted-foreground uppercase tracking-wider mb-2.5">Dados do Contrato</h4>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
+                  <div>
+                    <span className="text-muted-foreground text-xs">Tipo</span>
+                    <p className="font-semibold text-foreground">{dealDetails?.type === "SALE" ? "Venda" : "Locação"}</p>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground text-xs">Valor</span>
+                    <p className="font-semibold text-foreground tabular-nums">
+                      {(
+                        (latestProposal?.status === "ACCEPTED"
+                          ? latestProposal.counter_value && latestProposal.counter_value > 0
+                            ? latestProposal.counter_value
+                            : latestProposal.value
+                          : 0) ||
+                        dealDetails?.value ||
+                        0
+                      ).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}
+                    </p>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground text-xs">Comissão</span>
+                    <p className="font-semibold text-foreground tabular-nums">
+                      {dealDetails?.commission && dealDetails.commission > 0
+                        ? dealDetails.commission
+                        : dealDetails?.type === "RENT"
+                          ? (financialSettingsQuery.data?.default_commission_pct_rent ?? 100)
+                          : (financialSettingsQuery.data?.default_commission_pct_sale ?? 6)}%
+                    </p>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground text-xs">Signatários</span>
+                    <p className="font-semibold text-foreground tabular-nums">{signers.length} pessoa(s)</p>
+                  </div>
+                </div>
+                {signers.length === 0 && (
+                  <p className="text-xs text-status-warning mt-3 flex items-center gap-1">
+                    <AlertCircle className="w-3.5 h-3.5" />
+                    Adicione pelo menos um signatário na etapa Assinantes & Envio antes de gerar o contrato.
+                  </p>
+                )}
+              </div>
+
+              {showVariableForm && (
+                <div className="mb-5 border border-border rounded-xl bg-card overflow-hidden shadow-sm">
+                  <PreviewVariableForm
+                    key={`${selectedTemplateId}:${previewFormRevision}`}
+                    templateVariables={previewVariableKeys}
+                    autoFilledData={autoFilledData}
+                    initialDraft={variableFormDraft}
+                    onDraftChange={setVariableFormDraft}
+                    onConfirm={handleVariableFormConfirm}
+                    onCancel={() => setShowVariableForm(false)}
+                  />
+                </div>
+              )}
+
+              {showPreview && previewFile && (
+                <div className={clsx("flex flex-col bg-card", isFullScreen ? "fixed inset-0 z-50 p-4 bg-muted" : "mb-5 border border-border rounded-xl h-[560px]")}>
+                  <div className="flex flex-wrap justify-between items-center gap-2 px-4 py-2 border-b border-border bg-card">
+                    <div className="flex items-center gap-2">
+                      <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Prévia Editável da Minuta</h4>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={handleReopenVariableForm}
+                        className="gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
+                      >
+                        <SlidersHorizontal className="w-3.5 h-3.5" /> Revisar Variáveis
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          const url = URL.createObjectURL(previewFile);
+                          const a = document.createElement("a");
+                          a.href = url;
+                          a.download = previewFile.name;
+                          a.click();
+                          URL.revokeObjectURL(url);
+                        }}
+                        className="gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
+                      >
+                        <Download className="w-3.5 h-3.5" /> Baixar Prévia
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setIsFullScreen(!isFullScreen)}
+                        className="gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
+                      >
+                        {isFullScreen ? (
+                          <>
+                            <Minimize2 className="w-4 h-4" /> Sair da Tela Cheia
+                          </>
+                        ) : (
+                          <>
+                            <Maximize2 className="w-4 h-4" /> Tela Cheia
+                          </>
+                        )}
+                      </Button>
+                    </div>
+                  </div>
+                  {previewIsStale && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-status-warning/30 bg-status-warning-soft px-4 py-2 text-xs text-status-warning">
+                      <span className="flex items-center gap-1.5">
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                        Os dados da negociação ou partes foram atualizados desde a geração desta prévia.
+                      </span>
+                      <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={handleRefreshPreviewVariables}>
+                        <RefreshCw className="w-3 h-3" /> Atualizar variáveis
+                      </Button>
+                    </div>
+                  )}
+                  <SuperDocSurface
+                    editorComponent={SuperDocEditor}
+                    editorRef={editorRef}
+                    hostId="contract-tab-preview"
+                    document={previewFile}
+                    user={editorUser}
+                    hideToolbar={false}
+                    ui={SUPERDOC_UI_CONFIG}
+                    emptyMessage="O modelo selecionado gerou uma minuta em branco. Digite o texto diretamente no documento abaixo ou edite o modelo antes de finalizar."
+                    className="flex-1 min-h-0"
+                    stageClassName="bg-muted"
+                  />
+                  <div className="border-t border-border bg-muted/40 px-4 py-2 text-caption text-muted-foreground">
+                    Você pode ajustar qualquer texto diretamente no documento antes de concluir abaixo.
+                  </div>
+                </div>
+              )}
+
+              {flags.multiPartyUI && latestProposal && !canProceedContract && (
+                <div className="mb-4 p-4 bg-status-warning-soft border border-status-warning/30 rounded-xl text-sm text-status-warning">É necessário o aceite das partes obrigatórias para gerar o contrato.</div>
+              )}
+              <div className="flex gap-3">
+                {regenerating && (
+                  <Button variant="outline" disabled={generating} onClick={() => {
+                    setRegenerating(false); setShowPreview(false); setPreviewFile(null); setShowVariableForm(false); setIsFullScreen(false);
+                  }}>Cancelar</Button>
+                )}
+                {!showPreview ? (
+                  <Button
+                    variant="outline"
+                    size="lg"
+                    onClick={handlePreviewContract}
+                    disabled={templates.length === 0 || signers.length === 0 || !canProceedContract}
+                    className="flex-1 border-primary/20 bg-primary/10 font-bold text-primary hover:bg-primary/15 hover:text-primary"
+                  >
+                    <Eye className="w-4 h-4" /> Pré-visualizar Contrato
+                  </Button>
+                ) : (
+                  <Button
+                    size="lg"
+                    onClick={handleGenerateContract}
+                    loading={generating}
+                    loadingText="Gerando contrato..."
+                    disabled={regenerating ? !canRegenerate : !financialReady}
+                    className="flex-1 font-bold"
+                    title={!regenerating && !financialReady ? financialReadyBlockedHint(canSeeFinancialPlan, dealDetails?.type) : undefined}
+                  >
+                    <FileText className="w-4 h-4" /> {regenerating ? "Salvar nova minuta" : "Finalizar e Gerar Contrato"}
+                  </Button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <>
+              {dealContracts.length > 1 && (
+                <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card px-3 py-2">
+                  <span className="text-xs font-semibold text-muted-foreground">Instrumentos do negócio:</span>
+                  {dealContracts.map((item) => {
+                    const selected = item.id === contract.id;
+                    const isItemAmendment = Boolean(item.amends_contract_id?.trim());
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setContract(item)}
+                        className={clsx(
+                          "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors",
+                          selected
+                            ? "border-primary/40 bg-primary/10 text-primary"
+                            : "border-border bg-muted/40 text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        <span>{isItemAmendment ? "Aditivo" : "Original"} {item.display_id || item.id.slice(0, 6)}</span>
+                        <SignatureStatusBadge kind="contract" status={item.status} size="sm" hideIcon />
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              <div className="bg-card p-5 rounded-2xl border border-border shadow-sm">
+                <div className="flex flex-col sm:flex-row gap-4 items-start">
+                  <div className="w-12 h-12 bg-status-ok-soft rounded-xl flex items-center justify-center flex-shrink-0">
+                    <FileCheck className="w-6 h-6 text-status-ok" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-3 mb-1 flex-wrap">
+                      <h3 className="font-bold text-foreground text-lg">
+                        {isAmendmentContract ? "Aditivo Gerado" : "Minuta Gerada"}
+                      </h3>
+                      <SignatureStatusBadge kind="contract" status={contract.status === "DRAFT" && !contract.sent_for_signature_at ? contract.status : envelope?.status ?? contract.status} hideIcon />
+                    </div>
+                    <p className="text-sm text-muted-foreground">
+                      Contrato gerado em {formatISODateBR(contract.created_at)} usando template com dados validados na esteira.
+                    </p>
+                    {envelope?.status === "ERROR" && (
+                      <div role="alert" className="mt-3 rounded-lg border border-status-critical/30 bg-status-critical-soft p-3 text-sm text-status-critical break-words">
+                        <p className="font-semibold">Falha no envio para assinatura</p>
+                        <p>{envelope.last_error || "O envio não foi concluído."}</p>
+                        {failedBeforeEnvelope && <p className="mt-2">Corrija a configuração indicada. Você pode regerar a minuta e enviar novamente.</p>}
+                      </div>
+                    )}
+                    <div className="mt-3.5 flex flex-wrap items-center gap-2">
+                      {!contractSigned && (
+                        <>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => {
+                              if (!showPreview) {
+                                setIsFullScreen(false);
+                                setShowPreview(true);
+                              } else {
+                                setIsFullScreen(false);
+                                setShowPreview(false);
+                              }
+                            }}
+                            className="gap-1.5 bg-primary/10 text-xs font-bold text-primary hover:bg-primary/15 hover:text-primary"
+                          >
+                            <Eye className="w-3.5 h-3.5" /> {showPreview ? "Ocultar Preview" : "Revisar Documento"}
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => {
+                              const file = base64ToFile(contract.content, `Contrato_${dealDetails?.id}.docx`);
+                              const url = URL.createObjectURL(file);
+                              const a = document.createElement("a");
+                              a.href = url;
+                              a.download = file.name;
+                              a.click();
+                              URL.revokeObjectURL(url);
+                            }}
+                            className="gap-1.5 text-xs font-bold text-muted-foreground"
+                          >
+                            <Download className="w-3.5 h-3.5" /> Baixar DOCX
+                          </Button>
+                          {contract.status === "DRAFT" && dealDetails?.type === "SALE" && canSeeFinancialPlan && (
+                            <Button
+                              variant={billingDraft ? "secondary" : "outline"}
+                              size="sm"
+                              onClick={() => setShowBillingDraftWizard(true)}
+                              className="gap-1.5 text-xs font-bold"
+                              title={billingDraft
+                                ? `Configurada: ${billingDraft.mode === "INSTALLMENTS" ? `${billingDraft.installment_count}x` : "à vista"}`
+                                : isAmendmentContract
+                                  ? "Opcional: configure apenas se este aditivo alterar valor ou parcelamento"
+                                  : "Sem forma de recebimento configurada — nenhuma cobrança será fabricada automaticamente"}
+                            >
+                              <CreditCard className="w-3.5 h-3.5" />
+                              {billingDraft
+                                ? "Revisar recebimento"
+                                : isAmendmentContract
+                                  ? "Ajustar recebimento (opcional)"
+                                  : "Configurar recebimento"}
+                            </Button>
+                          )}
+                          {canRegenerate && (
+                            <Button variant="outline" size="sm" loading={preparingRegeneration} disabled={sendingForSignature} onClick={beginRegeneration} className="gap-1.5 text-xs font-bold">
+                              <RefreshCw className="w-3.5 h-3.5" /> Regerar contrato
+                            </Button>
+                          )}
+                          {canSend && canUseElectronicSignature && (
+                            <>
+                              <Button
+                                variant="success"
+                                size="sm"
+                                loading={sendingForSignature}
+                                loadingText="Enviando..."
+                                onClick={() => setSendForSignatureOpen(true)}
+                                disabled={(!isAmendmentContract && dealDetails?.type === "SALE" && !saleDraftCurrent) || amendedSaleDraftMismatch}
+                                className="gap-1.5 text-xs font-bold"
+                                title={
+                                  (!isAmendmentContract && dealDetails?.type === "SALE" && !saleDraftCurrent) || amendedSaleDraftMismatch
+                                    ? canSeeFinancialPlan
+                                      ? "Revise a forma de recebimento antes de enviar"
+                                      : "A área financeira ainda não concluiu o recebimento desta venda"
+                                    : undefined
+                                }
+                              >
+                                <Send className="w-3.5 h-3.5" />
+                                Enviar para Assinatura
+                              </Button>
+                              <PremiumFeatureBadge feature="electronic_signature" compact />
+                            </>
+                          )}
+                        </>
+                      )}
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => navigate(`/contratos/${contract.id}`)}
+                        className="gap-1.5 text-xs font-bold"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" /> Abrir página do contrato
+                      </Button>
+                    </div>
+                    {canSend && !canUseElectronicSignature && (
+                      <CrossSellBanner
+                        className="mt-3"
+                        feature="electronic_signature"
+                        title="Assinatura Eletrônica"
+                        description="Envie contratos para assinatura eletrônica com validade jurídica direto da esteira no plano Pro."
+                      />
+                    )}
+                    {Boolean(contract.draft_revisions?.length) && (
+                      <details className="mt-3 text-sm">
+                        <summary className="cursor-pointer font-semibold">Versões anteriores da minuta ({contract.draft_revisions!.length})</summary>
+                        <ul className="mt-2 space-y-2">
+                          {contract.draft_revisions!.map((revision, index) => (
+                            <li key={`${revision.replaced_at}:${index}`}>
+                              <Button variant="outline" size="sm" onClick={() => {
+                                const file = base64ToFile(revision.content, `Contrato_${contract.id}_versao_${index + 1}.docx`);
+                                const url = URL.createObjectURL(file);
+                                const link = document.createElement("a");
+                                link.href = url; link.download = file.name; link.click(); URL.revokeObjectURL(url);
+                              }}>
+                                <Download className="w-3.5 h-3.5" /> Versão {index + 1} · substituída em {new Date(revision.replaced_at).toLocaleString("pt-BR")}
+                              </Button>
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
+                    )}
+                    {contract.status === "DRAFT" && dealDetails?.type === "SALE" && !isAmendmentContract && canSeeFinancialPlan && !billingDraft && (
+                      <div className="mt-2 flex items-start gap-2 rounded-lg border border-status-warning/30 bg-status-warning-soft px-3 py-2 text-xs text-status-warning">
+                        <AlertCircle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
+                        <p>
+                          Sem forma de recebimento configurada. O financeiro <strong>não cria uma cobrança automática</strong>{" "}
+                          sem uma escolha explícita. Configure entrada, parcelas, saldo ou dação antes de enviar para assinatura.
+                        </p>
+                      </div>
+                    )}
+                    {contract.status === "DRAFT" && dealDetails?.type === "SALE" && canSeeFinancialPlan && billingDraft && (isAmendmentContract ? amendedSaleDraftMismatch : !saleDraftCurrent) && (
+                      <div className="mt-2 flex items-start gap-2 rounded-lg border border-status-critical/30 bg-status-critical-soft px-3 py-2 text-xs text-status-critical">
+                        <AlertCircle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
+                        <p>
+                          A forma de recebimento foi calculada para outro valor. Revise o plano antes de enviar a minuta para assinatura.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <AnimatePresence>
+                  {showPreview && generatedContractFile && !contractSigned && (
+                    <motion.div
+                      initial={isFullScreen ? { opacity: 0 } : { height: 0, opacity: 0 }}
+                      animate={isFullScreen ? { opacity: 1 } : { height: "auto", opacity: 1 }}
+                      exit={isFullScreen ? { opacity: 0 } : { height: 0, opacity: 0 }}
+                      className={clsx("overflow-hidden", isFullScreen ? "fixed inset-0 z-50 flex flex-col bg-muted p-4" : "mt-4 rounded-xl border border-border bg-card")}
+                    >
+                      <div className="flex justify-between items-center px-4 py-2 border-b border-border bg-card">
+                        <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Visualização do Contrato</h4>
+                        <div className="flex items-center gap-1.5">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setIsFullScreen((value) => !value)}
+                            className="gap-1 text-xs font-medium text-muted-foreground"
+                          >
+                            {isFullScreen ? (
+                              <>
+                                <Minimize2 className="w-4 h-4" /> Sair da Tela Cheia
+                              </>
+                            ) : (
+                              <>
+                                <Maximize2 className="w-4 h-4" /> Tela Cheia
+                              </>
+                            )}
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            aria-label="Fechar visualização do contrato"
+                            onClick={() => {
+                              setIsFullScreen(false);
+                              setShowPreview(false);
+                            }}
+                            className="size-8 text-muted-foreground"
+                          >
+                            <X className="w-4 h-4" />
+                          </Button>
+                        </div>
+                      </div>
+
+                      <SuperDocSurface
+                        editorComponent={SuperDocEditor}
+                        hostId="contract-tab-viewing"
+                        document={generatedContractFile}
+                        user={editorUser}
+                        hideToolbar={true}
+                        documentMode="viewing"
+                        allowSelectionInViewMode={true}
+                        ui={SUPERDOC_VIEWING_UI_CONFIG}
+                        emptyMessage="Este contrato gerado está com o corpo em branco (sem texto, tabelas ou imagens). Regere o contrato com um modelo preenchido."
+                        className={isFullScreen ? "flex-1 min-h-0" : "h-[540px]"}
+                        stageClassName="bg-muted"
+                      />
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+              {contractSigned && <SignedDocumentsSection contract={contract} />}
+            </>
+          )}
+          {renderStepFooter()}
         </div>
-        <div className="bg-card rounded-2xl p-5 border border-border flex items-center gap-4 shadow-sm">
-          <div className={clsx("w-12 h-12 rounded-full flex items-center justify-center", financialReady || !canSeeFinancialPlan ? "bg-muted" : "bg-status-warning-soft")}>
-            {!canSeeFinancialPlan ? (
-              <Lock className="w-6 h-6 text-muted-foreground" />
-            ) : financialReady ? (
-              <CheckCircle2 className="w-6 h-6 text-status-ok" />
-            ) : (
-              <AlertCircle className="w-6 h-6 text-status-warning" />
-            )}
+      )}
+
+      {effectiveStep === "assinantes" && !regenerating && (
+        <div
+          id="signature-step-panel-assinantes"
+          role="tabpanel"
+          aria-labelledby="signature-step-tab-assinantes"
+          className="space-y-4"
+        >
+          <ContractSignatureSection
+            dealDetails={dealDetails}
+            contract={contract}
+            signers={signers}
+            signature={signatureEnvelope}
+            inviteSigner={inviteSigner}
+            newSigner={{
+              isAdding,
+              setIsAdding,
+              name,
+              setName,
+              email,
+              setEmail,
+              role,
+              setRole,
+              manualEntryMode,
+              setManualEntryMode,
+              selectedLead,
+              leadComboOpen,
+              setLeadComboOpen,
+              searchLeadTerm,
+              setSearchLeadTerm,
+              suggestedLeads,
+              setSuggestedLeads,
+              searchingLeads,
+              onSelectLead: handleSelectLead,
+              onClearSelection: handleClearSelection,
+              onEnterManualMode: handleEnterManualMode,
+              onCancel: () => {
+                setIsAdding(false);
+                setManualEntryMode(false);
+                setSelectedLead(null);
+                setSuggestedLeads([]);
+              },
+              onAddSigner: handleAddSigner,
+            }}
+          />
+          <div className="grid grid-cols-1 gap-3 rounded-xl border border-border bg-muted/35 px-4 py-3 sm:grid-cols-2">
+            <div className="flex items-center gap-2.5">
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-card border border-border text-muted-foreground">
+                <Lock className="size-4" aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-foreground">Cofre Digital</p>
+                <p className="text-caption text-muted-foreground">Criptografia AES-256 ativa.</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <span
+                className={clsx(
+                  "flex size-8 shrink-0 items-center justify-center rounded-lg border",
+                  !canSeeFinancialPlan
+                    ? "border-border bg-card text-muted-foreground"
+                    : financialReady
+                      ? "border-status-ok/25 bg-status-ok-soft text-status-ok"
+                      : "border-status-warning/30 bg-status-warning-soft text-status-warning",
+                )}
+              >
+                {!canSeeFinancialPlan ? (
+                  <Lock className="size-4" aria-hidden="true" />
+                ) : financialReady ? (
+                  <CheckCircle2 className="size-4" aria-hidden="true" />
+                ) : (
+                  <AlertCircle className="size-4" aria-hidden="true" />
+                )}
+              </span>
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-foreground">Materialização após assinatura</p>
+                <p className="text-caption text-muted-foreground">
+                  {!canSeeFinancialPlan
+                    ? "Acompanhamento financeiro restrito ao seu perfil."
+                    : financialReady
+                      ? "Recebíveis e obrigações têm base configurada."
+                      : "Plano financeiro ainda pendente."}
+                </p>
+              </div>
+            </div>
           </div>
-          <div>
-            <h4 className="font-bold text-foreground">Materialização após assinatura</h4>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              {!canSeeFinancialPlan
-                ? "Acompanhamento financeiro restrito ao seu perfil."
-                : financialReady
-                  ? "Recebíveis e obrigações têm base configurada."
-                  : "Plano financeiro ainda pendente."}
-            </p>
-          </div>
+          {renderStepFooter()}
         </div>
-      </div>
+      )}
 
       {contract && (
         <SendForSignatureModal

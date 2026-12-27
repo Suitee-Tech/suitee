@@ -1,5 +1,6 @@
 import { Calendar, Search } from "lucide-react";
 import { Button } from "../../../ui/button";
+import { DatePicker } from "../../../ui/date-picker";
 import { EmptyState } from "../../../ui/EmptyState";
 import { formatCurrency, StatusBadge } from "../presentation";
 import type { FilterAction } from "../state";
@@ -32,24 +33,24 @@ export function RecentLaunchesTable({
         <div className="flex items-center gap-3 flex-wrap">
           <div className="flex items-center gap-2">
             <Calendar className="w-3.5 h-3.5 text-muted-foreground" />
-            <input
-              type="date"
-              value={lancDateFrom}
-              onChange={(e) =>
-                filtersDispatch({ type: "SET_LANC_DATE_FROM", value: e.target.value })
-              }
-              className="px-2.5 py-1.5 bg-muted border border-border rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
+            <DatePicker
+              aria-label="Data inicial"
+              compact
+              clearable
               placeholder="De"
+              value={lancDateFrom}
+              onChange={(value) => filtersDispatch({ type: "SET_LANC_DATE_FROM", value })}
+              className="w-[144px]"
             />
             <span className="text-xs text-muted-foreground">ate</span>
-            <input
-              type="date"
+            <DatePicker
+              aria-label="Data final"
+              compact
+              clearable
+              placeholder="Até"
               value={lancDateTo}
-              onChange={(e) =>
-                filtersDispatch({ type: "SET_LANC_DATE_TO", value: e.target.value })
-              }
-              className="px-2.5 py-1.5 bg-muted border border-border rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
-              placeholder="Ate"
+              onChange={(value) => filtersDispatch({ type: "SET_LANC_DATE_TO", value })}
+              className="w-[144px]"
             />
           </div>
           {hasDateFilter && (

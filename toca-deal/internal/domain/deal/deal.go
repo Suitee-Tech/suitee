@@ -266,9 +266,11 @@ const (
 )
 
 type ProposalAcceptance struct {
-	PartyID    string    `json:"party_id" bson:"party_id"`
-	Role       PartyRole `json:"role" bson:"role"`
-	AcceptedAt time.Time `json:"accepted_at" bson:"accepted_at"`
+	PartyID         string    `json:"party_id" bson:"party_id"`
+	Role            PartyRole `json:"role" bson:"role"`
+	AcceptedAt      time.Time `json:"accepted_at" bson:"accepted_at"`
+	Source          string    `json:"source,omitempty" bson:"source,omitempty"`
+	AcceptedByActor string    `json:"accepted_by_actor,omitempty" bson:"accepted_by_actor,omitempty"`
 }
 
 type Proposal struct {

@@ -1,6 +1,7 @@
 import React from "react";
 import { Calendar, CheckCircle2 } from "lucide-react";
 import { Button } from "../../../ui/button";
+import { DatePicker } from "../../../ui/date-picker";
 import { SupplierPicker } from "../../../components/suppliers/SupplierPicker";
 import { ModalHeader } from "./ModalShell";
 import type { MaintenanceTicket } from "../../../services/maintenance.service";
@@ -98,12 +99,11 @@ export function MaintenanceSchedule({
 
           <div>
             <label htmlFor="schedule-date" className="block text-sm font-bold text-foreground mb-1.5">Data Agendada *</label>
-            <input
+            <DatePicker
               id="schedule-date"
-              type="date"
+              required
               value={scheduleDate}
-              onChange={(event) => setScheduleDate(event.target.value)}
-              className="w-full px-4 py-2.5 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
+              onChange={setScheduleDate}
             />
           </div>
 

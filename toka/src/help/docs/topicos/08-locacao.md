@@ -83,6 +83,25 @@ Menu **Gestão de Locação**:
 - Registre o fornecedor no próprio chamado para manter o histórico completo
   da manutenção.
 
+## Garantias locatícias (Art. 37 da Lei nº 8.245/1991)
+
+Cada contrato de locação admite **apenas uma garantia ativa** por vez (a troca inativa a anterior mantendo o histórico auditável):
+
+- **Caução** (`DINHEIRO`, `IMOVEL`, `MOVEL`, `TITULOS_CDB`) — em dinheiro, o teto legal é **3× o aluguel puro** (Art. 38, § 2º), depositado em poupança vinculada. Na caução de imóvel, é necessária averbação na matrícula (e imóvel único declarado como bem de família é impenhorável segundo o STJ).
+- **Título de capitalização** — enquadrado como caução (Res. CNSP nº 384/2020), com resgate ao término sem débitos.
+- **Fiador** — exige signatário `fiador` no contrato e checagem de outorga conjugal (exceto separação convencional, Súmula 332 STJ).
+- **Garantia digital (fiança onerosa)** — prestada por empresa garantidora (parcelada em 12x, 20x ou recorrente).
+- **Carta fiança bancária** — emitida por instituição financeira.
+- **Seguro-fiança locatícia** — regulado pela SUSEP; prêmio não reembolsável. *(Obs.: **seguro-incêndio** é encargo legal separado do Art. 22, VIII e coexiste com qualquer garantia.)*
+- **Cessão fiduciária de quotas de fundo** — Art. 37, IV / Res. CVM nº 175/2022.
+- **Sem garantia** — permite cobrar aluguel antecipado até o **6º dia útil** do mês vincendo (Art. 42) e despejo liminar em 15 dias mediante caução judicial de 3 meses pelo locador (Art. 59, § 1º, IX).
+
+### Camadas de preço (pacote de locação)
+
+- **Aluguel puro:** base para teto 3× da caução, reajuste anual, taxa de administração, multa rescisória, DIMOB, Informe e NFS-e Grupo `99.03`.
+- **Pacote mensal base:** aluguel + condomínio + IPTU mensal (base para análise de renda de 3×–3,5× e cotações).
+- **Desembolso mensal do inquilino:** pacote + seguro-incêndio + parcela de garantia cobrada no boleto (`billing_channel = BOLETO`; parcelas no cartão direto da garantidora aparecem apenas como linha informativa).
+
 ## Perfis e permissões
 
 | Perfil | O que pode |

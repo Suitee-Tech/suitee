@@ -159,6 +159,8 @@ func TestJournalPositionSQLUsesAppendOnlyAccountBalances(t *testing.T) {
 		"royalty_payable",
 		"tax_withheld",
 		"withdrawal_payable",
+		"deposit_payable",
+		"insurer_payable",
 		"journal_entry.tenant_id = $1",
 	} {
 		if !strings.Contains(sql, want) {
@@ -296,5 +298,20 @@ func TestJournalEntryDateFallsBackToCreatedAt(t *testing.T) {
 	expr := journalEntryDateSQL("entry")
 	if !strings.Contains(expr, "entry.metadata->>'date'") || !strings.Contains(expr, "entry.created_at") {
 		t.Fatalf("data do lançamento sem fallback: %s", expr)
+	}
+}
+
+func TestGuaranteeCommissionsQueryGuardsCastStatusAndLimit(t *testing.T) {
+	t.Parallel()
+	query := guaranteeCommissionsQuery()
+	for _, want := range []string{
+		"~ '^[0-9]+$'",
+		"'GARANTIA_ATIVA', 'ASSINADA', 'PENDING_POST_SIGN'",
+		"commission_cents > 0",
+		"LIMIT 200",
+	} {
+		if !strings.Contains(query, want) {
+			t.Fatalf("GuaranteeCommissions query missing %q:\n%s", want, query)
+		}
 	}
 }

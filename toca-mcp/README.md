@@ -92,6 +92,7 @@ Legenda: 📖 leitura · ✏️ escrita · 💥 escrita/destrutiva
 |-----------|------|----------|-----------|
 | `search_deals` | 📖 | user | Busca negócios por filtros |
 | `get_deal_by_id` | 📖 | user | Busca negócio por UUID |
+| `get_deal_guarantee` | 📖 | user | Consulta garantia locatícia, camadas de preço e alertas (redige dados sensíveis de bureau/recusa) |
 | `get_deals_pipeline` | 📖 | user | Visão do pipeline de negócios |
 | `create_deal` | 💥 | owner | Cria novo negócio (requer rank gestor+) |
 | `create_deal_from_lead_and_property` | 💥 | owner | Cria negócio a partir de lead e imóvel (requer rank gestor+) |

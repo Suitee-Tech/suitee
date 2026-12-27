@@ -32,6 +32,7 @@ export type ChargeAllocationType =
   | "commission_payable"
   | "partner_payable"
   | "royalty_payable"
+  | "insurer_payable"
   | "tax_withheld"
   // Custo de terceiro adiantado pela imobiliária (manutenção/vistoria): o
   // recebimento baixa o direito a receber, sem virar receita própria.

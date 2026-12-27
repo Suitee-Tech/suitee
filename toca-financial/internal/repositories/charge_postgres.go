@@ -691,6 +691,39 @@ func (r *chargePostgresRepository) ListDistinctTenantIDs(ctx context.Context) ([
 	return out, nil
 }
 
+func internalChargesRoleWhere(role string) string {
+	switch strings.ToLower(strings.TrimSpace(role)) {
+	case "owner", "proprietario", "proprietário", "vendedor", "locador":
+		return "(metadata->>'owner_id') = ANY($3)"
+	case "guarantor", "fiador":
+		// Fail-closed: only return charges from activated guarantee collections
+		// that explicitly bind one of the caller's guarantor IDs ($3).
+		return `(cardinality($3::text[]) > 0 AND EXISTS (
+			SELECT 1 FROM financial.collections col
+			WHERE col.deleted_at IS NULL
+			  AND col.tenant_id = $2
+			  AND col.metadata->>'status' = 'GUARANTEE_ACTIVATED'
+			  AND jsonb_exists(COALESCE(col.metadata->'charge_ids', '[]'::jsonb), financial.charges.id::text)
+			  AND (
+				(col.metadata->'guarantee'->>'guarantor_id') = ANY($3)
+				OR EXISTS (
+					SELECT 1
+					FROM jsonb_array_elements_text(
+						CASE
+							WHEN jsonb_typeof(col.metadata->'guarantee'->'guarantor_ids') = 'array'
+								THEN col.metadata->'guarantee'->'guarantor_ids'
+							ELSE '[]'::jsonb
+						END
+					) AS gid(val)
+					WHERE gid.val = ANY($3)
+				)
+			  )
+		))`
+	default:
+		return "((metadata->>'tenant_party_id') = ANY($3) OR (metadata->>'lead_id') = ANY($3))"
+	}
+}
+
 func splitNonEmptyCSV(raw string) []string {
 	parts := strings.Split(raw, ",")
 	seen := make(map[string]bool, len(parts))
@@ -719,11 +752,7 @@ func (r *chargePostgresRepository) ListByDealAndCustomer(ctx context.Context, te
 		return []*charge.Charge{}, nil
 	}
 
-	whereRole := "((metadata->>'tenant_party_id') = ANY($3) OR (metadata->>'lead_id') = ANY($3))"
-	switch strings.ToLower(strings.TrimSpace(role)) {
-	case "owner", "proprietario", "proprietário", "vendedor", "locador":
-		whereRole = "(metadata->>'owner_id') = ANY($3)"
-	}
+	whereRole := internalChargesRoleWhere(role)
 
 	query := fmt.Sprintf(`
 		SELECT metadata

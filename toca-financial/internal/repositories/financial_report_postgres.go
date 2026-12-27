@@ -365,10 +365,12 @@ func journalPositionSQL() string {
 		  GREATEST(-COALESCE(SUM(balance_cents) FILTER (WHERE account = 'tax_withheld'), 0), 0)::bigint,
 		  GREATEST(-COALESCE(SUM(balance_cents) FILTER (WHERE account = 'other_payable'), 0), 0)::bigint,
 		  GREATEST(-COALESCE(SUM(balance_cents) FILTER (WHERE account = 'withdrawal_payable'), 0), 0)::bigint,
+		  GREATEST(-COALESCE(SUM(balance_cents) FILTER (WHERE account = 'deposit_payable'), 0), 0)::bigint,
+		  GREATEST(-COALESCE(SUM(balance_cents) FILTER (WHERE account = 'insurer_payable'), 0), 0)::bigint,
 		  COALESCE(SUM(GREATEST(balance_cents, 0)) FILTER (
 		    WHERE account IN (
 		      'owner_payable', 'commission_payable', 'partner_payable', 'royalty_payable',
-		      'tax_withheld', 'other_payable', 'withdrawal_payable'
+		      'tax_withheld', 'other_payable', 'withdrawal_payable', 'deposit_payable', 'insurer_payable'
 		    )
 		  ), 0)::bigint
 		FROM (
@@ -401,6 +403,8 @@ type financialPositionBalances struct {
 	taxWithheld             int64
 	otherPayable            int64
 	withdrawalPayable       int64
+	depositPayable          int64
+	insurerPayable          int64
 	unexpectedPayableDebits int64
 }
 
@@ -427,6 +431,8 @@ func applyFinancialPosition(out *report.KPIs, balances financialPositionBalances
 		balances.commissionPayable,
 		balances.partnerPayable,
 		balances.royaltyPayable,
+		balances.depositPayable,
+		balances.insurerPayable,
 	)
 	if err != nil {
 		return err
@@ -452,6 +458,8 @@ func applyFinancialPosition(out *report.KPIs, balances financialPositionBalances
 	out.TaxWithheldCents = balances.taxWithheld
 	out.OtherPayableCents = balances.otherPayable
 	out.WithdrawalPayableCents = balances.withdrawalPayable
+	out.DepositPayableCents = balances.depositPayable
+	out.InsurerPayableCents = balances.insurerPayable
 	out.ThirdPartyObligationsCents = thirdParty
 	out.OtherCommitmentsCents = otherCommitments
 	out.CommittedFundsCents = committed
@@ -610,6 +618,7 @@ func (r *financialReportPostgresRepository) ExpenseByCategory(ctx context.Contex
 			WHERE expense_tx.tenant_id = $1
 			  AND expense_tx.deleted_at IS NULL
 			  AND ` + canonicalTransactionTypeSQL("expense_tx") + ` IN ('despesa', 'comissao')
+			  AND LOWER(COALESCE(NULLIF(expense_tx.metadata->>'category', ''), '')) NOT IN ('caução', 'caucao')
 			  AND ` + canonicalFinancialStatusSQL("expense_tx") + ` IN ('PAID', 'REVERSED')
 			  AND ` + transactionCashDateSQL("expense_tx") + ` BETWEEN $2 AND $3
 			  AND NOT (` + canonicalTransactionTypeSQL("expense_tx") + ` = 'comissao'
@@ -627,6 +636,7 @@ func (r *financialReportPostgresRepository) ExpenseByCategory(ctx context.Contex
 			  AND ` + canonicalTransactionTypeSQL("reversal_tx") + ` = 'estorno'
 			  AND ` + canonicalFinancialStatusSQL("reversal_tx") + ` = 'PAID'
 			  AND ` + canonicalTransactionTypeSQL("original_tx") + ` IN ('despesa', 'comissao')
+			  AND LOWER(COALESCE(NULLIF(original_tx.metadata->>'category', ''), '')) NOT IN ('caução', 'caucao')
 			  AND ` + transactionCashDateSQL("reversal_tx") + ` BETWEEN $2 AND $3
 			  AND NOT (` + canonicalTransactionTypeSQL("original_tx") + ` = 'comissao'
 			    AND ` + legacyNetCommissionPredicate("original_tx") + `)
@@ -1014,6 +1024,8 @@ func (r *financialReportPostgresRepository) KpisSnapshot(ctx context.Context, te
 		&position.taxWithheld,
 		&position.otherPayable,
 		&position.withdrawalPayable,
+		&position.depositPayable,
+		&position.insurerPayable,
 		&position.unexpectedPayableDebits,
 	); err != nil {
 		return out, fmt.Errorf("financial position KPI: %w", err)
@@ -1038,6 +1050,60 @@ func scanCategoryBuckets(ctx context.Context, db *database.PostgresDB, query str
 			return nil, err
 		}
 		out = append(out, b)
+	}
+	return out, rows.Err()
+}
+
+// GuaranteeCommissions aggregates accessory rental guarantee commissions
+// (Chart of Accounts 3.1.05) recorded on financial.rentals, strictly separate
+// from rental administration fees (3.1.02).
+func guaranteeCommissionsQuery() string {
+	return `
+		WITH scoped AS (
+			SELECT
+				COALESCE(NULLIF(metadata->'guarantee'->>'type', ''), 'OUTRA') AS guarantee_type,
+				COALESCE(NULLIF(metadata->'guarantee'->>'provider_name', ''), NULLIF(metadata->'guarantee'->>'provider_code', ''), 'manual') AS provider_name,
+				COALESCE(NULLIF(metadata->'guarantee'->>'commission_kind', ''), 'NONE') AS commission_kind,
+				CASE
+					WHEN (metadata->'guarantee'->>'commission_cents') ~ '^[0-9]+$'
+					THEN (metadata->'guarantee'->>'commission_cents')::bigint
+					ELSE 0
+				END AS commission_cents
+			FROM financial.rentals
+			WHERE tenant_id = $1
+			  AND deleted_at IS NULL
+			  AND COALESCE(metadata->'guarantee'->>'workflow_status', '') IN ('GARANTIA_ATIVA', 'ASSINADA', 'PENDING_POST_SIGN')
+			  AND (metadata->'guarantee'->>'commission_cents') ~ '^[0-9]+$'
+			  AND created_at >= $2
+			  AND created_at <= $3
+		)
+		SELECT
+			guarantee_type,
+			provider_name,
+			commission_kind,
+			COUNT(*)::int AS contracts_count,
+			COALESCE(SUM(commission_cents), 0)::bigint AS total_cents
+		FROM scoped
+		WHERE commission_cents > 0
+		GROUP BY 1, 2, 3
+		ORDER BY total_cents DESC, guarantee_type ASC
+		LIMIT 200
+	`
+}
+
+func (r *financialReportPostgresRepository) GuaranteeCommissions(ctx context.Context, tenantID string, from, to time.Time) ([]report.GuaranteeCommissionRow, error) {
+	rows, err := r.db.QueryContext(ctx, guaranteeCommissionsQuery(), tenantID, from, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]report.GuaranteeCommissionRow, 0)
+	for rows.Next() {
+		var row report.GuaranteeCommissionRow
+		if err := rows.Scan(&row.GuaranteeType, &row.ProviderName, &row.CommissionKind, &row.ContractsCount, &row.TotalCents); err != nil {
+			return nil, err
+		}
+		out = append(out, row)
 	}
 	return out, rows.Err()
 }

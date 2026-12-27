@@ -18,6 +18,7 @@ import (
 	"github.com/oginoino/toca/pkg/timeutil"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/collection"
+	"github.com/oginoino/toca/toca-financial/internal/domain/rental"
 )
 
 // DelinquencyConfig holds configuration for the delinquency engine
@@ -56,9 +57,13 @@ type DelinquencyService struct {
 	// faz sentido reler a configuração a cada uma.
 	limiarMu       sync.Mutex
 	limiarCache    map[string]limiarEntry
-	chargeRepo     charge.RepositoryInterface
-	collectionRepo collection.RepositoryInterface
-	eventBus       events.EventBus
+	chargeRepo                  charge.RepositoryInterface
+	collectionRepo              collection.RepositoryInterface
+	rentalRepo                  rental.Repository
+	guaranteeActivator          func(ctx context.Context, tenantID, collectionID string, gtype collection.GuaranteeType, providerCode string, amount float64, reason, actor string) error
+	guaranteedPayoutTriggerDays int
+	guaranteePolicy             GuaranteePolicyReader
+	eventBus                    events.EventBus
 	config         DelinquencyConfig
 	dealClient     contractRateLookup
 	// tenantSettings é optional. Quando wired, rateForCharge insere
@@ -94,6 +99,38 @@ func (s *DelinquencyService) WithAgreementFulfiller(fn func(ctx context.Context,
 // quando o caso deixa de estar aberto.
 func (s *DelinquencyService) WithTransferHoldReleaser(fn func(ctx context.Context, tenantID, contractID string)) *DelinquencyService {
 	s.transferHoldReleaser = fn
+	return s
+}
+
+// WithRentalRepository lets DelinquencyService inspect Rental.Guarantee
+// (GUARANTEED_PAYOUT vs OWN_PORTFOLIO) to route overdue collection cases.
+func (s *DelinquencyService) WithRentalRepository(repo rental.Repository) *DelinquencyService {
+	s.rentalRepo = repo
+	return s
+}
+
+// GuaranteePolicyReader resolves tenant guarantee settings (typically *clients.AuthClient).
+type GuaranteePolicyReader interface {
+	GetGuaranteePolicy(ctx context.Context, tenantID string) (clients.GuaranteePolicy, error)
+}
+
+// WithGuaranteePolicyReader enables per-tenant guaranteed_payout_trigger_days
+// resolution in delinquency routing, falling back to the configured default.
+func (s *DelinquencyService) WithGuaranteePolicyReader(reader GuaranteePolicyReader) *DelinquencyService {
+	s.guaranteePolicy = reader
+	return s
+}
+
+// WithGuaranteeActivator wires automatic guarantee activation for
+// GUARANTEED_PAYOUT rentals past the trigger window (default: D+15).
+func (s *DelinquencyService) WithGuaranteeActivator(
+	triggerDays int,
+	fn func(ctx context.Context, tenantID, collectionID string, gtype collection.GuaranteeType, providerCode string, amount float64, reason, actor string) error,
+) *DelinquencyService {
+	if triggerDays > 0 {
+		s.guaranteedPayoutTriggerDays = triggerDays
+	}
+	s.guaranteeActivator = fn
 	return s
 }
 
@@ -607,20 +644,32 @@ func (s *DelinquencyService) recordChargeOverdue(ctx context.Context, c *charge.
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	if c.Type == charge.TypeRent {
+		guaranteeType := ""
+		guarantorLeadID := ""
+		if s.rentalRepo != nil && c.ContractID != "" {
+			if ren, rErr := s.rentalRepo.GetByContractID(ctx, c.TenantID, c.ContractID); rErr == nil && ren != nil && ren.Guarantee != nil {
+				guaranteeType = ren.Guarantee.Type
+				if ren.Guarantee.Type == "FIADOR" {
+					guarantorLeadID = ren.Guarantee.GuarantorLeadID
+				}
+			}
+		}
 		event := contracts.RentalChargeOverdueEvent{
 			EventIDVal: events.DeriveNotificationID(c.ID, "rental.charge_overdue"),
 			Data: contracts.RentalChargeOverdueEventPayload{
-				ChargeID:       c.ID,
-				TenantID:       c.TenantID,
-				TenantLeadID:   c.TenantPartyID,
-				OwnerLeadID:    c.OwnerID,
-				Amount:         c.TotalAmount.Float(),
-				DueDate:        c.DueDate.Format(time.RFC3339),
-				DaysOverdue:    daysOverdue,
-				PropertyID:     c.PropertyID,
-				ContractID:     c.ContractID,
-				ReferenceMonth: c.ReferenceMonth,
-				Timestamp:      now,
+				ChargeID:        c.ID,
+				TenantID:        c.TenantID,
+				TenantLeadID:    c.TenantPartyID,
+				OwnerLeadID:     c.OwnerID,
+				GuarantorLeadID: guarantorLeadID,
+				GuaranteeType:   guaranteeType,
+				Amount:          c.TotalAmount.Float(),
+				DueDate:         c.DueDate.Format(time.RFC3339),
+				DaysOverdue:     daysOverdue,
+				PropertyID:      c.PropertyID,
+				ContractID:      c.ContractID,
+				ReferenceMonth:  c.ReferenceMonth,
+				Timestamp:       now,
 			},
 		}
 		if err := s.eventBus.Publish(ctx, event); err != nil {
@@ -698,6 +747,7 @@ func (s *DelinquencyService) ensureCollectionCase(ctx context.Context, c *charge
 			return err
 		}
 		s.auditCollection(ctx, "collection.charge_attached", existing, c, "charges")
+		s.routeCollectionByGuarantee(ctx, existing)
 		result.CollectionsUpdated++
 		return nil
 	}
@@ -784,6 +834,7 @@ func (s *DelinquencyService) createCollectionCase(ctx context.Context, c *charge
 		return err
 	}
 	s.auditCollection(ctx, "collection.auto_created", coll, c, "")
+	s.routeCollectionByGuarantee(ctx, coll)
 	result.CollectionsCreated++
 
 	// Publish collection created event
@@ -807,6 +858,69 @@ func (s *DelinquencyService) createCollectionCase(ctx context.Context, c *charge
 	}
 
 	return nil
+}
+
+// routeCollectionByGuarantee enforces Fase 2 PR 8 delinquency routing:
+//   - GUARANTEED_PAYOUT: triggers guarantee activation via insurer.Registry
+//     once DaysOverdue reaches the configured trigger window (default D+15).
+//   - OWN_PORTFOLIO + FIADOR: appends an idempotent action marker reminding
+//     backoffice to dispatch simultaneous tenant + guarantor notice.
+func (s *DelinquencyService) routeCollectionByGuarantee(ctx context.Context, coll *collection.Collection) {
+	if s.rentalRepo == nil || coll == nil || coll.ContractID == "" || coll.Status != collection.StatusActive {
+		return
+	}
+	ren, err := s.rentalRepo.GetByContractID(ctx, coll.TenantID, coll.ContractID)
+	if err != nil || ren == nil || ren.Guarantee == nil {
+		return
+	}
+	g := ren.Guarantee
+	switch g.PayoutMode {
+	case "GUARANTEED_PAYOUT":
+		triggerDays := s.guaranteedPayoutTriggerDays
+		if s.guaranteePolicy != nil {
+			if pol, pErr := s.guaranteePolicy.GetGuaranteePolicy(ctx, coll.TenantID); pErr == nil && pol.GuaranteedPayoutTriggerDays >= 1 && pol.GuaranteedPayoutTriggerDays <= 90 {
+				triggerDays = pol.GuaranteedPayoutTriggerDays
+			} else if pErr != nil {
+				log.Printf("[Delinquency Engine] guarantee policy lookup failed tenant=%s (using fallback %d): %v", coll.TenantID, triggerDays, pErr)
+			}
+		}
+		if triggerDays <= 0 {
+			triggerDays = 15
+		}
+		if coll.DaysOverdue < triggerDays || s.guaranteeActivator == nil || coll.TotalDebt <= 0 {
+			return
+		}
+		gtype := collection.GuaranteeTypeSeguroFianca
+		if g.LegalCategory == "CESSAO_FIDUCIARIA_FUNDO" {
+			gtype = collection.GuaranteeTypeCessaoFiduciariaFundo
+		}
+		reason := fmt.Sprintf("Acionamento automático (D+%d >= D+%d) — garantia %s", coll.DaysOverdue, triggerDays, g.Type)
+		if err := s.guaranteeActivator(ctx, coll.TenantID, coll.ID, gtype, g.ProviderCode, coll.TotalDebt, reason, "delinquency_engine"); err != nil {
+			log.Printf("[Delinquency Engine] guarantee auto-activation failed collection=%s: %v", coll.ID, err)
+		}
+	case "OWN_PORTFOLIO":
+		if g.Type == "FIADOR" {
+			alreadyNoted := false
+			for _, a := range coll.Actions {
+				if a.Type == "guarantor_notice_required" {
+					alreadyNoted = true
+					break
+				}
+			}
+			if !alreadyNoted {
+				expected := coll.UpdatedAt
+				coll.Actions = append(coll.Actions, collection.Action{
+					Date:        time.Now().UTC(),
+					Type:        "guarantor_notice_required",
+					Description: "Carteira própria (Fiador): notificar locatário e fiador simultaneamente.",
+					UserID:      "delinquency_engine",
+				})
+				if err := updateCollectionIfCurrent(ctx, s.collectionRepo, coll, expected); err != nil {
+					log.Printf("[Delinquency Engine] guarantor notice action failed collection=%s: %v", coll.ID, err)
+				}
+			}
+		}
+	}
 }
 
 func remainingChargeDebt(c *charge.Charge) float64 {

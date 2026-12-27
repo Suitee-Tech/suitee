@@ -3,6 +3,7 @@ import { AlertOctagon, ChevronDown, Search, SlidersHorizontal, X } from "lucide-
 import { clsx } from "clsx";
 
 import { Button } from "../../ui/button";
+import { DatePicker } from "../../ui/date-picker";
 import { NativeSelect } from "../../ui/native-select";
 import { formatCompetencia } from "../../utils/format";
 import { statusLabel } from "../../lib/lancamentos/status";
@@ -134,22 +135,22 @@ export function LancamentosFilters({ value, onChange, availableStatuses = DEFAUL
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-[auto_auto_minmax(180px,240px)_1fr] lg:items-end">
             <div>
               <label htmlFor={fromId} className="text-xs font-bold uppercase tracking-wide text-muted-foreground">De</label>
-              <input
+              <DatePicker
                 id={fromId}
-                type="date"
                 value={value.from ?? ""}
-                onChange={(event) => update({ from: event.target.value || undefined })}
-                className="mt-1 block h-9 rounded-lg border border-border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                onChange={(next) => update({ from: next || undefined })}
+                clearable
+                className="mt-1 w-[156px]"
               />
             </div>
             <div>
               <label htmlFor={toId} className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Até</label>
-              <input
+              <DatePicker
                 id={toId}
-                type="date"
                 value={value.to ?? ""}
-                onChange={(event) => update({ to: event.target.value || undefined })}
-                className="mt-1 block h-9 rounded-lg border border-border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                onChange={(next) => update({ to: next || undefined })}
+                clearable
+                className="mt-1 w-[156px]"
               />
             </div>
             <div>

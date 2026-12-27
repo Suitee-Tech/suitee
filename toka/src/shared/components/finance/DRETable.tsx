@@ -18,6 +18,8 @@ const REVENUE_LABELS: Record<string, string> = {
   SALE_INTERMEDIATION: 'Intermediação de vendas',
   RENT_INTERMEDIATION: 'Intermediação e administração de locações',
   RENT_AGENCY_RETAINED: 'Taxa retida na locação',
+  GUARANTEE_COMMISSION: 'Comissões de garantias',
+  '3.1.05': 'Comissões de garantias',
   RECEITA_MANUAL: 'Receita manual',
   'RECEITA MANUAL': 'Receita manual',
   CONDOMINIO: 'Condomínio',

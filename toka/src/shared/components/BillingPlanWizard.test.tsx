@@ -255,6 +255,56 @@ describe("BillingPlanWizard — composição mensal da locação e pró-rata por
     });
   });
 
+  it("pré-preenche Condomínio e IPTU mensal ao clicar nos atalhos quando há valores padrão", async () => {
+    vi.mocked(rentalChargeConfigService.getByContractId).mockResolvedValueOnce({
+      id: "cfg-rent-defaults",
+      tenant_id: "t1",
+      property_id: "p1",
+      contract_id: "contract-rent-defaults",
+      tenant_party_id: "tp1",
+      owner_id: "o1",
+      start_date: "2026-12-13",
+      end_date: "2029-06-12",
+      first_charge_date: "2027-01-09",
+      first_charge_type: "same_month_pro_rata",
+      default_due_day: 10,
+      monthly_amount: 300_000,
+      first_charge_paid: false,
+      monthly_product_revision: 0,
+      bundled_items: [],
+      created_at: "2026-12-13T00:00:00Z",
+      updated_at: "2026-12-13T00:00:00Z",
+    });
+    vi.mocked(rentalChargeConfigService.updateBundledItems).mockResolvedValueOnce({
+      config: {} as any,
+      charges_created: 1,
+    });
+
+    render(
+      <BillingPlanWizard
+        contractId="contract-rent-defaults"
+        contractType="RENT"
+        defaultMonthlyAmount={3000}
+        defaultCondominiumCents={60_000}
+        defaultIptuMonthlyCents={20_000}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />,
+    );
+    await waitFor(() => expect(screen.getByRole("button", { name: "Condomínio" })).toBeEnabled());
+
+    fireEvent.click(screen.getByRole("button", { name: "Condomínio" }));
+    fireEvent.click(screen.getByRole("button", { name: "IPTU" }));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar composição" }));
+
+    await waitFor(() => {
+      expect(rentalChargeConfigService.updateBundledItems).toHaveBeenCalledWith("cfg-rent-defaults", [
+        expect.objectContaining({ key: "condominio", amount_cents: 60_000 }),
+        expect.objectContaining({ key: "iptu", amount_cents: 20_000 }),
+      ]);
+    });
+  });
+
   it("carrega plano de venda já existente em modo somente leitura sem permitir duplicação", async () => {
     vi.mocked(saleBillingPlanService.getByContractId).mockResolvedValueOnce({
       id: "plan-sale-1",

@@ -19,8 +19,8 @@ export const signatureService = {
 
   getByContract: async (contractId: string): Promise<SignatureEnvelope | null> => {
     try {
-      const response = await api.get<any>(`/signature/envelopes/by-contract/${contractId}`);
-      return unwrapApiData<SignatureEnvelope>(response);
+      const response = await api.get<any>(`/signature/envelopes/by-contract/${contractId}?optional=1`);
+      return unwrapApiData<SignatureEnvelope>(response) ?? null;
     } catch (e: any) {
       if (e?.response?.status === 404) return null;
       throw e;

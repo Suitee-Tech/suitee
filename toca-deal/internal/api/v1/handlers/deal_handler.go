@@ -252,10 +252,14 @@ func (h *DealHandler) Create(c *gin.Context) {
 	}
 
 	// N14 (reauditoria de 2026-09-20): ver a explicação em
-	// `commissionSplitExcludesResponsibleBroker`.
+	// `commissionSplitExcludesResponsibleBroker`. Chamadores com
+	// `deals:approve` (owner/admin/gestor/operações) podem criar negócio no
+	// próprio nome mesmo quando a comissão vai para os captadores do imóvel.
 	if commissionSplitExcludesResponsibleBroker(c, req.BrokerParticipations, requiresAttributionAuthority) {
-		response.Forbidden(c, "permission denied: deals:approve is required to exclude the responsible broker from the commission split")
-		return
+		if h.permissionProvider == nil || !auth.HasPermission(c, h.permissionProvider, "deals:approve") {
+			response.Forbidden(c, "permission denied: deals:approve is required to exclude the responsible broker from the commission split")
+			return
+		}
 	}
 
 	ownerHints := service.PartyProfileHints{

@@ -265,10 +265,19 @@ func (s *RentalChargeConfigService) reconcilePaidChargesBundledBills(
 
 		for i, item := range copied {
 			if !strings.EqualFold(strings.TrimSpace(item.SourceType), "rental_bundled_item") ||
-				strings.EqualFold(strings.TrimSpace(item.SourceID), "admin_fee") {
+				strings.EqualFold(strings.TrimSpace(item.SourceID), "admin_fee") ||
+				strings.EqualFold(strings.TrimSpace(item.SourceID), "guarantee_commission") ||
+				strings.EqualFold(strings.TrimSpace(item.SourceID), "comissao_garantia") ||
+				item.AllocationType == charge.AllocationTypeInsurerPayable ||
+				item.AllocationType == charge.AllocationTypeDepositPayable {
 				continue
 			}
 			wantOwnerID, wantMode, wantCreditor := resolveBundledItemSettlement(cfg, item.SourceID, bundledAccounts, lookupActive)
+			preserveLegacyOwnerAlloc := paidChargeItemHasOwnerPayableAllocation(ch, copied[i].ID)
+			wantAllocationType := copied[i].AllocationType
+			if !preserveLegacyOwnerAlloc {
+				wantAllocationType = bundledItemAllocationType(copied[i].SourceID, wantMode)
+			}
 			billKey := strings.TrimSpace(ch.ID) + "|" + strings.TrimSpace(item.ID)
 			existingBill := activeBillByChargeItem[billKey]
 			cancelledBill := cancelledBillByChargeItem[billKey]
@@ -285,6 +294,7 @@ func (s *RentalChargeConfigService) reconcilePaidChargesBundledBills(
 					if copied[i].SettlementMode != wantMode || copied[i].EconomicOwnerID != wantOwnerID || copied[i].CreditorName != "" {
 						copied[i].SettlementMode = wantMode
 						copied[i].EconomicOwnerID = wantOwnerID
+						copied[i].AllocationType = wantAllocationType
 						copied[i].CreditorName = ""
 						needsChargeUpdate = true
 					}
@@ -294,6 +304,7 @@ func (s *RentalChargeConfigService) reconcilePaidChargesBundledBills(
 					if modeOrOwnerChanged || (creditorChanged && (existingBill.Status == managed_bill.StatusReserved || existingBill.Status == managed_bill.StatusApproved)) {
 						copied[i].SettlementMode = wantMode
 						copied[i].EconomicOwnerID = wantOwnerID
+						copied[i].AllocationType = wantAllocationType
 						if wantCreditor != "" {
 							copied[i].CreditorName = wantCreditor
 						}
@@ -311,6 +322,7 @@ func (s *RentalChargeConfigService) reconcilePaidChargesBundledBills(
 				if copied[i].SettlementMode != wantMode || copied[i].EconomicOwnerID != wantOwnerID || (wantCreditor != "" && copied[i].CreditorName != wantCreditor) {
 					copied[i].SettlementMode = wantMode
 					copied[i].EconomicOwnerID = wantOwnerID
+					copied[i].AllocationType = wantAllocationType
 					copied[i].CreditorName = wantCreditor
 					needsChargeUpdate = true
 				}
@@ -318,6 +330,7 @@ func (s *RentalChargeConfigService) reconcilePaidChargesBundledBills(
 			} else if item.SettlementMode != wantMode || copied[i].CreditorName != "" {
 				copied[i].SettlementMode = wantMode
 				copied[i].EconomicOwnerID = wantOwnerID
+				copied[i].AllocationType = wantAllocationType
 				copied[i].CreditorName = ""
 				needsChargeUpdate = true
 			}
@@ -646,8 +659,9 @@ func (s *RentalChargeConfigService) getOrCreateConfig(
 		if inheritFrom.ProRataPolicy != "" {
 			cfg.ProRataPolicy = inheritFrom.ProRataPolicy
 		}
-		if inheritFrom.AdminFeePercent > 0 {
+		if inheritFrom.AdminFeeConfigured || inheritFrom.AdminFeePercent > 0 {
 			cfg.AdminFeePercent = inheritFrom.AdminFeePercent
+			cfg.AdminFeeConfigured = true
 		}
 		if len(inheritFrom.BundledItems) > 0 {
 			cfg.BundledItems = append([]rental_charge_config.BundledItem(nil), inheritFrom.BundledItems...)
@@ -692,14 +706,48 @@ func (s *RentalChargeConfigService) CreateConfigOnly(
 	defaultDueDay int,
 	monthlyAmount int64,
 ) (*rental_charge_config.RentalChargeConfig, error) {
+	return s.CreateConfigOnlyWithAdminFee(
+		ctx,
+		contractID, tenantID, tenantPartyID, ownerID, propertyID,
+		startDate, endDate,
+		firstChargeDate,
+		firstChargeType,
+		defaultDueDay,
+		monthlyAmount,
+		nil,
+	)
+}
+
+// CreateConfigOnlyWithAdminFee persiste o cronograma da locação sem emitir
+// cobranças e congela a taxa de administração da imobiliária (override
+// explícito do contrato ou default de tenant_financial_settings).
+func (s *RentalChargeConfigService) CreateConfigOnlyWithAdminFee(
+	ctx context.Context,
+	contractID, tenantID, tenantPartyID, ownerID, propertyID string,
+	startDate, endDate time.Time,
+	firstChargeDate time.Time,
+	firstChargeType rental_charge_config.FirstChargeType,
+	defaultDueDay int,
+	monthlyAmount int64,
+	adminFeePercent *float64,
+) (*rental_charge_config.RentalChargeConfig, error) {
+	if adminFeePercent != nil && (math.IsNaN(*adminFeePercent) || math.IsInf(*adminFeePercent, 0) || *adminFeePercent < 0 || *adminFeePercent > 100) {
+		return nil, fmt.Errorf("%w: admin_fee_percent must be between 0 and 100", ErrInvalidRentalScheduleUpdate)
+	}
 	startDate, endDate = s.normalizeWithContract(ctx, tenantID, contractID, startDate, endDate)
-	if defaultDueDay == 0 && s.tenantSettings != nil {
+	var tenantAdminFeePct float64
+	hasTenantAdminFee := false
+	if (defaultDueDay == 0 || adminFeePercent == nil) && s.tenantSettings != nil {
 		ts, err := s.tenantSettings.Get(ctx, tenantID)
 		if err != nil {
 			return nil, fmt.Errorf("load tenant financial settings: %w", err)
 		}
-		if ts != nil && ts.DefaultDueDay > 0 {
-			defaultDueDay = ts.DefaultDueDay
+		if ts != nil {
+			if defaultDueDay == 0 && ts.DefaultDueDay > 0 {
+				defaultDueDay = ts.DefaultDueDay
+			}
+			tenantAdminFeePct = ts.AdminFeePct
+			hasTenantAdminFee = true
 		}
 	}
 	existingCfg, err := s.repo.GetByContractID(ctx, tenantID, contractID)
@@ -712,6 +760,13 @@ func (s *RentalChargeConfigService) CreateConfigOnly(
 	cfg, err := rental_charge_config.New(tenantID, propertyID, contractID, tenantPartyID, ownerID, startDate, endDate, firstChargeDate, firstChargeType, defaultDueDay, monthlyAmount)
 	if err != nil {
 		return nil, err
+	}
+	if adminFeePercent != nil {
+		cfg.AdminFeePercent = *adminFeePercent
+		cfg.AdminFeeConfigured = true
+	} else if hasTenantAdminFee {
+		cfg.AdminFeePercent = tenantAdminFeePct
+		cfg.AdminFeeConfigured = true
 	}
 	if err := s.repo.Create(ctx, cfg); err != nil {
 		if !errors.Is(err, rental_charge_config.ErrAlreadyExists) {
@@ -743,6 +798,7 @@ type RentalScheduleUpdate struct {
 	StartDate       *time.Time
 	EndDate         *time.Time
 	MonthlyAmount   *int64
+	AdminFeePercent *float64
 }
 
 func (s *RentalChargeConfigService) UpdateConfig(ctx context.Context, tenantID, configID string, firstChargeDate time.Time, defaultDueDay int) (*rental_charge_config.RentalChargeConfig, error) {
@@ -806,6 +862,16 @@ func (s *RentalChargeConfigService) UpdateSchedule(ctx context.Context, tenantID
 		}
 		if *opts.MonthlyAmount != cfg.MonthlyAmount {
 			nextMonthly = *opts.MonthlyAmount
+			scheduleChanged = true
+		}
+	}
+	if opts.AdminFeePercent != nil {
+		if math.IsNaN(*opts.AdminFeePercent) || math.IsInf(*opts.AdminFeePercent, 0) || *opts.AdminFeePercent < 0 || *opts.AdminFeePercent > 100 {
+			return nil, fmt.Errorf("%w: admin_fee_percent must be between 0 and 100", ErrInvalidRentalScheduleUpdate)
+		}
+		if *opts.AdminFeePercent != cfg.AdminFeePercent || !cfg.AdminFeeConfigured {
+			cfg.AdminFeePercent = *opts.AdminFeePercent
+			cfg.AdminFeeConfigured = true
 			scheduleChanged = true
 		}
 	}
@@ -1168,6 +1234,16 @@ func (s *RentalChargeConfigService) createAndGenerate(
 		if dealID := chargeDealIDFromContext(ctx); dealID != "" {
 			cfg.DealID = dealID
 		}
+		if s.tenantSettings != nil {
+			ts, settingsErr := s.tenantSettings.Get(ctx, tenantID)
+			if settingsErr != nil {
+				return nil, 0, fmt.Errorf("load tenant financial settings: %w", settingsErr)
+			}
+			if ts != nil {
+				cfg.AdminFeePercent = ts.AdminFeePct
+				cfg.AdminFeeConfigured = true
+			}
+		}
 		if err := s.repo.Create(ctx, cfg); err != nil {
 			if !errors.Is(err, rental_charge_config.ErrAlreadyExists) {
 				return nil, 0, err
@@ -1213,7 +1289,7 @@ func (s *RentalChargeConfigService) buildCharges(ctx context.Context, cfg *renta
 	// da cobrança já reflitam a fatia da imobiliária — consistente com a
 	// alocação do pagamento e com o repasse ao proprietário.
 	adminFeePct := cfg.AdminFeePercent
-	if adminFeePct <= 0 && s.tenantSettings != nil {
+	if !cfg.AdminFeeConfigured && adminFeePct <= 0 && s.tenantSettings != nil {
 		if ts, err := s.tenantSettings.Get(ctx, cfg.TenantID); err == nil && ts != nil {
 			adminFeePct = ts.AdminFeePct
 		}
@@ -1374,6 +1450,7 @@ func buildExactBundledLineItems(
 			SourceID:        sl.item.Key,
 			EconomicOwnerID: ownerID,
 			SettlementMode:  mode,
+			AllocationType:  bundledItemAllocationType(sl.item.Key, mode),
 			CreditorName:    creditor,
 			RuleVersionID:   ruleVersionID,
 		})
@@ -1436,15 +1513,18 @@ func resolveBundledItemSettlement(
 	lookupActive bool,
 ) (ownerID string, mode charge.SettlementMode, creditor string) {
 	trimmedKey := strings.TrimSpace(key)
-	if strings.EqualFold(trimmedKey, "admin_fee") {
+	if strings.EqualFold(trimmedKey, "admin_fee") ||
+		strings.EqualFold(trimmedKey, "guarantee_commission") ||
+		strings.EqualFold(trimmedKey, "comissao_garantia") {
 		return cfg.TenantID, charge.SettlementModeCollection, ""
 	}
 	if lookupActive {
-		if acc := accounts[strings.ToLower(trimmedKey)]; acc != nil &&
-			(acc.ResponsibleParty == utility_account.ResponsibleTenant || acc.ResponsibleParty == utility_account.ResponsibleAgency) {
-			return cfg.OwnerID, charge.SettlementModeDirectLiquidation, strings.TrimSpace(acc.Provider)
+		if acc := accounts[strings.ToLower(trimmedKey)]; acc != nil {
+			if acc.ResponsibleParty == utility_account.ResponsibleTenant || acc.ResponsibleParty == utility_account.ResponsibleAgency {
+				return cfg.OwnerID, charge.SettlementModeDirectLiquidation, strings.TrimSpace(acc.Provider)
+			}
+			return cfg.OwnerID, charge.SettlementModeCollection, ""
 		}
-		return cfg.OwnerID, charge.SettlementModeCollection, ""
 	}
 	ownerID, mode = bundledItemSettlement(cfg, key)
 	return ownerID, mode, ""
@@ -1484,6 +1564,7 @@ func buildBundledLineItems(cfg *rental_charge_config.RentalChargeConfig, chargeC
 			SourceID:        it.Key,
 			EconomicOwnerID: ownerID,
 			SettlementMode:  mode,
+			AllocationType:  bundledItemAllocationType(it.Key, mode),
 			RuleVersionID:   ruleVersionID,
 		})
 		allocated += scaled
@@ -1547,14 +1628,47 @@ func rentalChargeRuleVersionID(cfg *rental_charge_config.RentalChargeConfig) str
 
 // bundledItemSettlement maps a well-known bundled-item key to the economic
 // owner and settlement mode of that component (seção 9.4 do compêndio). The
-// base rent and owner-borne charges (condomínio, IPTU) settle to the property
-// owner; the imobiliária's own admin fee settles to the tenant (a imobiliária
-// em si, identificada pelo TenantID do config).
+// base rent settles to the property owner; owner-borne charges (condomínio,
+// IPTU) and monthly guarantee premiums (seguro_fianca, garantia_digital)
+// default to direct liquidation so they are reserved rather than paid out as
+// available rent to the owner; the imobiliária's own admin fee settles to the
+// tenant (a imobiliária em si, identificada pelo TenantID do config).
+func paidChargeItemHasOwnerPayableAllocation(ch *charge.Charge, itemID string) bool {
+	if ch == nil {
+		return false
+	}
+	target := strings.TrimSpace(itemID)
+	for _, p := range ch.Payments {
+		for _, a := range p.Allocations {
+			if strings.TrimSpace(a.ChargeItemID) == target && a.AllocationType == charge.AllocationTypeOwnerPayable {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func bundledItemAllocationType(key string, mode charge.SettlementMode) charge.AllocationType {
+	switch strings.ToLower(strings.TrimSpace(key)) {
+	case "guarantee_commission", "comissao_garantia", "admin_fee":
+		return charge.AllocationTypeRevenue
+	case "caucao":
+		if mode == charge.SettlementModeDirectLiquidation {
+			return charge.AllocationTypeDepositPayable
+		}
+	case "seguro_fianca", "garantia_digital":
+		if mode == charge.SettlementModeDirectLiquidation {
+			return charge.AllocationTypeInsurerPayable
+		}
+	}
+	return ""
+}
+
 func bundledItemSettlement(cfg *rental_charge_config.RentalChargeConfig, key string) (ownerID string, mode charge.SettlementMode) {
-	switch key {
-	case "condominio", "iptu":
+	switch strings.ToLower(strings.TrimSpace(key)) {
+	case "condominio", "iptu", "seguro_fianca", "garantia_digital", "titulo_capitalizacao", "caucao":
 		return cfg.OwnerID, charge.SettlementModeDirectLiquidation
-	case "admin_fee":
+	case "admin_fee", "guarantee_commission", "comissao_garantia":
 		return cfg.TenantID, charge.SettlementModeCollection
 	default:
 		return cfg.OwnerID, charge.SettlementModeCollection

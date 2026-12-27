@@ -13,7 +13,7 @@ import { DateField, MoneyField, SelectField } from "../ui/fields";
 import { computeRemainingEconomicBreakdown } from "./ChargeDetailDrawer";
 import { SettlementEffects } from "./SettlementEffects";
 import type { SettlementEffectRow, SettlementEffectsData } from "../lib/lancamentos/settlement";
-import { formatCurrencyBRL } from "../utils/format";
+import { formatCompetencia, formatCurrencyBRL } from "../utils/format";
 import { getChargeContextLabels } from "../lib/finance/chargeLabels";
 import { isLikelyProofURL, proofErrorStageMessage } from "../utils/proof";
 import { ProofAttachmentFields } from "./lancamentos/ProofAttachmentFields";
@@ -28,6 +28,8 @@ interface MarkPaidModalProps {
   defaultAmount: number;
   /** Cobrança completa (opcional) — habilita o painel de efeitos da baixa. */
   charge?: Charge;
+  /** Cobrança anterior em aberto do mesmo contrato (aviso de regime de caixa). */
+  earlierOpenCharge?: Charge | null;
   onClose: () => void;
   onSave: (chargeId: string, data: MarkPaidDTO) => Promise<void>;
 }
@@ -59,7 +61,7 @@ const schema = z.object({
 });
 type FormValues = z.infer<typeof schema>;
 
-export function MarkPaidModal({ chargeId, defaultAmount, charge, onClose, onSave }: MarkPaidModalProps) {
+export function MarkPaidModal({ chargeId, defaultAmount, charge, earlierOpenCharge, onClose, onSave }: MarkPaidModalProps) {
   const form = useForm<FormValues>({
     resolver: zodResolver(schema),
     mode: "onTouched",
@@ -232,6 +234,14 @@ export function MarkPaidModal({ chargeId, defaultAmount, charge, onClose, onSave
               required={proofRequired}
             />
           </PanelSection>
+
+          {earlierOpenCharge && (
+            <FinancialActionNotice>
+              <span className="font-bold">Ordem de competência: </span>
+              existe uma cobrança anterior em aberto neste contrato ({formatCompetencia(earlierOpenCharge.reference_month)}).
+              No regime de caixa, quitar esta parcela antes poderá absorver o saldo de intermediação na competência atual.
+            </FinancialActionNotice>
+          )}
 
           <FinancialActionNotice>
             <span className="font-bold">Atenção: </span>

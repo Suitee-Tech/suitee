@@ -7,6 +7,7 @@ import { RepassesSection } from "./Finance/RepassesSection";
 import type { FilterAction } from "./Finance/state";
 import { useFinanceContext } from "../context/FinanceContext";
 import { useContractsContext } from "../context/ContractsContext";
+import { useLeadsContext } from "../context/LeadsContext";
 import { useFocusMode } from "../context/FocusModeContext";
 import { useAuditLogContext } from "../context/AuditLogContext";
 import { useFinancialModals } from "../hooks/useFinancialModals";
@@ -23,6 +24,7 @@ import { FinanceAreaNav } from "../components/finance/FinanceAreaNav";
  */
 export default function RepassesPage() {
   const { contracts } = useContractsContext();
+  const { leads } = useLeadsContext();
   const { focusMode } = useFocusMode();
   const { getAuditLog } = useAuditLogContext();
   const {
@@ -89,6 +91,7 @@ export default function RepassesPage() {
       <RepassesSection
         transfers={transfers}
         contracts={contracts}
+        leads={leads}
         transactions={transactions}
         focusMode={focusMode}
         loadingInvoices={loading.transactions || loading.transfers}

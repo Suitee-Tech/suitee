@@ -1,6 +1,8 @@
+const BRL_FORMATTER = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+
 export const formatCurrencyBRL = (value: number | null | undefined): string => {
   const n = typeof value === 'number' && Number.isFinite(value) ? value : 0;
-  return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(n);
+  return BRL_FORMATTER.format(n);
 };
 
 export const formatCurrencyAutoBR = (value: number | null | undefined): string => {
@@ -47,6 +49,19 @@ export const formatCurrencyBRL0 = (value: number | null | undefined): string =>
 
 export const formatMoneyBR0 = (value: number | null | undefined): string =>
   formatMoneyBR(value, { withSymbol: false, fractionDigits: 0 });
+
+/** Formata ticks numéricos compactos em gráficos sem colapsar valores baixos em "0k". */
+export const formatCompactAxisTick = (value: number): string => {
+  if (!Number.isFinite(value) || value === 0) return "0";
+  const abs = Math.abs(value);
+  if (abs >= 10_000 || (abs >= 1_000 && abs % 1_000 === 0)) {
+    return `${(value / 1_000).toFixed(0)}k`;
+  }
+  if (abs >= 1_000) {
+    return `${(value / 1_000).toFixed(1).replace(".", ",")}k`;
+  }
+  return String(Math.round(value));
+};
 
 export const parseMoneyBR = (value: string): number | null => {
   const s = (value || "").trim();

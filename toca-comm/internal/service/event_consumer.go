@@ -2021,15 +2021,17 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 	// Phase 3.3 — rental.charge_overdue → urgent in-app to tenant + nudge owner.
 	err = c.eventBus.SubscribeWithQueue("comm_rental_charge_overdue", "rental.charge_overdue", func(ctx context.Context, evt events.Event) error {
 		var payload struct {
-			ChargeID      string  `json:"charge_id"`
-			RentalID      string  `json:"rental_id"`
-			TenantID      string  `json:"tenant_id"`
-			TenantLeadID  string  `json:"tenant_lead_id"`
-			OwnerLeadID   string  `json:"owner_lead_id"`
-			Amount        float64 `json:"amount"`
-			DueDate       string  `json:"due_date"`
-			DaysOverdue   int     `json:"days_overdue"`
-			PropertyTitle string  `json:"property_title"`
+			ChargeID         string  `json:"charge_id"`
+			RentalID         string  `json:"rental_id"`
+			TenantID         string  `json:"tenant_id"`
+			TenantLeadID     string  `json:"tenant_lead_id"`
+			OwnerLeadID      string  `json:"owner_lead_id"`
+			GuarantorLeadID  string  `json:"guarantor_lead_id,omitempty"`
+			GuaranteeType    string  `json:"guarantee_type,omitempty"`
+			Amount           float64 `json:"amount"`
+			DueDate          string  `json:"due_date"`
+			DaysOverdue      int     `json:"days_overdue"`
+			PropertyTitle    string  `json:"property_title"`
 		}
 		b, _ := json.Marshal(evt.Payload())
 		if err := json.Unmarshal(b, &payload); err != nil {
@@ -2038,10 +2040,15 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		if payload.TenantID == "" || payload.ChargeID == "" {
 			return nil
 		}
-		data := map[string]interface{}{"tenant_id": payload.TenantID, "rental_id": payload.RentalID, "charge_id": payload.ChargeID, "amount": payload.Amount, "days_overdue": payload.DaysOverdue}
+		data := map[string]interface{}{"tenant_id": payload.TenantID, "rental_id": payload.RentalID, "charge_id": payload.ChargeID, "amount": payload.Amount, "days_overdue": payload.DaysOverdue, "guarantee_type": payload.GuaranteeType}
 		if payload.TenantLeadID != "" {
 			dedupID := events.DeriveNotificationID(evt.EventID(), payload.TenantLeadID, "rental_charge_overdue_tenant", payload.ChargeID)
 			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.TenantLeadID, notification.InAppTypeSystem, notification.PriorityImportant, "Cobrança em atraso", fmt.Sprintf("%s vencida há %d dia(s).", money.BRL(payload.Amount), payload.DaysOverdue), fmt.Sprintf("/portal/locacao/%s", payload.RentalID), data)
+		}
+		if payload.GuarantorLeadID != "" {
+			// Simultaneous tenant + guarantor notification on OWN_PORTFOLIO FIADOR delinquency.
+			dedupID := events.DeriveNotificationID(evt.EventID(), payload.GuarantorLeadID, "rental_charge_overdue_guarantor", payload.ChargeID)
+			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.GuarantorLeadID, notification.InAppTypeSystem, notification.PriorityImportant, "Notificação de garantia — cobrança em atraso", fmt.Sprintf("Uma cobrança vinculada à locação afiançada (%s) está vencida há %d dia(s).", money.BRL(payload.Amount), payload.DaysOverdue), fmt.Sprintf("/portal/locacao/%s", payload.RentalID), data)
 		}
 		if payload.OwnerLeadID != "" {
 			dedupID := events.DeriveNotificationID(evt.EventID(), payload.OwnerLeadID, "rental_charge_overdue_owner", payload.ChargeID)
@@ -2428,6 +2435,128 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			payload["event"] = topic
 			if c.msgService != nil && c.msgService.Hub() != nil {
 				c.msgService.Hub().BroadcastEventToTenant(tenantID, "signature_update", payload)
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+	}
+
+	// deal.guarantee.* — rental guarantee lifecycle notifications (LGPD safe:
+	// internal bureau scores / rejection reasons are never carried on events).
+	for queue, topic := range map[string]string{
+		"comm_deal_guarantee_updated":   "deal.guarantee.updated",
+		"comm_deal_guarantee_activated": "deal.guarantee.activated",
+		"comm_deal_guarantee_expiring":  "deal.guarantee.expiring",
+		"comm_deal_guarantee_uncovered": "deal.guarantee.uncovered",
+	} {
+		topic := topic
+		err = c.eventBus.SubscribeWithQueue(queue, topic, func(ctx context.Context, evt events.Event) error {
+			var payload struct {
+				GuaranteeID    string `json:"guarantee_id"`
+				DealID         string `json:"deal_id"`
+				ContractID     string `json:"contract_id"`
+				TenantID       string `json:"tenant_id"`
+				Type           string `json:"type"`
+				Status         string `json:"status"`
+				PreviousStatus string `json:"previous_status"`
+				ValidUntil     string `json:"valid_until"`
+				DaysRemaining  int    `json:"days_remaining"`
+			}
+			b, _ := json.Marshal(evt.Payload())
+			if err := json.Unmarshal(b, &payload); err != nil {
+				return err
+			}
+			if payload.TenantID == "" || payload.GuaranteeID == "" {
+				return nil
+			}
+			if c.msgService != nil && c.msgService.Hub() != nil {
+				c.msgService.Hub().BroadcastEventToTenantInternal(payload.TenantID, "guarantee_update", map[string]interface{}{
+					"event":          topic,
+					"guarantee_id":   payload.GuaranteeID,
+					"deal_id":        payload.DealID,
+					"contract_id":    payload.ContractID,
+					"type":           payload.Type,
+					"status":         payload.Status,
+					"valid_until":    payload.ValidUntil,
+					"days_remaining": payload.DaysRemaining,
+				})
+			}
+
+			var title, body string
+			priority := notification.PriorityNormal
+			sendEmail := false
+			switch topic {
+			case "deal.guarantee.activated":
+				title = "Garantia locatícia ativada"
+				body = fmt.Sprintf("A garantia (%s) foi ativada. Entrega de chaves liberada.", payload.Type)
+				priority = notification.PriorityImportant
+				sendEmail = true
+			case "deal.guarantee.expiring":
+				title = fmt.Sprintf("Garantia vence em %d dia(s)", payload.DaysRemaining)
+				body = fmt.Sprintf("Providencie a renovação da garantia (%s) antes de %s para evitar descobertura.", payload.Type, payload.ValidUntil)
+				priority = notification.PriorityImportant
+				sendEmail = true
+			case "deal.guarantee.uncovered":
+				title = "Alerta crítico: garantia descoberta"
+				body = fmt.Sprintf("A garantia (%s) venceu em %s sem renovação confirmada. Contrato marcado como descoberto.", payload.Type, payload.ValidUntil)
+				priority = notification.PriorityImportant
+				sendEmail = true
+			default:
+				if payload.Status == "EXIGENCIA_DOCUMENTAL" {
+					title = "Pendência documental na garantia"
+					body = "Há pendência de documento na análise da garantia locatícia. Acesse a esteira para verificar os itens pendentes."
+					priority = notification.PriorityImportant
+				} else if payload.Status == "RECUSADA" {
+					title = "Garantia não aprovada"
+					body = "A proposta não atendeu aos critérios da política de crédito vigente. Avalie outra modalidade de garantia."
+					priority = notification.PriorityImportant
+				} else {
+					return nil
+				}
+			}
+
+			link := fmt.Sprintf("/esteira/deals/%s", payload.DealID)
+			if payload.ContractID != "" && (topic == "deal.guarantee.expiring" || topic == "deal.guarantee.uncovered") {
+				link = fmt.Sprintf("/locacao/%s", payload.ContractID)
+			}
+			for _, admin := range c.resolveCompanyAdmins(ctx, payload.TenantID) {
+				if admin.AccountID == "" {
+					continue
+				}
+				dedupID := events.DeriveNotificationID(evt.EventID(), admin.AccountID, topic, payload.GuaranteeID)
+				_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, admin.AccountID,
+					notification.InAppTypeSystem, priority, title, body, link,
+					map[string]interface{}{
+						"tenant_id":      payload.TenantID,
+						"guarantee_id":   payload.GuaranteeID,
+						"deal_id":        payload.DealID,
+						"contract_id":    payload.ContractID,
+						"type":           payload.Type,
+						"status":         payload.Status,
+						"valid_until":    payload.ValidUntil,
+						"days_remaining": payload.DaysRemaining,
+					})
+				if sendEmail && c.emailNotifier != nil && admin.Email != "" {
+					_, _ = c.emailNotifier.Notify(ctx, NotifyOptions{
+						Category:  CategoryDealUpdates,
+						TenantID:  payload.TenantID,
+						UserID:    admin.AccountID,
+						Recipient: admin.Email,
+						Subject:   title,
+						BodyHTML: c.emailNotifier.BuildEmail(
+							title,
+							body,
+							"Abrir na plataforma",
+							c.emailNotifier.FrontendLink(link),
+							"Você recebe este aviso como responsável pela operação de locação.",
+						),
+						EventID:      evt.EventID(),
+						SkipIfOnline: true,
+						Force:        topic == "deal.guarantee.uncovered",
+					})
+				}
 			}
 			return nil
 		})

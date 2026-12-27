@@ -60,6 +60,7 @@ import { useOptionalAuth } from "../context/AuthContext";
 import { UtilityAccountModal } from "../components/UtilityAccountModal";
 import { ReminderRuleModal } from "../components/ReminderRuleModal";
 import { MarkPaidModal } from "../components/MarkPaidModal";
+import { findEarlierOpenRentCharge } from "../lib/finance/chargeOrder";
 import { ProcessRepasseModal } from "../components/ProcessRepasseModal";
 import { ChargeReceiptModal } from "../components/ChargeReceiptModal";
 import { EmptyState } from "../ui/EmptyState";
@@ -71,6 +72,7 @@ import { chargeReceivableAmounts } from "../lib/finance/economicRecords";
 import { organizeRentalCharges, type RentalChargeFilter } from "../lib/finance/contractPlan";
 import { getOwnerTransferPresentation, type OwnerTransferDisplayStatus } from "../lib/finance/ownerTransferFlow";
 import { notifyApiError } from "../services/errorToast";
+import { ContractGuaranteeCard } from "../components/contracts/ContractGuaranteeCard";
 
 export function RentalDetails() {
   const { confirmAction, confirmationDialog } = useConfirmAction();
@@ -380,6 +382,8 @@ export function RentalDetails() {
               <Fact icon={Handshake} label="Negócio" value={`#${rental.deal_id.slice(0, 8)}`} to={`/esteira/deals/${rental.deal_id}`} />
             )}
           </div>
+
+          <ContractGuaranteeCard compact guarantee={rental.guarantee} />
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 min-w-0">
             <div className="bg-card rounded-2xl border border-border p-4 sm:p-5 min-w-0">
@@ -818,6 +822,7 @@ export function RentalDetails() {
             chargeReceivableAmounts(markingPaidCharge).overdue
           }
           charge={markingPaidCharge}
+          earlierOpenCharge={findEarlierOpenRentCharge(markingPaidCharge, charges)}
           onClose={() => setMarkingPaidChargeId(null)}
           onSave={async (chargeId, data) => {
             await markChargePaid.mutateAsync({ chargeId, data });

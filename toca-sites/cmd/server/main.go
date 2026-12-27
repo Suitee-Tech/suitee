@@ -225,6 +225,9 @@ func (p publisherAdapter) PublishReliable(ctx context.Context, event events.Even
 // separado da porta pública (8094). Assim o endpoint de métricas internas não
 // fica acessível pela internet.
 func startMetricsServer(addr string) {
+	if config.IsReleaseEnv(os.Getenv("APP_ENV"), os.Getenv("APP_MODE")) {
+		gin.SetMode(gin.ReleaseMode)
+	}
 	g := gin.New()
 	g.GET("/metrics", metrics.Handler())
 	srv := &http.Server{

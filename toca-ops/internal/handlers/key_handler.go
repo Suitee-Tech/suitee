@@ -4,8 +4,11 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/audit"
+	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/pagination"
 	"github.com/oginoino/toca/pkg/response"
@@ -16,11 +19,17 @@ import (
 )
 
 type KeyHandler struct {
-	service *services.KeyService
+	service            *services.KeyService
+	permissionProvider auth.PermissionProvider
 }
 
 func NewKeyHandler(svc *services.KeyService) *KeyHandler {
 	return &KeyHandler{service: svc}
+}
+
+func (h *KeyHandler) WithPermissionProvider(p auth.PermissionProvider) *KeyHandler {
+	h.permissionProvider = p
+	return h
 }
 
 type CreateKeyRequest struct {
@@ -31,7 +40,9 @@ type CreateKeyRequest struct {
 }
 
 type CheckOutRequest struct {
-	CheckedOutBy string `json:"checked_out_by" binding:"required"`
+	CheckedOutBy          string `json:"checked_out_by" binding:"required"`
+	OverrideGuaranteeGate bool   `json:"override_guarantee_gate,omitempty"`
+	OverrideReason        string `json:"override_reason,omitempty"`
 }
 
 func (h *KeyHandler) Create(c *gin.Context) {
@@ -137,7 +148,22 @@ func (h *KeyHandler) CheckOut(c *gin.Context) {
 		return
 	}
 
-	k, err := h.service.CheckOut(c.Request.Context(), tenantID, id, req.CheckedOutBy)
+	if req.OverrideGuaranteeGate {
+		canOverride := h.permissionProvider != nil &&
+			(auth.HasPermission(c, h.permissionProvider, "deals:approve") ||
+				auth.HasPermission(c, h.permissionProvider, "settings:manage_rent_analysis"))
+		if !canOverride {
+			response.Forbidden(c, "permissão de aprovação necessária para liberar chaves com garantia pendente")
+			return
+		}
+		reasonLen := len([]rune(strings.TrimSpace(req.OverrideReason)))
+		if reasonLen < 10 || reasonLen > 500 {
+			response.ValidationError(c, "override_reason deve ter entre 10 e 500 caracteres")
+			return
+		}
+	}
+
+	k, err := h.service.CheckOutWithOptions(c.Request.Context(), tenantID, id, req.CheckedOutBy, req.OverrideGuaranteeGate, req.OverrideReason)
 	if err != nil {
 		if errors.Is(err, opserrors.ErrConcurrentModification) {
 			response.Error(c, http.StatusConflict, err.Error())
@@ -145,6 +171,19 @@ func (h *KeyHandler) CheckOut(c *gin.Context) {
 		}
 		response.ValidationError(c, err.Error())
 		return
+	}
+	if req.OverrideGuaranteeGate {
+		actorID, _ := context.GetAccountID(c.Request.Context())
+		audit.Record(c.Request.Context(), audit.Entry{
+			Action:     "key.checkout_guarantee_override",
+			EntityType: "Key",
+			EntityID:   id,
+			After: map[string]any{
+				"checked_out_by": req.CheckedOutBy,
+				"overridden_by":  actorID,
+				"reason":         strings.TrimSpace(req.OverrideReason),
+			},
+		})
 	}
 
 	response.Success(c, "Key checked out successfully", k)

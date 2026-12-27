@@ -32,11 +32,54 @@ func NewPortalRentalHandler(rentalService *service.RentalService, crossRepo repo
 	return &PortalRentalHandler{rentalService: rentalService, crossRepo: crossRepo}
 }
 
+// PortalRentalView mirrors Rental for client-portal callers while stripping
+// internal agency commission and provider-routing metadata from Guarantee.
+type PortalRentalView struct {
+	ID                  string                          `json:"id"`
+	TenantID            string                          `json:"tenant_id"`
+	DealID              string                          `json:"deal_id"`
+	ContractID          string                          `json:"contract_id"`
+	PreviousContractIDs []string                        `json:"previous_contract_ids,omitempty"`
+	PropertyID          string                          `json:"property_id"`
+	TenantLeadID        string                          `json:"tenant_lead_id"`
+	OwnerLeadID         string                          `json:"owner_lead_id"`
+	StartDate           interface{}                     `json:"start_date"`
+	EndDate             interface{}                     `json:"end_date"`
+	MonthlyValueCents   int64                           `json:"monthly_value_cents"`
+	Status              rental.Status                   `json:"status"`
+	Guarantee           *rental.PortalGuaranteeSummary  `json:"guarantee,omitempty"`
+	CreatedAt           interface{}                     `json:"created_at"`
+	UpdatedAt           interface{}                     `json:"updated_at"`
+}
+
+func toPortalRentalView(r *rental.Rental) *PortalRentalView {
+	if r == nil {
+		return nil
+	}
+	return &PortalRentalView{
+		ID:                  r.ID,
+		TenantID:            r.TenantID,
+		DealID:              r.DealID,
+		ContractID:          r.ContractID,
+		PreviousContractIDs: r.PreviousContractIDs,
+		PropertyID:          r.PropertyID,
+		TenantLeadID:        r.TenantLeadID,
+		OwnerLeadID:         r.OwnerLeadID,
+		StartDate:           r.StartDate,
+		EndDate:             r.EndDate,
+		MonthlyValueCents:   r.MonthlyValueCents,
+		Status:              r.Status,
+		Guarantee:           r.Guarantee.ToPortalSummary(),
+		CreatedAt:           r.CreatedAt,
+		UpdatedAt:           r.UpdatedAt,
+	}
+}
+
 // PortalRentalDTO mirrors RentalDTO but adds a "my_role" hint so the
 // frontend doesn't need to recompute it from tenant_lead_id/owner_lead_id.
 type PortalRentalDTO struct {
-	Rental *rental.Rental `json:"rental"`
-	MyRole string         `json:"my_role"` // "tenant" / "owner" / "both"
+	Rental *PortalRentalView `json:"rental"`
+	MyRole string            `json:"my_role"` // "tenant" / "owner" / "both"
 }
 
 // ListMine handles GET /api/v1/client-portal/rentals.
@@ -75,7 +118,7 @@ func (h *PortalRentalHandler) ListMine(c *gin.Context) {
 			case isOwner:
 				role = "owner"
 			}
-			out = append(out, PortalRentalDTO{Rental: r, MyRole: role})
+			out = append(out, PortalRentalDTO{Rental: toPortalRentalView(r), MyRole: role})
 		}
 	}
 

@@ -31,6 +31,7 @@ type TransferChargeHook struct {
 	transferService *TransferService
 	tenantSettings  *TenantFinancialSettingsService
 	managedBills    *ManagedBillService
+	rentalConfigs   rentalAdminFeeConfigLookup
 }
 
 func NewTransferChargeHook(ts *TransferService, settings *TenantFinancialSettingsService) *TransferChargeHook {
@@ -39,6 +40,13 @@ func NewTransferChargeHook(ts *TransferService, settings *TenantFinancialSetting
 
 func (h *TransferChargeHook) WithManagedBillService(service *ManagedBillService) *TransferChargeHook {
 	h.managedBills = service
+	return h
+}
+
+// WithRentalConfigLookup lets frozen per-contract admin fees (including explicit
+// 0%) override tenant defaults when deriving legacy owner transfers.
+func (h *TransferChargeHook) WithRentalConfigLookup(lookup rentalAdminFeeConfigLookup) *TransferChargeHook {
+	h.rentalConfigs = lookup
 	return h
 }
 
@@ -69,7 +77,18 @@ func (h *TransferChargeHook) EnsureMonthlyForChargePaid(ctx context.Context, c *
 		return nil
 	}
 	var adminFeePct float64
-	if h.tenantSettings != nil {
+	resolvedFromContract := false
+	if c.Type == charge.TypeRent && h.rentalConfigs != nil && strings.TrimSpace(c.ContractID) != "" {
+		cfg, cfgErr := h.rentalConfigs.GetByContractID(ctx, c.TenantID, c.ContractID)
+		if cfgErr != nil {
+			return cfgErr
+		}
+		if cfg != nil && (cfg.AdminFeeConfigured || cfg.AdminFeePercent > 0) {
+			adminFeePct = cfg.AdminFeePercent
+			resolvedFromContract = true
+		}
+	}
+	if !resolvedFromContract && h.tenantSettings != nil {
 		ts, err := h.tenantSettings.Get(ctx, c.TenantID)
 		if err != nil {
 			return err
@@ -106,11 +125,17 @@ func managedBillInputsForPaidCharge(c *charge.Charge, ownerTransfer *transfer.Ow
 		return nil, ErrManagedBillIdentityMismatch
 	}
 	ownerPayableByItem := make(map[string]int64)
+	thirdPartyGuaranteeByItem := make(map[string]bool)
 	for _, payment := range c.Payments {
 		for _, allocation := range payment.Allocations {
+			itemID := strings.TrimSpace(allocation.ChargeItemID)
 			if allocation.AllocationType == charge.AllocationTypeOwnerPayable &&
 				strings.TrimSpace(allocation.BeneficiaryPartyID) == strings.TrimSpace(c.OwnerID) {
-				ownerPayableByItem[strings.TrimSpace(allocation.ChargeItemID)] += allocation.AmountCents
+				ownerPayableByItem[itemID] += allocation.AmountCents
+			}
+			if allocation.AllocationType == charge.AllocationTypeInsurerPayable ||
+				allocation.AllocationType == charge.AllocationTypeDepositPayable {
+				thirdPartyGuaranteeByItem[itemID] = true
 			}
 		}
 	}
@@ -124,8 +149,15 @@ func managedBillInputsForPaidCharge(c *charge.Charge, ownerTransfer *transfer.Ow
 		if strings.TrimSpace(item.EconomicOwnerID) != strings.TrimSpace(c.OwnerID) {
 			continue
 		}
-		amountCents := ownerPayableByItem[strings.TrimSpace(item.ID)]
+		itemID := strings.TrimSpace(item.ID)
+		amountCents := ownerPayableByItem[itemID]
 		if amountCents <= 0 {
+			// Third-party guarantee liabilities (deposit_payable 2.1.08, insurer_payable 2.1.09)
+			// live outside OwnerBalance and therefore do not materialize owner-funded managed bills.
+			if thirdPartyGuaranteeByItem[itemID] ||
+				(item.AllocationType != "" && item.AllocationType != charge.AllocationTypeOwnerPayable) {
+				continue
+			}
 			return nil, fmt.Errorf("owner-managed charge item %s has no owner-payable allocation", item.ID)
 		}
 		component := strings.TrimSpace(item.SourceID)

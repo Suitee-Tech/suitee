@@ -45,10 +45,19 @@ export const fetchContractsByDeal = async (dealId: string): Promise<Contract[]> 
 };
 
 export const fetchContractCharges = async (contractId: string, dealId?: string): Promise<Charge[]> => {
-  const res = await chargeService.getAll(
-    dealId ? { deal_id: dealId, limit: 200 } : { contract_id: contractId },
-  );
-  return res?.data ?? [];
+  if (!dealId) {
+    const res = await chargeService.getAll({ contract_id: contractId, limit: 200 });
+    return res?.data ?? [];
+  }
+  const [byContract, byDeal] = await Promise.all([
+    chargeService.getAll({ contract_id: contractId, limit: 200 }),
+    chargeService.getAll({ deal_id: dealId, limit: 200 }),
+  ]);
+  const merged = new Map<string, Charge>();
+  for (const item of [...(byContract?.data ?? []), ...(byDeal?.data ?? [])]) {
+    merged.set(item.id, item);
+  }
+  return Array.from(merged.values());
 };
 
 export const fetchContractTransfers = async (contractIdOrIds: string | string[]): Promise<OwnerTransfer[]> => {

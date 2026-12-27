@@ -37,6 +37,10 @@ func SetupRouter(
 	delinquencyService *service.DelinquencyService,
 	planMaterializer *service.SalePlanMaterializationService,
 ) *gin.Engine {
+	if config.IsReleaseEnv(os.Getenv("APP_ENV"), cfg.AppMode) {
+		gin.SetMode(gin.ReleaseMode)
+	}
+
 	// Initialize JWKS for Supabase JWT validation
 	if err := auth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
 		logger.Error("Failed to initialize JWKS", map[string]interface{}{"error": err.Error()})
@@ -291,7 +295,8 @@ func SetupRouter(
 	rentalConfigService.SetTenantSettings(tenantSettingsService)
 	chargeService.SetPaymentAllocationResolver(
 		service.NewEconomicAllocationService(tenantSettingsService).
-			WithRentalIntermediation(rentalIntermediationService),
+			WithRentalIntermediation(rentalIntermediationService).
+			WithRentalConfigLookup(rentalConfigRepo),
 	)
 
 	// FASE D — TransferChargeHook: cada charge marcada paga dispara
@@ -300,7 +305,8 @@ func SetupRouter(
 	// end-to-end sem depender do webhook do gateway. tenantSettings
 	// é o source-of-truth do AdminFeePct (default 10%).
 	transferChargeHook := service.NewTransferChargeHook(transferService, tenantSettingsService).
-		WithManagedBillService(managedBillService)
+		WithManagedBillService(managedBillService).
+		WithRentalConfigLookup(rentalConfigRepo)
 	rentalConfigService.SetDB(pgDB)
 	rentalConfigService.SetTransferHook(transferChargeHook)
 	chargeService.SetTransferHook(transferChargeHook)
@@ -618,6 +624,7 @@ func SetupRouter(
 		reports.GET("/financial/dre", auth.RequireAnyPermission(permissionProvider, "reports:read", "finance:read"), financialReportHandler.DRE)
 		reports.GET("/financial/cashflow", auth.RequireAnyPermission(permissionProvider, "reports:read", "finance:read"), financialReportHandler.CashFlow)
 		reports.GET("/financial/chart-of-accounts", auth.RequireAnyPermission(permissionProvider, "reports:read", "finance:read"), financialReportHandler.ChartOfAccounts)
+		reports.GET("/financial/guarantee-commissions", auth.RequireAnyPermission(permissionProvider, "reports:read", "finance:read"), financialReportHandler.GuaranteeCommissions)
 		reports.GET("/financial/kpis", auth.RequireAnyPermission(permissionProvider, "reports:read", "finance:read"), financialReportHandler.KPIs)
 		// FIN-COM-14: reconciliation dry-run report
 		reports.GET("/financial/reconciliation", auth.RequireAnyPermission(permissionProvider, "reports:read", "finance:read"), reconciliationHandler.Run)

@@ -24,6 +24,25 @@ export interface CategoryBucket {
   total_cents: number;
 }
 
+export interface GuaranteeCommissionRow {
+  guarantee_type: string;
+  provider_name: string;
+  commission_kind: string;
+  contracts_count: number;
+  total_cents: number;
+}
+
+export interface GuaranteeCommissionsReport {
+  tenant_id: string;
+  from: string;
+  to: string;
+  account_code: string;
+  total_cents: number;
+  contracts_count?: number;
+  rows: GuaranteeCommissionRow[];
+  generated_at: string;
+}
+
 export interface DREReport {
   tenant_id: string;
   from: string;
@@ -150,6 +169,8 @@ export interface KPIs {  tenant_id: string;
   tax_withheld_cents: number;
   other_payable_cents: number;
   withdrawal_payable_cents: number;
+  deposit_payable_cents?: number;
+  insurer_payable_cents?: number;
   third_party_obligations_cents: number;
   other_commitments_cents: number;
   committed_funds_cents: number;
@@ -220,6 +241,14 @@ class FinancialReportService {
       {
         params: { ...range, granularity },
       },
+    );
+    return res.data?.data;
+  }
+
+  async guaranteeCommissions(range: DateRange): Promise<GuaranteeCommissionsReport> {
+    const res = await api.get<{ data: GuaranteeCommissionsReport }>(
+      `${this.baseUrl}/guarantee-commissions`,
+      { params: range },
     );
     return res.data?.data;
   }

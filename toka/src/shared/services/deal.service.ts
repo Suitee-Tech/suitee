@@ -39,6 +39,8 @@ export interface Proposal {
     party_id: string;
     role: PartyRole;
     accepted_at: string;
+    source?: string;
+    accepted_by_actor?: string;
   }>;
 }
 
@@ -673,6 +675,22 @@ class DealService {
     return api.post<{ data: DealDTO }>(`${this.baseUrl}/${id}/accept-counter-offer`, {
       proposal_id: proposalId,
     });
+  }
+
+  /**
+   * Registra aceite administrativo (em nome de uma parte primária específica
+   * ou de todas as partes primárias pendentes) — requer `deals:approve`.
+   * O backend grava `source: "admin_override"` e auditoria dedicada.
+   */
+  async acceptProposalAdmin(
+    id: string,
+    proposalId: string,
+    payload?: { party_id?: string; reason?: string },
+  ) {
+    return api.post<{ data: DealDTO }>(
+      `${this.baseUrl}/${id}/proposals/${proposalId}/accept`,
+      payload ?? {},
+    );
   }
 
   // ── Checklist operations ──

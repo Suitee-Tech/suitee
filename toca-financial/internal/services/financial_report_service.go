@@ -142,6 +142,41 @@ func (s *FinancialReportService) DRE(ctx context.Context, tenantID string, from,
 	}, nil
 }
 
+// GuaranteeCommissions reports accessory rental guarantee commissions (code
+// 3.1.05), strictly separated from rental administration fees (3.1.02).
+func (s *FinancialReportService) GuaranteeCommissions(ctx context.Context, tenantID string, from, to time.Time) (*report.GuaranteeCommissionsReport, error) {
+	out := &report.GuaranteeCommissionsReport{
+		TenantID:    tenantID,
+		AccountCode: "3.1.05",
+		AccountName: "Comissões acessórias de garantias locatícias",
+		From:        from,
+		To:          to,
+		GeneratedAt: time.Now().UTC(),
+		Rows:        []report.GuaranteeCommissionRow{},
+	}
+	repo, ok := s.repo.(interface {
+		GuaranteeCommissions(context.Context, string, time.Time, time.Time) ([]report.GuaranteeCommissionRow, error)
+	})
+	if !ok {
+		return out, nil
+	}
+	rows, err := repo.GuaranteeCommissions(ctx, tenantID, from, to)
+	if err != nil {
+		return nil, err
+	}
+	out.Rows = rows
+	for _, r := range rows {
+		out.TotalCents += r.TotalCents
+		switch r.CommissionKind {
+		case "UPFRONT":
+			out.UpfrontCents += r.TotalCents
+		case "RECURRING":
+			out.RecurringCents += r.TotalCents
+		}
+	}
+	return out, nil
+}
+
 // CashFlow devolve a série temporal de inflow/outflow. Granularidade
 // week/month reagrega a série diária via bucketing local — evita CTEs
 // específicos por granularidade no SQL.

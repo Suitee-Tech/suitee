@@ -50,6 +50,7 @@ import { summarizeContractPlan } from "../lib/finance/contractPlan";
 import { chargeReceivableAmounts } from "../lib/finance/economicRecords";
 import { MoneyInput } from "../ui/money-input";
 import { NativeSelect } from "../ui/native-select";
+import { ContractGuaranteeCard } from "./contracts/ContractGuaranteeCard";
 
 interface ContractRentalTabProps {
   contract: Contract;
@@ -333,6 +334,7 @@ function PrevisibilidadeSection({
 
   return (
     <div className="space-y-6">
+      <ContractGuaranteeCard compact guarantee={contract.guarantee} legacyDeposit={contract.security_deposit} />
 
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <SummaryCard

@@ -188,8 +188,11 @@ func TestCaptacaoHandler_Capturar_SemCapturingBrokers(t *testing.T) {
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
 
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("esperava 400 sem capturing_brokers, obteve %d: %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("esperava 201 sem capturing_brokers (opcional), obteve %d: %s", rec.Code, rec.Body.String())
+	}
+	if svc.created == nil || len(svc.created.CapturingBrokers) != 0 {
+		t.Fatalf("esperava propriedade criada sem corretores captadores, obteve %+v", svc.created)
 	}
 }
 

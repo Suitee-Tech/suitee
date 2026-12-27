@@ -32,18 +32,26 @@ var ErrTooManyPhotos = errors.New("max 5 photos per upload request")
 // estrangeiro e tenant vazio colapsam no mesmo erro para que a resposta HTTP
 // não sirva de oráculo de existência entre tenants (auditoria C8).
 var ErrInspectionNotFound = errors.New("inspection not found")
+// ErrGuaranteeRequiredForKeys blocks key handover while rental guarantee is pending/uncovered.
+var ErrGuaranteeRequiredForKeys = errors.New("garantia locatícia pendente: confirme a ativação da garantia ou informe justificativa de exceção para liberar as chaves")
 
 type InspectionService struct {
-	suppliers    supplier.Repository
-	repo         inspection.Repository
-	eventBus     events.EventBus
-	storage      storage.Service
-	pdfRenderer  pdf.Renderer
-	virusScanner virusscan.Scanner
+	suppliers       supplier.Repository
+	repo            inspection.Repository
+	eventBus        events.EventBus
+	storage         storage.Service
+	pdfRenderer     pdf.Renderer
+	virusScanner    virusscan.Scanner
+	guaranteePolicy GuaranteePolicyReader
 }
 
 func NewInspectionService(repo inspection.Repository, eventBus events.EventBus) *InspectionService {
 	return &InspectionService{repo: repo, eventBus: eventBus}
+}
+
+func (s *InspectionService) WithGuaranteePolicy(reader GuaranteePolicyReader) *InspectionService {
+	s.guaranteePolicy = reader
+	return s
 }
 
 // WithSuppliers validates selected professionals within the authenticated company.
@@ -243,6 +251,19 @@ func (s *InspectionService) Update(ctx context.Context, insp *inspection.Inspect
 	}
 	insp.TenantID = existing.TenantID
 	insp.CreatedAt = existing.CreatedAt
+	// Guarantee status is owned by lifecycle events (deal.contract.signed / deal.guarantee.*),
+	// never by arbitrary caller payloads on Update.
+	insp.GuaranteeStatus = existing.GuaranteeStatus
+	insp.GuaranteeType = existing.GuaranteeType
+	insp.LastGuaranteeEventAt = existing.LastGuaranteeEventAt
+	if insp.Type == inspection.TypeEntry && insp.KeysReleased && !existing.KeysReleased &&
+		existing.GuaranteeStatus != "" && existing.GuaranteeStatus != "GARANTIA_ATIVA" &&
+		requiresActiveGuaranteeForKeys(ctx, s.guaranteePolicy, insp.TenantID) {
+		if !insp.OverrideGuaranteeGate || strings.TrimSpace(insp.KeysOverrideReason) == "" {
+			return ErrGuaranteeRequiredForKeys
+		}
+	}
+	insp.OverrideGuaranteeGate = false
 	s.canonicalizeInspectionURLs(insp)
 	justCompleted := existing.Status != inspection.StatusConcluida && insp.Status == inspection.StatusConcluida && insp.ReportURL != ""
 	if justCompleted && insp.CompletedDate == nil {
@@ -258,6 +279,53 @@ func (s *InspectionService) Update(ctx context.Context, insp *inspection.Inspect
 	s.hydrateInspectionURLs(ctx, insp)
 	if existing.Status != inspection.StatusCancelada && insp.Status == inspection.StatusCancelada {
 		s.publishCancelled(ctx, insp)
+	}
+	return nil
+}
+
+// UpdateGuaranteeStatus updates the guarantee status on the ENTRY inspection(s)
+// linked to a contract (triggered by deal.guarantee.activated / updated / uncovered).
+func (s *InspectionService) UpdateGuaranteeStatus(ctx context.Context, tenantID, contractID, status, guaranteeType string) error {
+	return s.UpdateGuaranteeStatusAt(ctx, tenantID, contractID, status, guaranteeType, "")
+}
+
+// UpdateGuaranteeStatusAt enforces monotonicity against out-of-order events
+// using LastGuaranteeEventAt before updating ENTRY inspection(s).
+func (s *InspectionService) UpdateGuaranteeStatusAt(ctx context.Context, tenantID, contractID, status, guaranteeType, occurredAt string) error {
+	if tenantID == "" || contractID == "" || status == "" {
+		return nil
+	}
+	apply := func(insp *inspection.Inspection) error {
+		if isGuaranteeEventStale(insp.LastGuaranteeEventAt, occurredAt) {
+			return nil
+		}
+		insp.GuaranteeStatus = status
+		if guaranteeType != "" {
+			insp.GuaranteeType = guaranteeType
+		}
+		if strings.TrimSpace(occurredAt) != "" {
+			insp.LastGuaranteeEventAt = strings.TrimSpace(occurredAt)
+		}
+		insp.UpdatedAt = time.Now().UTC()
+		return s.repo.Update(ctx, insp)
+	}
+	derivedID := events.DeriveNotificationID(contractID, "inspection.entry")
+	if insp, err := s.repo.GetByID(ctx, tenantID, derivedID); err == nil && insp != nil {
+		return apply(insp)
+	}
+	list, _, err := s.repo.List(ctx, inspection.ListFilter{
+		TenantID:   tenantID,
+		ContractID: contractID,
+		Type:       inspection.TypeEntry,
+		Limit:      10,
+	})
+	if err != nil {
+		return err
+	}
+	for _, insp := range list {
+		if err := apply(insp); err != nil {
+			return err
+		}
 	}
 	return nil
 }

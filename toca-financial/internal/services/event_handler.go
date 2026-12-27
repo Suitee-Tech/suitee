@@ -280,6 +280,53 @@ func parseContractSignedEvent(event events.Event) (ContractFinancialsInput, erro
 		}
 	}
 
+	if gm, ok := payloadMap["guarantee"].(map[string]interface{}); ok {
+		gp := &contracts.ContractGuaranteePayload{
+			ID:             getString(gm, "id"),
+			Type:           getString(gm, "type"),
+			LegalCategory:  getString(gm, "legal_category"),
+			Subtype:        getString(gm, "subtype"),
+			WorkflowStatus: getString(gm, "workflow_status"),
+			PayoutMode:     getString(gm, "payout_mode"),
+			ProviderCode:   getString(gm, "provider_code"),
+			ProviderName:   getString(gm, "provider_name"),
+			PolicyOrRef:    getString(gm, "policy_or_ref"),
+			BillingChannel: getString(gm, "billing_channel"),
+			ValidFrom:      getString(gm, "valid_from"),
+			ValidUntil:      getString(gm, "valid_until"),
+			CommissionKind:  getString(gm, "commission_kind"),
+			GuarantorLeadID: getString(gm, "guarantor_lead_id"),
+		}
+		if v, ok := gm["total_amount_cents"].(float64); ok {
+			gp.TotalAmountCents = int64(v)
+		}
+		if v, ok := gm["installments"].(float64); ok {
+			gp.Installments = int(v)
+		}
+		if v, ok := gm["installment_cents"].(float64); ok {
+			gp.InstallmentCents = int64(v)
+		}
+		if v, ok := gm["charge_monthly"].(bool); ok {
+			gp.ChargeMonthly = v
+		}
+		if v, ok := gm["base_rent_cents"].(float64); ok {
+			gp.BaseRentCents = int64(v)
+		}
+		if v, ok := gm["package_cents"].(float64); ok {
+			gp.PackageCents = int64(v)
+		}
+		if v, ok := gm["tenant_total_monthly_cents"].(float64); ok {
+			gp.TenantTotalMonthlyCents = int64(v)
+		}
+		if v, ok := gm["commission_cents"].(float64); ok {
+			gp.CommissionCents = int64(v)
+		}
+		if v, ok := gm["security_deposit"].(float64); ok {
+			gp.SecurityDeposit = v
+		}
+		payload.Guarantee = gp
+	}
+
 	return ContractFinancialsInput{
 		EventID:      event.EventID(),
 		Payload:      payload,

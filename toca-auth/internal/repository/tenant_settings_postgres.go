@@ -475,3 +475,166 @@ func (r *tenantSettingsPostgresRepository) UpsertAnalysisPolicyScope(
 	}
 	return policy, nil
 }
+
+// GetGuaranteePolicy lê a política versionada de garantias locatícias em
+// toca_auth.tenant_settings.metadata.
+func (r *tenantSettingsPostgresRepository) GetGuaranteePolicy(ctx context.Context, tenantID string) (tenantsettings.GuaranteePolicy, bool, error) {
+	var raw []byte
+	err := r.db.QueryServiceRow(ctx, `
+		SELECT metadata -> 'guarantee_policy'
+		FROM toca_auth.tenant_settings
+		WHERE tenant_id = $1::uuid AND deleted_at IS NULL
+	`, tenantID).Scan(&raw)
+	if err != nil {
+		if database.IsNoRows(err) {
+			return tenantsettings.GuaranteePolicy{}, false, nil
+		}
+		return tenantsettings.GuaranteePolicy{}, false, fmt.Errorf("get guarantee policy: %w", err)
+	}
+	if len(raw) == 0 || string(raw) == "null" {
+		return tenantsettings.GuaranteePolicy{}, false, nil
+	}
+
+	var policy tenantsettings.GuaranteePolicy
+	if err := json.Unmarshal(raw, &policy); err != nil {
+		return tenantsettings.GuaranteePolicy{}, false, fmt.Errorf("decode guarantee policy: %w", err)
+	}
+	policy.Source = "tenant_settings"
+	if err := policy.Validate(); err != nil {
+		return tenantsettings.GuaranteePolicy{}, false, fmt.Errorf("invalid persisted guarantee policy: %w", err)
+	}
+	return policy, true, nil
+}
+
+// UpsertGuaranteePolicy persiste a política de garantias v1 e incrementa a
+// revisão atomicamente, aplicando lock otimista quando expectedRevision é informado.
+func (r *tenantSettingsPostgresRepository) UpsertGuaranteePolicy(
+	ctx context.Context,
+	tenantID string,
+	policy tenantsettings.GuaranteePolicy,
+	updatedBy string,
+	expectedRevision *int64,
+) (tenantsettings.GuaranteePolicy, error) {
+	policy.SchemaVersion = tenantsettings.GuaranteePolicySchemaVersion
+	policy.Revision = 1
+	policy.UpdatedBy = updatedBy
+	policy.Source = ""
+	payloadJSON, err := json.Marshal(policy)
+	if err != nil {
+		return tenantsettings.GuaranteePolicy{}, fmt.Errorf("marshal guarantee policy: %w", err)
+	}
+
+	var raw []byte
+	if expectedRevision != nil && *expectedRevision > 0 {
+		err = r.db.QueryServiceRow(ctx, `
+			UPDATE toca_auth.tenant_settings
+			SET metadata = jsonb_set(
+					COALESCE(metadata, '{}'::jsonb),
+					'{guarantee_policy}',
+					$2::jsonb || jsonb_build_object(
+						'schema_version', 1,
+						'revision', $4::bigint + 1,
+						'updated_at', NOW(),
+						'updated_by', $3::text
+					),
+					true
+				),
+				updated_at = NOW(),
+				deleted_at = NULL
+			WHERE tenant_id = $1::uuid
+			  AND deleted_at IS NULL
+			  AND CASE
+				WHEN (metadata #>> '{guarantee_policy,revision}') ~ '^[0-9]+$'
+				THEN (metadata #>> '{guarantee_policy,revision}')::bigint
+				ELSE 0
+			  END = $4::bigint
+			RETURNING metadata -> 'guarantee_policy'
+		`, tenantID, string(payloadJSON), updatedBy, *expectedRevision).Scan(&raw)
+		if err != nil {
+			if database.IsNoRows(err) {
+				return tenantsettings.GuaranteePolicy{}, tenantsettings.ErrGuaranteePolicyConflict
+			}
+			return tenantsettings.GuaranteePolicy{}, fmt.Errorf("upsert guarantee policy: %w", err)
+		}
+	} else if expectedRevision != nil && *expectedRevision == 0 {
+		err = r.db.QueryServiceRow(ctx, `
+			INSERT INTO toca_auth.tenant_settings (tenant_id, metadata)
+			VALUES (
+				$1::uuid,
+				jsonb_build_object(
+					'guarantee_policy',
+					$2::jsonb || jsonb_build_object('schema_version', 1, 'revision', 1, 'updated_at', NOW(), 'updated_by', $3::text)
+				)
+			)
+			ON CONFLICT (tenant_id) DO UPDATE SET
+				metadata = jsonb_set(
+					COALESCE(toca_auth.tenant_settings.metadata, '{}'::jsonb),
+					'{guarantee_policy}',
+					$2::jsonb || jsonb_build_object(
+						'schema_version', 1,
+						'revision', 1,
+						'updated_at', NOW(),
+						'updated_by', $3::text
+					),
+					true
+				),
+				updated_at = NOW(),
+				deleted_at = NULL
+			WHERE CASE
+				WHEN (toca_auth.tenant_settings.metadata #>> '{guarantee_policy,revision}') ~ '^[0-9]+$'
+				THEN (toca_auth.tenant_settings.metadata #>> '{guarantee_policy,revision}')::bigint
+				ELSE 0
+			  END = 0
+			RETURNING metadata -> 'guarantee_policy'
+		`, tenantID, string(payloadJSON), updatedBy).Scan(&raw)
+		if err != nil {
+			if database.IsNoRows(err) {
+				return tenantsettings.GuaranteePolicy{}, tenantsettings.ErrGuaranteePolicyConflict
+			}
+			return tenantsettings.GuaranteePolicy{}, fmt.Errorf("upsert guarantee policy: %w", err)
+		}
+	} else {
+		err = r.db.QueryServiceRow(ctx, `
+			INSERT INTO toca_auth.tenant_settings (tenant_id, metadata)
+			VALUES (
+				$1::uuid,
+				jsonb_build_object(
+					'guarantee_policy',
+					$2::jsonb || jsonb_build_object('schema_version', 1, 'revision', 1, 'updated_at', NOW(), 'updated_by', $3::text)
+				)
+			)
+			ON CONFLICT (tenant_id) DO UPDATE SET
+				metadata = jsonb_set(
+					COALESCE(toca_auth.tenant_settings.metadata, '{}'::jsonb),
+					'{guarantee_policy}',
+					$2::jsonb || jsonb_build_object(
+						'schema_version', 1,
+						'revision', CASE
+							WHEN (toca_auth.tenant_settings.metadata #>> '{guarantee_policy,revision}') ~ '^[0-9]+$'
+							THEN (toca_auth.tenant_settings.metadata #>> '{guarantee_policy,revision}')::bigint + 1
+							ELSE 1
+						END,
+						'updated_at', NOW(),
+						'updated_by', $3::text
+					),
+					true
+				),
+				updated_at = NOW(),
+				deleted_at = NULL
+			RETURNING metadata -> 'guarantee_policy'
+		`, tenantID, string(payloadJSON), updatedBy).Scan(&raw)
+		if err != nil {
+			return tenantsettings.GuaranteePolicy{}, fmt.Errorf("upsert guarantee policy: %w", err)
+		}
+	}
+
+	var updated tenantsettings.GuaranteePolicy
+	if err := json.Unmarshal(raw, &updated); err != nil {
+		return tenantsettings.GuaranteePolicy{}, fmt.Errorf("decode updated guarantee policy: %w", err)
+	}
+	updated.Source = "tenant_settings"
+	if err := updated.Validate(); err != nil {
+		return tenantsettings.GuaranteePolicy{}, fmt.Errorf("invalid updated guarantee policy: %w", err)
+	}
+	return updated, nil
+}

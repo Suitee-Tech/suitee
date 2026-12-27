@@ -62,12 +62,68 @@ func TestJournalAccountForAllocationCoversEveryAllocationType(t *testing.T) {
 		charge.AllocationTypePartnerPayable:    journal.AccountPartnerPayable,
 		charge.AllocationTypeRoyaltyPayable:    journal.AccountRoyaltyPayable,
 		charge.AllocationTypeTaxWithheld:       journal.AccountTaxWithheld,
+		charge.AllocationTypeDepositPayable:    journal.AccountDepositPayable,
+		charge.AllocationTypeInsurerPayable:    journal.AccountInsurerPayable,
 	}
 	for allocationType, want := range tests {
 		got, err := journalAccountForAllocation(allocationType)
 		if err != nil || got != want {
 			t.Errorf("journalAccountForAllocation(%q) = (%q, %v), want %q", allocationType, got, err, want)
 		}
+	}
+}
+
+func TestAllocatedPaymentJournal_GuaranteeAccountsAndChartCodes(t *testing.T) {
+	c, err := charge.NewWithLineItems(
+		"contract-g", "payer-g", "owner-g", "property-g", "tenant-g",
+		charge.TypeRent, "Aluguel com garantia", "2026-12", 3450, time.Now(),
+		[]charge.LineItem{
+			{Description: "Aluguel", AmountCents: 300000, SourceType: "rental_base", EconomicOwnerID: "owner-g", SettlementMode: charge.SettlementModeCollection, RuleVersionID: "r1"},
+			{Description: "Seguro fiança", AmountCents: 25000, SourceType: "rental_bundled_item", SourceID: "seguro_fianca", EconomicOwnerID: "owner-g", SettlementMode: charge.SettlementModeDirectLiquidation, AllocationType: charge.AllocationTypeInsurerPayable, RuleVersionID: "r1"},
+			{Description: "Caução", AmountCents: 15000, SourceType: "rental_bundled_item", SourceID: "caucao", EconomicOwnerID: "owner-g", SettlementMode: charge.SettlementModeDirectLiquidation, RuleVersionID: "r1"},
+			{Description: "Comissão acessória", AmountCents: 5000, SourceType: "rental_bundled_item", SourceID: "guarantee_commission", EconomicOwnerID: "tenant-g", SettlementMode: charge.SettlementModeCollection, RuleVersionID: "r1"},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	allocator := NewEconomicAllocationService(fixedAllocationSettings{adminFeePct: 10})
+	method, allocations, err := allocator.BuildPaymentAllocations(context.Background(), c, "pay-g", 345000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.ApplyPaymentWithAllocations("pay-g", 3450, "PIX", time.Now().UTC(), method, allocations); err != nil {
+		t.Fatal(err)
+	}
+	entry, err := newAllocatedPaymentJournalEntry(c, &c.Payments[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var insurerCents, depositCents, guaranteeCommCents int64
+	for _, leg := range entry.Legs[1:] {
+		acct, ok := journal.ClassifyLegAccount(leg)
+		if !ok {
+			continue
+		}
+		switch acct.Code {
+		case journal.CodeInsurerPayable:
+			insurerCents += leg.AmountCents
+		case journal.CodeDepositPayable:
+			depositCents += leg.AmountCents
+		case journal.CodeGuaranteeCommission:
+			guaranteeCommCents += leg.AmountCents
+		}
+	}
+	if insurerCents != 25000 || depositCents != 15000 || guaranteeCommCents != 5000 {
+		t.Fatalf("unexpected guarantee ledger split: insurer=%d deposit=%d comm=%d", insurerCents, depositCents, guaranteeCommCents)
+	}
+	comp, err := derivePaidChargeTransferComposition(c, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Only owner's rent (3000 - 10% admin fee = 2700) belongs to OwnerPayable.
+	if comp.ownerPayableCents != 270000 {
+		t.Fatalf("ownerPayableCents = %d, want 270000 (guarantee premiums/deposit must not enter OwnerBalance)", comp.ownerPayableCents)
 	}
 }
 

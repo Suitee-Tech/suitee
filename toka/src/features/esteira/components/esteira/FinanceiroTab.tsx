@@ -1,8 +1,17 @@
-import { useMemo } from "react";
-import { ArrowRight, CheckCircle2, Info, Loader2 } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { ArrowRight, CheckCircle2, Info, Loader2, ShieldCheck } from "lucide-react";
 import { DealDTO } from "../../../../shared/services/deal.service";
+import { contractService } from "../../../../shared/services/contract.service";
+import { contractsKeys } from "../../../../shared/contracts/queries";
+import { selectPrimaryEsteiraContract } from "../../../../shared/contracts/contractSelection";
+import { useOptionalAuth } from "../../../../shared/context/AuthContext";
+import { useDealGuarantee } from "../../../../shared/hooks/useDealGuarantee";
+import {
+  formatGuaranteePayoutLabel,
+  formatGuaranteeTypeLabel,
+} from "../../../../shared/components/contracts/ContractGuaranteeCard";
+import { formatCurrencyBRL } from "../../../../shared/utils/format";
 import { FinancialAccessRestricted, FinancialPreviewCard } from "./FinancialPreviewCard";
-import { useContractsContext } from "../../../../shared/context/ContractsContext";
 import { usePermissionsContext } from "../../../../shared/context/PermissionsContext";
 import { Button } from "../../../../shared/ui/button";
 
@@ -16,24 +25,29 @@ interface FinanceiroTabProps {
  * FinanceiroTab — visão financeira do deal no modelo manual de
  * liquidação (os recebíveis nascem PENDING e não possuem gateway).
  *
- * Mostra a projeção financeira do deal — comissões de corretor, repasse
- * ao proprietário e payouts — via FinancialPreviewCard. Ao assinar o
- * contrato, recebíveis e obrigações são CRIADOS (status PENDENTE) a partir
- * do plano aprovado; a liquidação é registrada manualmente na plataforma.
+ * Resolve o contrato via `contractsKeys.byDeal` (evita depender do contexto
+ * global de contratos) e destaca o impacto da garantia locatícia (repasse
+ * garantido vs. carteira própria e total mensal do inquilino).
  */
 export function FinanceiroTab({ dealDetails, onGoToContract }: FinanceiroTabProps) {
   const isConverted = dealDetails?.status === "CONVERTED";
-  const { contracts: crmContracts } = useContractsContext();
+  const isRental = dealDetails?.type === "RENT";
+  const tenantId = useOptionalAuth()?.user?.current_company_id;
   const { can, isLoading: isLoadingPermissions } = usePermissionsContext();
 
-  // Resolve o contract id a partir do CRM context (indexa por dealId).
-  const contractId = useMemo(() => {
-    if (!dealDetails) return undefined;
-    const found = crmContracts.find(
-      (c: any) => c.deal_id === dealDetails.id || c.dealId === dealDetails.id,
-    );
-    return found?.id;
-  }, [dealDetails, crmContracts]);
+  const contractsQuery = useQuery({
+    queryKey: contractsKeys.byDeal(dealDetails?.id ?? "", tenantId),
+    queryFn: () => contractService.listByDeal(dealDetails!.id),
+    enabled: Boolean(dealDetails?.id),
+    staleTime: 30_000,
+  });
+
+  const contractId = dealDetails
+    ? selectPrimaryEsteiraContract(contractsQuery.data ?? [])?.id
+    : undefined;
+
+  const guaranteeQuery = useDealGuarantee(dealDetails?.id, Boolean(isRental && dealDetails?.id));
+  const activeGuarantee = guaranteeQuery.data?.active ?? null;
 
   if (!dealDetails) {
     return <div className="p-6 text-sm text-muted-foreground">Carregando deal...</div>;
@@ -80,6 +94,46 @@ export function FinanceiroTab({ dealDetails, onGoToContract }: FinanceiroTabProp
               <Button variant="link" size="sm" onClick={onGoToContract} className="mt-2 h-auto gap-1 p-0 text-xs font-bold">
                 Revisar plano antes da minuta <ArrowRight className="size-3.5" />
               </Button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {isRental && activeGuarantee && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3 text-xs">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" />
+            <div>
+              <p className="font-bold text-foreground">
+                {formatGuaranteeTypeLabel(activeGuarantee.type, activeGuarantee.subtype)} ·{" "}
+                {formatGuaranteePayoutLabel(activeGuarantee.payout_mode)}
+              </p>
+              <p className="text-muted-foreground mt-0.5">
+                {activeGuarantee.payout_mode === "GUARANTEED_PAYOUT"
+                  ? "Em inadimplência, o acionamento segue para a seguradora/garantidora."
+                  : "Em inadimplência, a cobrança segue na carteira própria (régua direta)."}
+                {activeGuarantee.charge_monthly && activeGuarantee.billing_channel === "BOLETO"
+                  ? " Prêmio no boleto vai para liquidação direta (conta 2.1.09)."
+                  : ""}
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-4 shrink-0">
+            {activeGuarantee.tenant_total_monthly_cents > 0 && (
+              <div>
+                <span className="block text-[10px] uppercase tracking-wider text-muted-foreground">Total mensal</span>
+                <span className="font-bold text-foreground">
+                  {formatCurrencyBRL(activeGuarantee.tenant_total_monthly_cents / 100)}
+                </span>
+              </div>
+            )}
+            {activeGuarantee.commission_cents > 0 && (
+              <div>
+                <span className="block text-[10px] uppercase tracking-wider text-muted-foreground">Comissão (3.1.05)</span>
+                <span className="font-bold text-status-ok">
+                  {formatCurrencyBRL(activeGuarantee.commission_cents / 100)}
+                </span>
+              </div>
             )}
           </div>
         </div>

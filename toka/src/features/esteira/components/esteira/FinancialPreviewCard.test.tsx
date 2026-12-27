@@ -232,4 +232,58 @@ describe("FinancialPreviewCard — datas do plano pré-contrato", () => {
     await waitFor(() => expect(request).toHaveBeenCalled());
     expect(request).toHaveBeenCalledWith("deal-sem-plano", undefined);
   });
+
+  it("repassa override de taxa de administração do rascunho (incluindo 0%)", async () => {
+    const request = vi.spyOn(financialPreviewService, "getByDeal").mockResolvedValue(rentPreview);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    queryClient.setQueryData(rentalPlanCacheKey("deal-rent-override"), {
+      startDate: "2026-10-02",
+      endDate: "2027-10-02",
+      termMonths: 12,
+      firstChargeType: "same_month_pro_rata",
+      firstChargeDate: "2026-11-07",
+      defaultDueDay: 7,
+      adminFeePct: 8.5,
+    });
+
+    const { unmount } = render(
+      <QueryClientProvider client={queryClient}>
+        <FinancialPreviewCard dealId="deal-rent-override" />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith("deal-rent-override", {
+        startDate: "2026-10-02",
+        endDate: "2027-10-02",
+        adminFeePct: 8.5,
+      }),
+    );
+
+    unmount();
+    request.mockClear();
+    queryClient.setQueryData(rentalPlanCacheKey("deal-rent-zero"), {
+      startDate: "2026-10-02",
+      endDate: "2027-10-02",
+      termMonths: 12,
+      firstChargeType: "same_month_pro_rata",
+      firstChargeDate: "2026-11-07",
+      defaultDueDay: 7,
+      adminFeePct: 0,
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <FinancialPreviewCard dealId="deal-rent-zero" />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith("deal-rent-zero", {
+        startDate: "2026-10-02",
+        endDate: "2027-10-02",
+        adminFeePct: 0,
+      }),
+    );
+  });
 });

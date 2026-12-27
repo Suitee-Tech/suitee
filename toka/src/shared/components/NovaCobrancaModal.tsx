@@ -112,6 +112,7 @@ const lineItemSchema = z.object({
       "commission_payable",
       "partner_payable",
       "royalty_payable",
+      "insurer_payable",
       "tax_withheld",
       "receivable",
     ])

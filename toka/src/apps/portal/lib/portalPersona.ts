@@ -187,6 +187,23 @@ const OWNER_VISITS: PortalVisitCopy = {
   },
 };
 
+/** Fiador(a): não agenda visita ao imóvel nem acessa sugestões comerciais. */
+const GUARANTOR_VISITS: PortalVisitCopy = {
+  canSchedule: false,
+  sectionIntro:
+    "Como fiador(a), você acompanha o andamento da locação e conclui sua documentação e assinatura quando solicitado.",
+  notScheduled: {
+    title: "Acompanhe a locação",
+    description: "A imobiliária conduz as visitas com o locatário. Suas pendências de documentos e assinatura aparecem aqui.",
+    label: "Ver andamento",
+  },
+  scheduled: {
+    title: "Visitas do processo",
+    description: "Veja o andamento do agendamento conduzido pela imobiliária.",
+    label: "Ver agendamento",
+  },
+};
+
 export type PortalStageKey =
   | "NEGOTIATION"
   | "PROPOSAL"
@@ -486,6 +503,50 @@ export function portalCopy(persona: PortalPersona): PortalCopy {
         ticketsTitle: "Meus chamados",
         proposalCta: "Ver proposta recebida",
         visits: OWNER_VISITS,
+      };
+
+    case "guarantor":
+      return {
+        propertiesNavLabel: "Imóveis",
+        propertiesNavPath: "/portal/imoveis",
+        journeyEyebrow: "Participação como fiador(a)",
+        journeyBody:
+          "Acompanhe a locação em que você atua como fiador(a), envie sua documentação e assine o contrato quando solicitado.",
+        journeyPrimaryCta: { to: "/portal/mensagens?contact=1", label: "Falar com meu corretor" },
+        journeySecondaryCta: { to: "/portal/imoveis", label: "Ver imóveis do atendimento" },
+        overviewEyebrow: "Garantia da locação",
+        stageHeadline: NEUTRAL_STAGE_HEADLINES,
+        primaryAction: {
+          CONTRACT: "Revisar contrato",
+          ANALYSIS: "Enviar documentos",
+          PROPOSAL: "Ver proposta",
+          CONVERTED: "Ver contrato de locação",
+          NEGOTIATION: "Acompanhar locação",
+        },
+        recommendationsTitle: null,
+        recommendationsIntro: "",
+        quickActions: [
+          { key: "properties", to: "/portal/imoveis", label: "Imóveis do atendimento" },
+          { key: "finance", to: "/portal/finance", label: "Cobranças acionadas" },
+          { key: "contact", to: "/portal/mensagens?contact=1", label: "Falar com meu corretor" },
+        ],
+        propertyVisitCta: null,
+        propertyVisitReschedule: "",
+        propertyVisitOwnerHint:
+          "As visitas ao imóvel são agendadas pela imobiliária com o locatário.",
+        propertyContactCta: "Falar com meu corretor",
+        propertyAddressHint: "Endereço do imóvel da locação.",
+        visitsTitle: "Visitas do processo",
+        visitsEmptyBody: "A imobiliária conduz as visitas diretamente com o locatário.",
+        propertiesTitle: "Imóveis do atendimento",
+        propertiesEmptyTitle: "Nenhum imóvel no atendimento",
+        propertiesEmptyBody: "Os imóveis vinculados à sua fiança aparecem aqui.",
+        financeTitle: "Cobranças acionadas",
+        financeEntryLabel: "Cobranças acionadas",
+        repassesTitle: "Cobranças acionadas",
+        ticketsTitle: "Chamados",
+        proposalCta: "Ver proposta",
+        visits: GUARANTOR_VISITS,
       };
 
     default:

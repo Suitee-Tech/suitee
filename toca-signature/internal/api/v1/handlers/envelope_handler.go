@@ -131,6 +131,10 @@ func (h *EnvelopeHandler) GetByContract(c *gin.Context) {
 		return
 	}
 	if env == nil {
+		if c.Query("optional") == "1" {
+			response.Success(c, "No envelope for contract", nil)
+			return
+		}
 		response.NotFound(c, "envelope not found for contract")
 		return
 	}

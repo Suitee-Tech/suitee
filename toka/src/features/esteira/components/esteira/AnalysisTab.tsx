@@ -19,8 +19,7 @@ import { StatusDot, StatusPill } from "./PanelPrimitives";
 import { MultiPartyAnalysis } from "./MultiPartyAnalysis";
 import { AnalysisReportModal } from "./analysisReport/AnalysisReportModal";
 import { buildAnalysisReportData, type AnalysisReportDealMeta } from "./analysisReport/analysisReportModel";
-
-type EsteiraTabId = "proposta" | "partes" | "documentacao" | "analise" | "contrato" | "financeiro";
+import type { NavigateEsteiraTab } from "./tabs";
 
 export function AnalysisTab({
   dealDetails,
@@ -34,7 +33,7 @@ export function AnalysisTab({
   dealMeta?: AnalysisReportDealMeta;
   generatedBy?: string;
   usersById?: Record<string, string>;
-  onGoToTab?: (tab: EsteiraTabId) => void;
+  onGoToTab?: NavigateEsteiraTab;
   onOpenParameters?: () => void;
 }) {
   const { updateDueDiligence, updatePartyDueDiligence, fetchDealById } = useDealsContext();

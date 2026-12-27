@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"os"
+
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/clients"
@@ -14,6 +16,10 @@ import (
 )
 
 func SetupRouter(cfg config.BaseConfig, appointmentService *services.AppointmentService) *gin.Engine {
+	if config.IsReleaseEnv(os.Getenv("APP_ENV"), cfg.AppMode) {
+		gin.SetMode(gin.ReleaseMode)
+	}
+
 	if err := auth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
 		logger.Error("Failed to initialize JWKS", "error", err.Error())
 	}

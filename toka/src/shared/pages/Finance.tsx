@@ -70,6 +70,7 @@ import { SettleLancamentoModal, type SettleLancamentoTarget } from "../component
 import { resolveReceivableAction } from "../lib/finance/receivableAction";
 import FinanceDashboard from "./FinanceDashboard";
 import { chargeReceivableAmounts } from "../lib/finance/economicRecords";
+import { findEarlierOpenRentCharge } from "../lib/finance/chargeOrder";
 import { LancamentosTab } from "./Finance/components/LancamentosTab";
 
 export function Finance() {
@@ -723,6 +724,7 @@ export function Finance() {
               <RepassesSection
                 transfers={transfers}
                 contracts={contracts}
+                leads={leads}
                 transactions={transactions}
                 focusMode={focusMode}
                 loadingInvoices={loadingInvoices}
@@ -841,6 +843,7 @@ export function Finance() {
           chargeId={markingPaid.chargeId}
           defaultAmount={markingPaid.defaultAmount || 0}
           charge={markingPaid.charge}
+          earlierOpenCharge={findEarlierOpenRentCharge(markingPaid.charge, charges)}
           onClose={() => setMarkingPaid(null)}
           onSave={async (chargeId, data) => {
             await markChargePaid(chargeId, data);

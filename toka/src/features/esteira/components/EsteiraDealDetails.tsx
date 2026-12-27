@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { getMediaUrl } from "../../../shared/media";
 import { motion, AnimatePresence } from "motion/react";
-import { Building, DollarSign, FileCheck, Loader2, PenTool, ShieldCheck, UploadCloud, UserPlus, Settings2, ExternalLink, Award, CalendarDays } from "lucide-react";
+import { Building, DollarSign, FileCheck, Loader2, PenTool, ShieldCheck, SlidersHorizontal, UploadCloud, UserPlus, Settings2, ExternalLink, Award, CalendarDays } from "lucide-react";
 import { clsx } from "clsx";
 import type { EsteiraDeal } from "../../../shared/deals/types";
 import { useDealChecklistsContext } from "../../../shared/context/DealChecklistsContext";
@@ -26,9 +26,13 @@ import { getImgproxyUrl } from "../../../shared/imgproxy";
 import { ProposalTab } from "./esteira/ProposalTab";
 import { DocumentationTab } from "./esteira/DocumentationTab";
 import { AnalysisTab } from "./esteira/AnalysisTab";
+import { ConditionsTab } from "./esteira/ConditionsTab";
 import { ContractTab } from "./esteira/ContractTab";
 import { FinanceiroTab } from "./esteira/FinanceiroTab";
 import { DealStageProgress, computeDealCommissionBreakdown } from "./esteira/DealStageProgress";
+import { useDealGuarantee } from "../../../shared/hooks/useDealGuarantee";
+import { useSaleBillingPlanDraft } from "./esteira/usePreContractPlan";
+import type { CondicoesStepId, EsteiraTabId, NavigateEsteiraTab } from "./esteira/tabs";
 import { ProposalSettingsDrawer } from "./esteira/ProposalSettingsDrawer";
 import { CounterpartyLancamentosLink } from "../../../shared/components/lancamentos/CounterpartyLancamentosLink";
 import { DealPanelSkeleton, PanelError } from "./esteira/PanelPrimitives";
@@ -43,10 +47,17 @@ interface EsteiraDealDetailsProps {
   onClose: () => void;
 }
 
-type TabType = 'proposta' | 'partes' | 'documentacao' | 'analise' | 'contrato' | 'financeiro';
-
 export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProps) {
-  const [activeTab, setActiveTab] = useState<TabType>('proposta');
+  const [activeTab, setActiveTab] = useState<EsteiraTabId>('proposta');
+  const [condicoesStep, setCondicoesStep] = useState<CondicoesStepId | undefined>(undefined);
+  const [condicoesStepKey, setCondicoesStepKey] = useState(0);
+  const navigateTab: NavigateEsteiraTab = (tab, subStep) => {
+    setActiveTab(tab);
+    if (tab === "condicoes" && subStep) {
+      setCondicoesStep(subStep);
+      setCondicoesStepKey((k) => k + 1);
+    }
+  };
   const [showSettings, setShowSettings] = useState(false);
   const [visitaOpen, setVisitaOpen] = useState(false);
   const { dealChecklists, updateChecklistFromDeal } = useDealChecklistsContext();
@@ -58,6 +69,8 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
   const canReadContracts = !permissionsLoading && can("contracts:read");
   const canViewCommissionSummary =
     !permissionsLoading && (can("finance:read") || can("commissions:write"));
+  const canSeeFinancialPlan =
+    !permissionsLoading && (can("finance:read") || can("charges:write"));
   const { agents } = useAgentsContext();
   const tenantId = getActiveCompanyId(user);
 
@@ -209,6 +222,33 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
         participations: dealDetails.broker_participations,
       })
     : null;
+  const isRentalDeal = dealDetails?.type === "RENT";
+  const guaranteeQuery = useDealGuarantee(dealDetails?.id, Boolean(isPersistedDeal && isRentalDeal));
+  const activeGuarantee = guaranteeQuery.data?.active ?? null;
+  const { billingDraft } = useSaleBillingPlanDraft(
+    dealDetails,
+    tenantId ?? "no-tenant",
+    Boolean(isPersistedDeal && canSeeFinancialPlan && !latestContract),
+  );
+  const dealParticipations = dealDetails?.broker_participations ?? [];
+  const splitSum = dealParticipations.reduce((sum, p) => sum + (p.percentage ?? 0), 0);
+  const commissionSplitInvalid = dealParticipations.length > 0 && Math.abs(splitSum - 100) >= 0.02;
+  const guaranteeReady = Boolean(
+    activeGuarantee &&
+      (activeGuarantee.workflow_status === "GARANTIA_ATIVA" || activeGuarantee.workflow_status === "APROVADA"),
+  );
+  const saleDraftReady = Boolean(
+    billingDraft && billingDraft.total_amount_cents === Math.round((dealDetails?.value || 0) * 100),
+  );
+  const condicoesWarn =
+    commissionSplitInvalid ||
+    (isRentalDeal && !guaranteeReady) ||
+    (dealDetails?.type === "SALE" && canSeeFinancialPlan && !latestContract && !saleDraftReady);
+  const condicoesBadge =
+    !condicoesWarn &&
+    (latestContract || (isRentalDeal ? guaranteeReady : !canSeeFinancialPlan || saleDraftReady))
+      ? "OK"
+      : null;
 
   return (
     <>
@@ -341,7 +381,8 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
             variant="stepper"
             stage={liveStage}
             allSignersSigned={allSignersSignedEffective}
-            onSelectTab={(tab) => setActiveTab(tab)}
+            onSelectTab={(tab) => navigateTab(tab)}
+            onSelectCommission={() => navigateTab("condicoes", "comissao")}
             commissionSummary={commissionSummary}
             formatCurrency={formatCurrency}
             className="mt-3 w-full"
@@ -356,6 +397,7 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
               ...(flags.multiPartyUI ? [{ id: 'partes', label: 'Partes', icon: UserPlus, badge: partiesCount, warn: hasPrimaryGap }] : []),
               { id: 'documentacao', label: 'Documentos', icon: UploadCloud, badge: uploadedDocs > 0 ? `${uploadedDocs} rev.` : checklist.length, warn: hasPendingDocs },
               { id: 'analise', label: 'Análise', icon: ShieldCheck, badge: analysisBadge, warn: hasAnalysisWarn },
+              { id: 'condicoes', label: 'Condições', icon: SlidersHorizontal, badge: condicoesBadge, warn: condicoesWarn },
               { id: 'contrato', label: 'Assinatura', icon: PenTool, badge: signersCount ? `${signedRequiredCount}/${requiredSignersCount || signersCount}` : null, warn: hasPendingSigners },
               // Financeiro — antes do CONVERTED mostra prévia
               // (FinancialPreviewCard projeta charges/commissions/transfers
@@ -366,7 +408,7 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
               <button
                 key={tab.id}
                 aria-label={tab.label}
-                onClick={() => setActiveTab(tab.id as TabType)}
+                onClick={() => navigateTab(tab.id as EsteiraTabId)}
                 className={clsx(
                   "shrink-0 sm:flex-1 whitespace-nowrap flex items-center justify-center gap-1 px-2 py-2 text-xs font-medium rounded-lg transition-all",
                   activeTab === tab.id
@@ -415,25 +457,35 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
               transition={{ duration: 0.2 }}
               className="h-full"
             >
-              {activeTab === 'proposta' && <ProposalTab contract={contract} dealDetails={dealDetails} onRefresh={refreshDetails} onGoToTab={setActiveTab} />}
+              {activeTab === 'proposta' && <ProposalTab contract={contract} dealDetails={dealDetails} onRefresh={refreshDetails} onGoToTab={navigateTab} />}
               {activeTab === 'partes' && dealDetails && <PartiesPanel deal={dealDetails} onRefresh={refreshDetails} />}
-              {activeTab === 'documentacao' && <DocumentationTab dealDetails={dealDetails} latestContract={latestContract} onGoToTab={setActiveTab} />}
+              {activeTab === 'documentacao' && <DocumentationTab dealDetails={dealDetails} latestContract={latestContract} onGoToTab={navigateTab} />}
               {activeTab === 'analise' && (
                 <AnalysisTab
                   dealDetails={dealDetails}
                   dealMeta={{ property: contract.property, client: contract.client }}
                   generatedBy={reportGeneratedBy}
                   usersById={reportUsersById}
-                  onGoToTab={setActiveTab}
+                  onGoToTab={navigateTab}
                   onOpenParameters={() => setShowSettings(true)}
                 />
               )}
-              {activeTab === 'contrato' && <ContractTab dealDetails={dealDetails} onRefresh={refreshDetails} onGoToTab={setActiveTab} />}
+              {activeTab === 'condicoes' && (
+                <ConditionsTab
+                  dealDetails={dealDetails}
+                  latestContract={latestContract}
+                  initialStep={condicoesStep}
+                  initialStepRequestKey={condicoesStepKey}
+                  onRefresh={refreshDetails}
+                  onGoToTab={navigateTab}
+                />
+              )}
+              {activeTab === 'contrato' && <ContractTab dealDetails={dealDetails} onRefresh={refreshDetails} onGoToTab={navigateTab} />}
               {activeTab === 'financeiro' && (
                 <FinanceiroTab
                   dealDetails={dealDetails}
                   onRefresh={refreshDetails}
-                  onGoToContract={() => setActiveTab('contrato')}
+                  onGoToContract={() => navigateTab('contrato')}
                 />
               )}
             </motion.div>

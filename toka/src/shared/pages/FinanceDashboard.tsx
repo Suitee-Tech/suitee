@@ -3,6 +3,7 @@ import { Loader2, BarChart3 } from 'lucide-react';
 import { useFinancialRead } from '../hooks/useFinancialRead';
 import { FinanceLoadError } from '../components/finance/FinanceLoadError';
 import { Card } from '../ui/card';
+import { DatePicker } from '../ui/date-picker';
 import { PageHeader } from '../ui/page-header';
 import { KpisCards } from '../components/finance/KpisCards';
 import { FinancialPositionCard } from '../components/finance/FinancialPositionCard';
@@ -15,10 +16,12 @@ import {
   type DREReport,
   type CashFlowReport,
   type CashFlowGranularity,
+  type GuaranteeCommissionsReport,
   type KPIs,
 } from '../services/financialReport.service';
 import { NativeSelect } from "../ui/native-select";
-import { formatDateISOBRT, monthStartISOBRT, yearStartISOBRT } from '../utils/format';
+import { formatGuaranteeTypeLabel } from '../components/contracts/ContractGuaranteeCard';
+import { formatDateISOBRT, formatMoneyBR, monthStartISOBRT, yearStartISOBRT } from '../utils/format';
 
 type PeriodPreset = 'month' | 'last3' | 'year' | 'custom';
 
@@ -60,15 +63,18 @@ export default function FinanceDashboard({ embedded = false }: FinanceDashboardP
   const loadKpis = useCallback(() => financialReportService.kpis(), []);
   const position = useFinancialRead<KPIs>('position', loadKpis);
   const loadPeriod = useCallback(async () => {
-    const [dre, cashflow] = await Promise.all([
+    const [dre, cashflow, guaranteeCommissions] = await Promise.all([
       financialReportService.dre(range),
       financialReportService.cashflow(range, granularity),
+      financialReportService.guaranteeCommissions(range).catch(() => null),
     ]);
-    return { dre, cashflow };
+    return { dre, cashflow, guaranteeCommissions };
   }, [range, granularity]);
-  const period = useFinancialRead<{ dre: DREReport; cashflow: CashFlowReport }>(
-    `${range.from}/${range.to}/${granularity}`, loadPeriod, !validation,
-  );
+  const period = useFinancialRead<{
+    dre: DREReport;
+    cashflow: CashFlowReport;
+    guaranteeCommissions: GuaranteeCommissionsReport | null;
+  }>(`${range.from}/${range.to}/${granularity}`, loadPeriod, !validation);
 
   return (
     <div className={embedded ? "space-y-6" : "p-4 sm:p-6 max-w-7xl mx-auto space-y-6"}>
@@ -123,21 +129,21 @@ export default function FinanceDashboard({ embedded = false }: FinanceDashboardP
           ))}
           {preset === 'custom' && (
             <div className="flex items-center gap-2 ml-2">
-              <input
-                type="date"
+              <DatePicker
                 aria-label="Data inicial"
+                compact
                 value={customFrom}
-                onChange={(e) => setCustomFrom(e.target.value)}
-                className="px-3 py-1.5 bg-card border border-border rounded-xl text-xs"
+                onChange={setCustomFrom}
+                className="w-[148px]"
               />
               <span className="text-xs text-muted-foreground">até</span>
-              <input
-                type="date"
+              <DatePicker
                 aria-label="Data final"
+                compact
                 min={customFrom || undefined}
                 value={customTo}
-                onChange={(e) => setCustomTo(e.target.value)}
-                className="px-3 py-1.5 bg-card border border-border rounded-xl text-xs"
+                onChange={setCustomTo}
+                className="w-[148px]"
               />
             </div>
           )}
@@ -168,9 +174,78 @@ export default function FinanceDashboard({ embedded = false }: FinanceDashboardP
           <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
         </div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <DRETable data={period.data?.dre ?? null} />
-          <CashflowChart data={period.data?.cashflow ?? null} />
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <DRETable data={period.data?.dre ?? null} />
+            <CashflowChart data={period.data?.cashflow ?? null} />
+          </div>
+          {period.data?.guaranteeCommissions && (
+            <Card className="p-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h4 className="text-sm font-bold text-foreground">
+                    Comissões acessórias de garantias (conta 3.1.05)
+                  </h4>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    Receita própria sobre garantias assinadas/ativas, apurada fora da taxa de administração (3.1.02) e fora do Grupo 99.03. Valores pagos diretamente pela seguradora/garantidora não entram no caixa do boleto de aluguel.
+                  </p>
+                </div>
+                <div className="text-right">
+                  <span className="block text-lg font-bold tabular-nums text-status-success">
+                    {formatMoneyBR((period.data.guaranteeCommissions.total_cents ?? 0) / 100)}
+                  </span>
+                  <span className="text-caption text-muted-foreground">
+                    {period.data.guaranteeCommissions.contracts_count ||
+                      (period.data.guaranteeCommissions.rows ?? []).reduce(
+                        (sum, r) => sum + (r.contracts_count ?? 0),
+                        0,
+                      )}{' '}
+                    contrato(s)
+                  </span>
+                </div>
+              </div>
+              {(period.data.guaranteeCommissions.rows?.length ?? 0) > 0 ? (
+                <div className="mt-4 overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="border-b border-border text-left text-muted-foreground">
+                        <th className="py-2 pr-3 font-semibold">Modalidade</th>
+                        <th className="py-2 pr-3 font-semibold">Seguradora / Garantidora</th>
+                        <th className="py-2 pr-3 font-semibold">Tipo</th>
+                        <th className="py-2 pr-3 text-right font-semibold">Contratos</th>
+                        <th className="py-2 text-right font-semibold">Total</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border/60">
+                      {period.data.guaranteeCommissions.rows.map((row, idx) => (
+                        <tr key={`${row.guarantee_type}-${row.provider_name}-${row.commission_kind}-${idx}`}>
+                          <td className="py-2 pr-3 font-medium text-foreground">
+                            {formatGuaranteeTypeLabel(row.guarantee_type)}
+                          </td>
+                          <td className="py-2 pr-3 text-muted-foreground">{row.provider_name}</td>
+                          <td className="py-2 pr-3 text-muted-foreground">
+                            {row.commission_kind === 'UPFRONT'
+                              ? 'À vista / emissão'
+                              : row.commission_kind === 'RECURRING'
+                                ? 'Recorrente'
+                                : row.commission_kind}
+                          </td>
+                          <td className="py-2 pr-3 text-right tabular-nums text-muted-foreground">{row.contracts_count}</td>
+                          <td className="py-2 text-right font-semibold tabular-nums text-foreground">
+                            {formatMoneyBR((row.total_cents ?? 0) / 100)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p className="mt-3 text-xs text-muted-foreground">
+                  Nenhuma comissão acessória de garantia registrada no período selecionado.
+                </p>
+              )}
+            </Card>
+          )}
         </div>
       )}
       </section>

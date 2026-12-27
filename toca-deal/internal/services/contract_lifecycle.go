@@ -15,6 +15,7 @@ import (
 	pkgevents "github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/pkg/indices"
 	"github.com/oginoino/toca/toca-deal/internal/domain/contract"
+	"github.com/oginoino/toca/toca-deal/internal/domain/guarantee"
 )
 
 // ErrExitInspectionRequired é retornado por TerminateContract quando o tenant
@@ -77,6 +78,12 @@ func (s *ContractService) TerminateContract(ctx context.Context, tenantID, contr
 	if err := c.Terminate(req.Reason, triggeredBy, req.EarlyTerminationFee, req.SecurityDepositReturn, req.SecurityDepositDeductions, req.ExitInspectionID); err != nil {
 		return nil, err
 	}
+	depositHeld := c.SecurityDeposit
+	if depositHeld <= 0 && c.Guarantee != nil && c.Guarantee.Type == guarantee.TypeCaucao && c.Guarantee.Subtype == guarantee.SubtypeDinheiro && c.Guarantee.TotalAmountCents > 0 {
+		depositHeld = float64(c.Guarantee.TotalAmountCents) / 100.0
+	}
+	c.Termination.SecurityDepositHeld = depositHeld
+	c.Termination.GuaranteeClosureChecklist = guaranteeClosureChecklist(c.Guarantee, depositHeld)
 
 	// Hidrata payload do evento com referências derivadas do Deal para que o
 	// consumer não precise consultar deal repo de novo. Best-effort: falha de
@@ -92,7 +99,10 @@ func (s *ContractService) TerminateContract(ctx context.Context, tenantID, contr
 			Reason:                    c.Termination.Reason,
 			EarlyTerminationFee:       c.Termination.EarlyTerminationFee,
 			SecurityDeposit:           c.Termination.SecurityDepositReturn,
+			SecurityDepositHeld:       depositHeld,
+			SecurityDepositReturn:     c.Termination.SecurityDepositReturn,
 			SecurityDepositDeductions: c.Termination.SecurityDepositDeductions,
+			Guarantee:                 buildContractGuaranteePayload(c),
 			TriggeredBy:               triggeredBy,
 			Timestamp:                 pkgevents.NowRFC3339(),
 		},
@@ -471,19 +481,22 @@ func (s *ContractService) ReadjustContract(ctx context.Context, tenantID, contra
 		}
 	}
 
+	rebalanceNeeded, guaranteeType := guaranteeRebalanceNeeded(c, prev, newValue)
 	evt := pkgevents.ContractReadjustedEvent{
 		Data: pkgevents.ContractReadjustedEventPayload{
-			TenantID:       tenantID,
-			ContractID:     c.ID,
-			DealID:         c.DealID,
-			PreviousValue:  prev,
-			NewValue:       newValue,
-			IndexName:      req.IndexName,
-			IndexValue:     req.IndexValue,
-			EffectiveFrom:  entry.EffectiveFrom.UTC().Format(time.RFC3339),
-			NextAdjustment: c.NextAdjustment,
-			TriggeredBy:    triggeredBy,
-			Timestamp:      pkgevents.NowRFC3339(),
+			TenantID:                 tenantID,
+			ContractID:               c.ID,
+			DealID:                   c.DealID,
+			PreviousValue:            prev,
+			NewValue:                 newValue,
+			IndexName:                req.IndexName,
+			IndexValue:               req.IndexValue,
+			EffectiveFrom:            entry.EffectiveFrom.UTC().Format(time.RFC3339),
+			NextAdjustment:           c.NextAdjustment,
+			GuaranteeRebalanceNeeded: rebalanceNeeded,
+			GuaranteeType:            guaranteeType,
+			TriggeredBy:              triggeredBy,
+			Timestamp:                pkgevents.NowRFC3339(),
 		},
 	}
 
@@ -496,11 +509,13 @@ func (s *ContractService) ReadjustContract(ctx context.Context, tenantID, contra
 		EntityType: "Contract",
 		EntityID:   c.ID,
 		After: map[string]any{
-			"previous_value": prev,
-			"new_value":      newValue,
-			"index_name":     req.IndexName,
-			"index_value":    req.IndexValue,
-			"mode":           mode,
+			"previous_value":             prev,
+			"new_value":                  newValue,
+			"index_name":                 req.IndexName,
+			"index_value":                req.IndexValue,
+			"mode":                       mode,
+			"guarantee_rebalance_needed": rebalanceNeeded,
+			"guarantee_type":             guaranteeType,
 		},
 		Metadata: map[string]any{"path": "ReadjustContract"},
 	})
@@ -522,8 +537,10 @@ type AmendContractRequest struct {
 	MonthlyInterestPct float64
 	AdjustIndex        string
 	AutoAdjust         *bool
-	NextAdjustment     string
-	SecurityDeposit    float64
+	NextAdjustment       string
+	SecurityDeposit      float64
+	ClearSecurityDeposit bool
+	Guarantee            *guarantee.Snapshot
 	// Content é o corpo do novo contrato (DOCX base64). Quando vazio, copia
 	// do original — útil para aditivos que só ajustam valor/prazo. Quando
 	// preenchido, o aditivo já vira para Clicksign com o texto reescrito.
@@ -608,8 +625,22 @@ func (s *ContractService) AmendContract(ctx context.Context, tenantID, contractI
 		nextAdjustment = req.NextAdjustment
 	}
 	securityDeposit := original.SecurityDeposit
-	if req.SecurityDeposit > 0 {
+	if req.ClearSecurityDeposit {
+		securityDeposit = 0
+	} else if req.SecurityDeposit < 0 {
+		return nil, fmt.Errorf("%w: security_deposit não pode ser negativo", guarantee.ErrValidation)
+	} else if req.SecurityDeposit > 0 {
 		securityDeposit = req.SecurityDeposit
+	}
+	var nextGuarantee *guarantee.Snapshot
+	if req.Guarantee != nil {
+		copyG := *req.Guarantee
+		nextGuarantee = &copyG
+	} else if original.Guarantee != nil {
+		if !(req.ClearSecurityDeposit && original.Guarantee.Type == guarantee.TypeCaucao && original.Guarantee.Subtype == guarantee.SubtypeDinheiro) {
+			copyG := *original.Guarantee
+			nextGuarantee = &copyG
+		}
 	}
 	content := original.Content
 	if strings.TrimSpace(req.Content) != "" {
@@ -638,6 +669,32 @@ func (s *ContractService) AmendContract(ctx context.Context, tenantID, contractI
 	if err := contract.ValidateSignatories(original.Type, signatories); err != nil {
 		return nil, err
 	}
+	if original.Type == contract.TypeLocacao {
+		depositCents := int64(math.Round(securityDeposit * 100))
+		baseRentCents := int64(math.Round(value * 100))
+		if nextGuarantee != nil {
+			if !req.ClearSecurityDeposit && req.SecurityDeposit > 0 &&
+				nextGuarantee.Type == guarantee.TypeCaucao && nextGuarantee.Subtype == guarantee.SubtypeDinheiro {
+				nextGuarantee.TotalAmountCents = depositCents
+				nextGuarantee.MoveInCents = depositCents
+			}
+			check := &guarantee.Guarantee{
+				Type:             nextGuarantee.Type,
+				Subtype:          nextGuarantee.Subtype,
+				TotalAmountCents: nextGuarantee.TotalAmountCents,
+			}
+			if err := guarantee.ValidateSignatoryConsistency(check, hasSignatoryRole(signatories, contract.RoleFiador), securityDeposit); err != nil {
+				return nil, err
+			}
+			if (req.SecurityDeposit > 0 || req.Guarantee != nil) &&
+				check.Type == guarantee.TypeCaucao && check.Subtype == guarantee.SubtypeDinheiro &&
+				baseRentCents > 0 && check.TotalAmountCents > baseRentCents*3 {
+				return nil, fmt.Errorf("%w: limite R$ %.2f (3x aluguel puro)", guarantee.ErrCapExceeded, float64(baseRentCents*3)/100)
+			}
+		} else if req.SecurityDeposit > 0 && baseRentCents > 0 && depositCents > baseRentCents*3 {
+			return nil, fmt.Errorf("%w: limite R$ %.2f (3x aluguel puro)", guarantee.ErrCapExceeded, float64(baseRentCents*3)/100)
+		}
+	}
 
 	amendment := &contract.Contract{
 		ID:                 newID,
@@ -660,6 +717,7 @@ func (s *ContractService) AmendContract(ctx context.Context, tenantID, contractI
 		AutoAdjust:         autoAdjust,
 		NextAdjustment:     nextAdjustment,
 		SecurityDeposit:    securityDeposit,
+		Guarantee:          nextGuarantee,
 		AmendsContractID:   original.ID,
 		CreatedAt:          now,
 		UpdatedAt:          now,
@@ -684,11 +742,17 @@ func (s *ContractService) AmendContract(ctx context.Context, tenantID, contractI
 
 	// Record the amendment on the original — preserves the chain for
 	// reporting (the rentals tab shows "este contrato gerou 2 aditivos").
+	hadFiador := hasSignatoryRole(original.Signatories, contract.RoleFiador)
+	hasFiadorNow := hasSignatoryRole(signatories, contract.RoleFiador)
+	guarantorReleased := hadFiador && !hasFiadorNow
+	guaranteeDiff := describeGuaranteeAmendmentDiff(original, amendment, guarantorReleased)
 	original.Amendments = append(original.Amendments, contract.AmendmentEntry{
-		NewContractID: amendment.ID,
-		CreatedAt:     now,
-		Reason:        req.Reason,
-		TriggeredBy:   triggeredBy,
+		NewContractID:     amendment.ID,
+		CreatedAt:         now,
+		Reason:            req.Reason,
+		TriggeredBy:       triggeredBy,
+		GuaranteeDiff:     guaranteeDiff,
+		GuarantorReleased: guarantorReleased,
 	})
 	original.UpdatedAt = now
 
@@ -699,6 +763,8 @@ func (s *ContractService) AmendContract(ctx context.Context, tenantID, contractI
 			NewContractID:      amendment.ID,
 			DealID:             original.DealID,
 			Reason:             req.Reason,
+			GuaranteeChanged:   guaranteeDiff != "",
+			GuarantorReleased:  guarantorReleased,
 			TriggeredBy:        triggeredBy,
 			Timestamp:          pkgevents.NowRFC3339(),
 		},
@@ -842,6 +908,11 @@ func (s *ContractService) SupersedeOriginalOnAmendmentSigned(ctx context.Context
 	if err := s.contractRepo.Update(ctx, original); err != nil {
 		return err
 	}
+	if s.guarantees != nil && signed.Type == contract.TypeLocacao {
+		if err := s.guarantees.SyncOnAmendmentSigned(ctx, original.TenantID, original.ID, signed.ID, signed.Guarantee); err != nil {
+			log.Printf("WARN: failed to sync guarantee from contract %s to amendment %s: %v", original.ID, signed.ID, err)
+		}
+	}
 	s.syncDocuments(ctx, original)
 	audit.Record(ctx, audit.Entry{
 		Action:     "contract.superseded",
@@ -977,4 +1048,101 @@ func (s *ContractService) RunAutoReadjustments(ctx context.Context, today time.T
 		count++
 	}
 	return count, nil
+}
+
+func guaranteeClosureChecklist(g *guarantee.Snapshot, depositHeld float64) []string {
+	items := make([]string, 0, 2)
+	if g != nil {
+		switch g.Type {
+		case guarantee.TypeCaucao:
+			switch g.Subtype {
+			case guarantee.SubtypeDinheiro:
+				items = append(items, "Conferir acerto e devolução da poupança vinculada (Art. 38, § 2º)")
+			case guarantee.SubtypeImovel:
+				items = append(items, "Emitir termo de liberação e baixar averbação na matrícula do imóvel")
+			case guarantee.SubtypeMovel:
+				items = append(items, "Emitir termo de liberação e baixar registro no RTD")
+			case guarantee.SubtypeTitulosCDB:
+				items = append(items, "Solicitar desvinculação dos títulos/CDB junto ao custodiante")
+			}
+		case guarantee.TypeTituloCapitalizacao:
+			items = append(items, "Solicitar resgate e desvinculação do título de capitalização")
+		case guarantee.TypeCessaoFiduciaria:
+			items = append(items, "Solicitar desvinculação das quotas do fundo junto ao administrador")
+		case guarantee.TypeSeguroFianca:
+			items = append(items, "Protocolar cancelamento da apólice junto à seguradora")
+		case guarantee.TypeGarantiaDigital:
+			items = append(items, "Confirmar encerramento e baixa da fiança na garantidora")
+		case guarantee.TypeCartaFiancaBancaria:
+			items = append(items, "Devolver e encerrar a carta fiança junto à instituição financeira")
+		case guarantee.TypeFiador:
+			items = append(items, "Formalizar exoneração do(s) fiador(es) no termo de distrato")
+		}
+	}
+	if len(items) == 0 && depositHeld > 0 {
+		items = append(items, "Conferir acerto e devolução da poupança vinculada (Art. 38, § 2º)")
+	}
+	return items
+}
+
+func guaranteeRebalanceNeeded(c *contract.Contract, prevValue, newValue float64) (bool, string) {
+	if c == nil || c.Type != contract.TypeLocacao || math.Abs(newValue-prevValue) < 0.01 {
+		return false, ""
+	}
+	if c.Guarantee != nil {
+		switch c.Guarantee.Type {
+		case guarantee.TypeSeguroFianca, guarantee.TypeGarantiaDigital, guarantee.TypeTituloCapitalizacao, guarantee.TypeCartaFiancaBancaria:
+			return true, string(c.Guarantee.Type)
+		case guarantee.TypeCaucao:
+			if c.Guarantee.Subtype == guarantee.SubtypeDinheiro && (c.SecurityDeposit > 0 || c.Guarantee.TotalAmountCents > 0) {
+				return true, string(c.Guarantee.Type) + ":" + string(c.Guarantee.Subtype)
+			}
+		}
+		return false, string(c.Guarantee.Type)
+	}
+	if c.SecurityDeposit > 0 {
+		return true, "CAUCAO:DINHEIRO"
+	}
+	return false, ""
+}
+
+func hasSignatoryRole(signatories []contract.Signatory, role contract.SignatoryRole) bool {
+	for _, s := range signatories {
+		if s.Role == role {
+			return true
+		}
+	}
+	return false
+}
+
+func describeGuaranteeAmendmentDiff(original, amendment *contract.Contract, guarantorReleased bool) string {
+	parts := make([]string, 0, 3)
+	origType := ""
+	nextType := ""
+	if original.Guarantee != nil {
+		origType = string(original.Guarantee.Type)
+	}
+	if amendment.Guarantee != nil {
+		nextType = string(amendment.Guarantee.Type)
+	}
+	if origType != nextType {
+		if origType == "" {
+			parts = append(parts, fmt.Sprintf("Garantia definida: %s", nextType))
+		} else if nextType == "" {
+			parts = append(parts, fmt.Sprintf("Garantia encerrada: %s", origType))
+		} else {
+			parts = append(parts, fmt.Sprintf("Modalidade alterada de %s para %s", origType, nextType))
+		}
+	}
+	if math.Abs(amendment.SecurityDeposit-original.SecurityDeposit) >= 0.01 {
+		if amendment.SecurityDeposit == 0 {
+			parts = append(parts, fmt.Sprintf("Caução encerrada (era R$ %.2f)", original.SecurityDeposit))
+		} else {
+			parts = append(parts, fmt.Sprintf("Caução alterada de R$ %.2f para R$ %.2f", original.SecurityDeposit, amendment.SecurityDeposit))
+		}
+	}
+	if guarantorReleased {
+		parts = append(parts, "Fiador(a) exonerado(a)")
+	}
+	return strings.Join(parts, "; ")
 }

@@ -18,6 +18,7 @@ import { toast } from "sonner";
 import { FinanceAreaNav } from "../components/finance/FinanceAreaNav";
 import { PageHeader } from "../ui/page-header";
 import { PageState, PageStateSkeleton } from "../ui/page-state";
+import { DatePicker } from "../ui/date-picker";
 
 import {
   fiscalService,
@@ -642,12 +643,12 @@ export function FiscalReports() {
                               ))}
                             </NativeSelect>
                             {situacaoCodigo && (
-                              <input
-                                type="date"
+                              <DatePicker
                                 aria-label="Data da situação especial"
+                                compact
+                                clearable
                                 value={situacaoData}
-                                onChange={(e) => setSituacaoData(e.target.value)}
-                                className="h-8 rounded-lg border border-border bg-card px-2 text-xs text-foreground"
+                                onChange={setSituacaoData}
                               />
                             )}
                           </div>

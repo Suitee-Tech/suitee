@@ -9,6 +9,7 @@ import { useEsteiraDeals } from "../hooks/useEsteiraDeals";
 import { useDealsContext } from "../../../shared/context/DealsContext";
 import { useLeadsContext } from "../../../shared/context/LeadsContext";
 import { usePropertiesContext } from "../../../shared/context/PropertiesContext";
+import { useAgentsContext } from "../../../shared/context/AgentsContext";
 import { useCurrentUser } from "../../../shared/context/CurrentUserContext";
 import { useAuth } from "../../../shared/context/AuthContext";
 import { getActiveCompanyId } from "../../../shared/utils/tenant";
@@ -129,6 +130,8 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
  const queryClient = useQueryClient();
  const { leads } = useLeadsContext();
  const { properties } = usePropertiesContext();
+ const { agents, registeredBrokers } = useAgentsContext();
+ const realBrokers = Array.isArray(registeredBrokers) ? registeredBrokers : agents;
  // Sem imóvel cadastrado não há negócio: o seletor abre o MESMO cadastro do
  // menu Imóveis (em vez de mandar o operador procurar a tela) e o imóvel
  // recém-criado já entra selecionado.
@@ -488,12 +491,18 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
    // informado NÃO pode mais gerar `captador 100%` numa venda: a comissão
    // inteira ia para um corretor, sem retenção, e ficava congelada assim na
    // assinatura. Ver features/esteira/utils/dealBrokerParticipations.ts.
+   const validBrokerIds = new Set(realBrokers.map((agent) => agent.id));
+   const rawClosingBrokerId = (client as { assigned_broker_id?: string }).assigned_broker_id;
+   const closingBrokerId =
+    rawClosingBrokerId && validBrokerIds.has(rawClosingBrokerId) ? rawClosingBrokerId : undefined;
+   const responsibleBrokerId =
+    userId && validBrokerIds.has(userId) ? userId : undefined;
    const { participations: brokerParticipations, warning: participationWarning } =
     buildDealBrokerParticipations({
      dealType: data.type === "Venda" ? "SALE" : "RENT",
      capturingBrokers: property.capturingBrokers,
-     closingBrokerId: (client as { assigned_broker_id?: string }).assigned_broker_id,
-     responsibleBrokerId: userId,
+     closingBrokerId,
+     responsibleBrokerId,
      rolePercentages,
     });
    const dto: CreateDealDTO = {

@@ -59,22 +59,24 @@ type CreateFromDealInput struct {
 	TenantLeadID, OwnerLeadID, BrokerID      string
 	StartDate, EndDate                       time.Time
 	MonthlyValueCents                        int64
+	Guarantee                                *rental.GuaranteeSummary
 }
 
 // ApplyAmendmentInput carries the updated lease metadata when an amendment
 // contract is signed for an existing rental deal.
 type ApplyAmendmentInput struct {
-	TenantID         string
-	DealID           string
-	ContractID       string
-	AmendsContractID string
-	PropertyID       string
-	TenantLeadID     string
-	OwnerLeadID      string
-	BrokerID         string
-	StartDate        time.Time
-	EndDate          time.Time
+	TenantID          string
+	DealID            string
+	ContractID        string
+	AmendsContractID  string
+	PropertyID        string
+	TenantLeadID      string
+	OwnerLeadID       string
+	BrokerID          string
+	StartDate         time.Time
+	EndDate           time.Time
 	MonthlyValueCents int64
+	Guarantee         *rental.GuaranteeSummary
 }
 
 // CreateFromDeal creates a Rental and emits a `rental.created` event so
@@ -92,6 +94,9 @@ func (s *RentalService) CreateFromDeal(ctx context.Context, in CreateFromDealInp
 	r, err := rental.New(in.TenantID, in.DealID, in.ContractID, in.PropertyID, in.TenantLeadID, in.OwnerLeadID, in.BrokerID, in.StartDate, in.EndDate, in.MonthlyValueCents)
 	if err != nil {
 		return nil, fmt.Errorf("invalid rental: %w", err)
+	}
+	if in.Guarantee != nil {
+		r.Guarantee = in.Guarantee
 	}
 	if err := s.persistNewRental(ctx, r, "CreateFromDeal"); err != nil {
 		return nil, err
@@ -126,6 +131,9 @@ func (s *RentalService) ApplyAmendment(ctx context.Context, in ApplyAmendmentInp
 	if existing != nil {
 		prevContract := existing.ContractID
 		existing.ApplyAmendment(in.ContractID, in.StartDate, in.EndDate, in.MonthlyValueCents)
+		if in.Guarantee != nil {
+			existing.Guarantee = in.Guarantee
+		}
 		if err := s.repo.Update(ctx, existing); err != nil {
 			return nil, priorIDs, fmt.Errorf("update rental amendment: %w", err)
 		}
@@ -152,6 +160,9 @@ func (s *RentalService) ApplyAmendment(ctx context.Context, in ApplyAmendmentInp
 	r, err := rental.New(in.TenantID, in.DealID, in.ContractID, in.PropertyID, in.TenantLeadID, in.OwnerLeadID, in.BrokerID, in.StartDate, in.EndDate, in.MonthlyValueCents)
 	if err != nil {
 		return nil, priorIDs, fmt.Errorf("invalid rental: %w", err)
+	}
+	if in.Guarantee != nil {
+		r.Guarantee = in.Guarantee
 	}
 	for _, prevID := range priorIDs {
 		r.PreviousContractIDs = append(r.PreviousContractIDs, prevID)

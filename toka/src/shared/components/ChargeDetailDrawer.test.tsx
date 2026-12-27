@@ -359,4 +359,32 @@ describe("ChargeDetailDrawer", () => {
     expect(screen.getByText("Repasse ao Proprietário")).toBeInTheDocument();
     expect(screen.getByText("Inquilino")).toBeInTheDocument();
   });
+
+  it("exibe o rótulo traduzido de insurer_payable no chip da composição econômica", async () => {
+    const withInsurer = {
+      ...caseGuideCharge,
+      id: "charge-insurer",
+      payments: [],
+      line_items: [
+        {
+          id: "li-insurer",
+          description: "Seguro-fiança",
+          amount_cents: 25_000,
+          source_type: "rental_bundled_item",
+          source_id: "seguro_fianca",
+          economic_owner_id: caseGuideCharge.owner_id,
+          settlement_mode: "liquidacao_direta" as const,
+          allocation_type: "insurer_payable" as const,
+        },
+      ],
+    };
+    render(
+      <MemoryRouter>
+        <ChargeDetailDrawer charge={withInsurer} onClose={vi.fn()} onAction={vi.fn()} />
+      </MemoryRouter>,
+    );
+    await screen.findByRole("dialog");
+    expect(screen.getByText("Seguradora / garantidora a pagar")).toBeInTheDocument();
+    expect(screen.queryByText("insurer_payable")).not.toBeInTheDocument();
+  });
 });

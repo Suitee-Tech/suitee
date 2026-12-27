@@ -27,6 +27,7 @@ import { clsx } from "clsx";
 import type { AuditLogEntry } from "../types/auditLog";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
 import { Button } from "../ui/button";
+import { DatePicker } from "../ui/date-picker";
 import { maskAuditValue } from "../utils/pii-mask";
 import { auditFieldLabel, auditValueLabel } from "../utils/auditLabels";
 import { dealAuditLogQueryKey, fetchDealAuditLog } from "../deals/queries";
@@ -463,20 +464,22 @@ Documento gerado automaticamente pelo suitee - Trilha de auditoria
                 <div className="space-y-2">
                   <div>
                     <label className="text-xs text-muted-foreground mb-0.5 block">De</label>
-                    <input
-                      type="date"
+                    <DatePicker
+                      aria-label="De"
+                      compact
+                      clearable
                       value={dateFrom}
-                      onChange={(e) => setDateFrom(e.target.value)}
-                      className="w-full px-3 py-1.5 text-sm border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
+                      onChange={setDateFrom}
                     />
                   </div>
                   <div>
                     <label className="text-xs text-muted-foreground mb-0.5 block">Até</label>
-                    <input
-                      type="date"
+                    <DatePicker
+                      aria-label="Até"
+                      compact
+                      clearable
                       value={dateTo}
-                      onChange={(e) => setDateTo(e.target.value)}
-                      className="w-full px-3 py-1.5 text-sm border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
+                      onChange={setDateTo}
                     />
                   </div>
                   <div className="flex items-center justify-between pt-1">

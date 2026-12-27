@@ -53,6 +53,10 @@ type Deps struct {
 }
 
 func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, deps Deps) *gin.Engine {
+	if config.IsReleaseEnv(os.Getenv("APP_ENV"), cfg.AppMode) {
+		gin.SetMode(gin.ReleaseMode)
+	}
+
 	if err := auth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
 		logger.Error("Failed to initialize JWKS", map[string]interface{}{"error": err.Error()})
 	}

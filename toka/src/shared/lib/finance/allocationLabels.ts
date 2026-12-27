@@ -8,6 +8,7 @@ export const ALLOCATION_TYPE_LABEL: Record<string, string> = {
   commission_payable: "Comissão a pagar",
   partner_payable: "Repasse ao parceiro",
   royalty_payable: "Royalty a pagar",
+  insurer_payable: "Seguradora / garantidora a pagar",
   tax_withheld: "Tributo retido",
   receivable: "Custo de terceiro a receber",
 };

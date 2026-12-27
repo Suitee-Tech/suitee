@@ -171,6 +171,10 @@ describe("UX Writer por persona", () => {
   it("só quem procura agenda visita; o dono acompanha as visitas da imobiliária", () => {
     expect(copy("buyer", "SALE").visits.canSchedule).toBe(true);
     expect(copy("tenant", "RENT").visits.canSchedule).toBe(true);
+    expect(copy("guarantor", "RENT").visits.canSchedule).toBe(false);
+    expect(copy("guarantor", "RENT").propertyVisitCta).toBeNull();
+    expect(copy("guarantor", "RENT").recommendationsTitle).toBeNull();
+    expect(copy("guarantor", "RENT").financeEntryLabel).toBe("Cobranças acionadas");
 
     for (const [role, type] of [["owner", "SALE"], ["owner", "RENT"], ["owner", null]] as const) {
       const visits = copy(role, type).visits;

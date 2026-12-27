@@ -157,6 +157,51 @@ type AcceptCounterOfferRequest struct {
 // @Failure      409  {object}  response.Response  "proposal is not in COUNTER_OFFER status"
 // @Failure      500  {object}  response.Response
 // @Router       /deals/{id}/accept-counter-offer [post]
+type AcceptProposalAdminRequest struct {
+	PartyID string `json:"party_id,omitempty"`
+	Reason  string `json:"reason,omitempty"`
+}
+
+func (h *DealHandler) AcceptProposalAdmin(c *gin.Context) {
+	id := c.Param("id")
+	proposalID := c.Param("proposalId")
+
+	var req AcceptProposalAdminRequest
+	if !validation.BindJSONOptional(c, &req) {
+		return
+	}
+
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	actorID, _ := context.GetAccountID(c.Request.Context())
+	actorLabel, _ := context.GetUserName(c.Request.Context())
+
+	d, err := h.service.AcceptProposalAdmin(c.Request.Context(), tenantID, id, proposalID, req.PartyID, req.Reason, actorID, actorLabel)
+	if err != nil {
+		msg := err.Error()
+		switch {
+		case errors.Is(err, service.ErrInvalidProposalState),
+			errors.Is(err, deal.ErrConcurrentModification):
+			response.Conflict(c, msg)
+			return
+		case msg == "deal not found" || msg == "proposal not found" || msg == "party not found":
+			response.NotFound(c, msg)
+			return
+		case msg == "no required primary parties found":
+			response.ValidationError(c, "Defina as partes primárias antes de registrar o aceite da proposta.")
+			return
+		}
+		response.InternalServerError(c, msg)
+		return
+	}
+
+	response.Success(c, "Proposal acceptance recorded successfully", d)
+}
+
 func (h *DealHandler) AcceptCounterOffer(c *gin.Context) {
 	id := c.Param("id")
 	var req AcceptCounterOfferRequest

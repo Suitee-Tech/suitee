@@ -39,6 +39,7 @@ type CreateRentalChargeConfigRequest struct {
 	FirstChargeType string    `json:"first_charge_type" binding:"required"`
 	DefaultDueDay   int       `json:"default_due_day" binding:"required,min=1,max=31"`
 	MonthlyAmount   float64   `json:"monthly_amount" binding:"required,gt=0"`
+	AdminFeePercent *float64  `json:"admin_fee_percent,omitempty"`
 }
 
 type UpdateRentalChargeConfigRequest struct {
@@ -48,6 +49,7 @@ type UpdateRentalChargeConfigRequest struct {
 	StartDate       *time.Time `json:"start_date,omitempty"`
 	EndDate         *time.Time `json:"end_date,omitempty"`
 	MonthlyAmount   *float64   `json:"monthly_amount,omitempty"`
+	AdminFeePercent *float64   `json:"admin_fee_percent,omitempty"`
 }
 
 type CreateRentalChargeConfigResponse struct {
@@ -79,7 +81,7 @@ func (h *RentalChargeConfigHandler) Create(c *gin.Context) {
 	// endpoint persiste apenas o cronograma (config). Nenhuma cobrança é
 	// criada antes da assinatura; a materialização acontece depois via
 	// POST /rental-charge-configs/:id/generate-charges.
-	cfg, err := h.service.CreateConfigOnly(
+	cfg, err := h.service.CreateConfigOnlyWithAdminFee(
 		ctx,
 		req.ContractID,
 		tenantID,
@@ -92,8 +94,13 @@ func (h *RentalChargeConfigHandler) Create(c *gin.Context) {
 		rental_charge_config.FirstChargeType(req.FirstChargeType),
 		req.DefaultDueDay,
 		monthlyCents,
+		req.AdminFeePercent,
 	)
 	if err != nil {
+		if errors.Is(err, service.ErrInvalidRentalScheduleUpdate) {
+			response.ValidationError(c, err.Error())
+			return
+		}
 		log.Error("failed to create rental charge config", "error", err)
 		respondInternalError(c, err)
 		return
@@ -208,6 +215,9 @@ func (h *RentalChargeConfigHandler) Update(c *gin.Context) {
 	if req.MonthlyAmount != nil {
 		cents := int64(math.Round(*req.MonthlyAmount * 100))
 		opts.MonthlyAmount = &cents
+	}
+	if req.AdminFeePercent != nil {
+		opts.AdminFeePercent = req.AdminFeePercent
 	}
 
 	cfg, err := h.service.UpdateSchedule(ctx, tenantID, id, opts)

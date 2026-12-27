@@ -24,6 +24,8 @@ import (
 // property with an EXCLUSIVE capture as shared in the partnership portfolio.
 // The two states are mutually exclusive (see plan Phase 1).
 var ErrExclusiveCaptureNotShareable = errors.New("property with exclusive capture cannot be shared in the partnership portfolio")
+var ErrInvalidCapturingBroker = errors.New("invalid capturing broker for tenant")
+var ErrInvalidOwnerLead = errors.New("invalid owner lead for tenant")
 
 // AmenitiesValidationError marca lista de comodidades fora dos tetos. É erro
 // de entrada (400), não de servidor, e a mensagem já vem pronta para o
@@ -31,6 +33,58 @@ var ErrExclusiveCaptureNotShareable = errors.New("property with exclusive captur
 type AmenitiesValidationError struct{ Message string }
 
 func (e *AmenitiesValidationError) Error() string { return e.Message }
+
+// GuaranteeValidationError marca modalidades/notas de garantia inválidas (400).
+type GuaranteeValidationError struct{ Message string }
+
+func (e *GuaranteeValidationError) Error() string { return e.Message }
+
+var validPropertyGuaranteeTypes = map[string]struct{}{
+	"CAUCAO":                {},
+	"FIADOR":                {},
+	"SEGURO_FIANCA":         {},
+	"TITULO_CAPITALIZACAO":  {},
+	"GARANTIA_DIGITAL":      {},
+	"CARTA_FIANCA_BANCARIA": {},
+	"CESSAO_FIDUCIARIA":     {},
+	"SEM_GARANTIA":          {},
+}
+
+func normalizeAndValidateGuarantees(p *property.Property) error {
+	if p == nil {
+		return nil
+	}
+	p.GuaranteeNotes = strings.TrimSpace(p.GuaranteeNotes)
+	if len([]rune(p.GuaranteeNotes)) > 500 {
+		return &GuaranteeValidationError{Message: "Observações de garantia devem ter no máximo 500 caracteres"}
+	}
+	if len(p.AcceptedGuarantees) == 0 {
+		p.AcceptedGuarantees = nil
+		return nil
+	}
+	seen := make(map[string]struct{}, len(p.AcceptedGuarantees))
+	out := make([]string, 0, len(p.AcceptedGuarantees))
+	for _, raw := range p.AcceptedGuarantees {
+		code := strings.ToUpper(strings.TrimSpace(raw))
+		if code == "" {
+			continue
+		}
+		if _, ok := validPropertyGuaranteeTypes[code]; !ok {
+			return &GuaranteeValidationError{Message: fmt.Sprintf("Modalidade de garantia inválida: %s", raw)}
+		}
+		if _, dup := seen[code]; dup {
+			continue
+		}
+		seen[code] = struct{}{}
+		out = append(out, code)
+	}
+	if len(out) == 0 {
+		p.AcceptedGuarantees = nil
+		return nil
+	}
+	p.AcceptedGuarantees = out
+	return nil
+}
 
 // validateSharingConsistency rejects a property that is both shared in the
 // partnership portfolio AND has an exclusive capture. Called on create/update.
@@ -176,7 +230,7 @@ func (s *propertyService) validateBrokerInTenant(ctx context.Context, tenantID, 
 		return fmt.Errorf("validating capturing broker: %w", err)
 	}
 	if !ok {
-		return fmt.Errorf("invalid capturing broker for tenant: broker %s not found", brokerID)
+		return fmt.Errorf("%w: broker %s not found", ErrInvalidCapturingBroker, brokerID)
 	}
 	return nil
 }
@@ -191,7 +245,7 @@ func (s *propertyService) validateLeadInTenant(ctx context.Context, tenantID, le
 		return fmt.Errorf("validating owner lead: %w", err)
 	}
 	if !ok {
-		return fmt.Errorf("invalid owner for tenant: lead %s not found", leadID)
+		return fmt.Errorf("%w: lead %s not found", ErrInvalidOwnerLead, leadID)
 	}
 	return nil
 }
@@ -216,6 +270,9 @@ func (s *propertyService) Create(ctx context.Context, p *property.Property) erro
 		return err
 	}
 	if err := validateAmenities(p); err != nil {
+		return err
+	}
+	if err := normalizeAndValidateGuarantees(p); err != nil {
 		return err
 	}
 	normalizeListingPurpose(p)
@@ -297,6 +354,9 @@ func (s *propertyService) Update(ctx context.Context, p *property.Property) erro
 		return err
 	}
 	if err := validateAmenities(p); err != nil {
+		return err
+	}
+	if err := normalizeAndValidateGuarantees(p); err != nil {
 		return err
 	}
 	normalizeListingPurpose(p)

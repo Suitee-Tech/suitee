@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
-import { contractsKeys } from "./queries";
+import { describe, expect, it, vi } from "vitest";
+import { contractsKeys, fetchContractCharges } from "./queries";
+import { chargeService } from "../services/charge.service";
 
 function collectSourceFiles(dir: string): string[] {
   const out: string[] = [];
@@ -56,5 +57,31 @@ describe("tenant-scoped React Query keys", () => {
     }
 
     expect(unscopedHits).toEqual([]);
+  });
+
+  it("fetchContractCharges mescla cobranças por contract_id e deal_id sem duplicar", async () => {
+    const spy = vi.spyOn(chargeService, "getAll").mockImplementation(async (params) => {
+      if (params?.contract_id === "c-1") {
+        return {
+          data: [
+            { id: "ch-1", contract_id: "c-1" },
+            { id: "ch-2", contract_id: "c-1" },
+          ],
+        } as any;
+      }
+      if (params?.deal_id === "d-1") {
+        return {
+          data: [
+            { id: "ch-2", contract_id: "c-1", deal_id: "d-1" },
+            { id: "ch-3", deal_id: "d-1" },
+          ],
+        } as any;
+      }
+      return { data: [] } as any;
+    });
+
+    const out = await fetchContractCharges("c-1", "d-1");
+    expect(out.map((c) => c.id)).toEqual(["ch-1", "ch-2", "ch-3"]);
+    spy.mockRestore();
   });
 });

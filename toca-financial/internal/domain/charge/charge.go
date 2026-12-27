@@ -56,6 +56,7 @@ const (
 	TypeIPTU        ChargeType = "IPTU"
 	TypeUtility     ChargeType = "UTILITY"
 	TypeMaintenance ChargeType = "MAINTENANCE"
+	TypeDeposit     ChargeType = "DEPOSIT"
 	TypeOther       ChargeType = "OTHER"
 )
 
@@ -110,6 +111,12 @@ const (
 	AllocationTypeRoyaltyPayable AllocationType = "royalty_payable"
 	// AllocationTypeTaxWithheld: tributo retido na fonte.
 	AllocationTypeTaxWithheld AllocationType = "tax_withheld"
+	// AllocationTypeDepositPayable: cauções e garantias de terceiros em custódia (2.1.08).
+	AllocationTypeDepositPayable AllocationType = "deposit_payable"
+	// AllocationTypeInsurerPayable: prêmios de seguro/garantidoras a repassar (2.1.09).
+	AllocationTypeInsurerPayable AllocationType = "insurer_payable"
+	// AllocationTypeOtherPayable: outras retenções/excedentes a destinar (2.1.06).
+	AllocationTypeOtherPayable AllocationType = "other_payable"
 	// AllocationTypeReceivable: direito a receber do responsável por um custo
 	// que a imobiliária adiantou (manutenção, vistoria). O valor não é receita
 	// própria nem despesa da imobiliária: ela apenas intermediou o pagamento e
@@ -124,6 +131,7 @@ func IsValidAllocationType(t AllocationType) bool {
 	switch t {
 	case AllocationTypeRevenue, AllocationTypeOwnerPayable, AllocationTypeCommissionPayable,
 		AllocationTypePartnerPayable, AllocationTypeRoyaltyPayable, AllocationTypeTaxWithheld,
+		AllocationTypeDepositPayable, AllocationTypeInsurerPayable, AllocationTypeOtherPayable,
 		AllocationTypeReceivable:
 		return true
 	default:
@@ -142,13 +150,14 @@ const (
 	AllocationPurposeAdminFee                   AllocationPurpose = "rental_admin_fee"
 	AllocationPurposeRentalIntermediationBroker AllocationPurpose = "rental_intermediation_broker"
 	AllocationPurposeRentalIntermediationAgency AllocationPurpose = "rental_intermediation_agency"
+	AllocationPurposeGuaranteeCommission        AllocationPurpose = "guarantee_commission"
 	AllocationPurposeOwnerRent                  AllocationPurpose = "owner_rent"
 )
 
 func IsValidAllocationPurpose(p AllocationPurpose) bool {
 	switch p {
 	case "", AllocationPurposeSaleCommissionBroker, AllocationPurposeAdminFee, AllocationPurposeRentalIntermediationBroker,
-		AllocationPurposeRentalIntermediationAgency, AllocationPurposeOwnerRent:
+		AllocationPurposeRentalIntermediationAgency, AllocationPurposeGuaranteeCommission, AllocationPurposeOwnerRent:
 		return true
 	default:
 		return false

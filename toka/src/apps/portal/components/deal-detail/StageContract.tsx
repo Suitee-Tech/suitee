@@ -45,6 +45,12 @@ export function StageContract({
     <div className="mt-3 p-4 bg-muted/50 border border-border rounded-2xl space-y-4">
       <p className="text-label text-muted-foreground">{contractSummary}</p>
 
+      {(mySignerInfo?.role?.toLowerCase() === "fiador" || deal.my_role === "guarantor") && !allSigned && (
+        <div className="rounded-xl border border-status-info/25 bg-status-info-soft px-3.5 py-2.5 text-xs text-foreground">
+          <strong>Assinatura do(a) fiador(a) obrigatória:</strong> para concluir este contrato de locação com garantia por fiança, sua assinatura digital é indispensável.
+        </div>
+      )}
+
       {mySignerInfo && (
         <ClientSignaturePanel
           dealId={deal.id}

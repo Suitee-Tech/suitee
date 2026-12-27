@@ -92,16 +92,18 @@ const (
 		WHERE tenant_id = $1 AND seo_slug = $2 AND property_id <> $3)`
 	listingUpsertQuery = `INSERT INTO sites.listings
 			(tenant_id, site_id, property_id, seo_slug, status, title, description, listing_type, property_type,
-			 sale_price, rent_price, condo_fee, property_tax, address, features, amenities, images,
+			 sale_price, rent_price, condo_fee, property_tax, address, features, amenities, accepted_guarantees, guarantee_notes, images,
 			 source_updated_at, published_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)
 		ON CONFLICT (tenant_id, property_id) DO UPDATE SET
 			seo_slug = EXCLUDED.seo_slug, status = EXCLUDED.status, title = EXCLUDED.title,
 			description = EXCLUDED.description, listing_type = EXCLUDED.listing_type,
 			property_type = EXCLUDED.property_type, sale_price = EXCLUDED.sale_price,
 			rent_price = EXCLUDED.rent_price, condo_fee = EXCLUDED.condo_fee,
 			property_tax = EXCLUDED.property_tax, address = EXCLUDED.address,
-			features = EXCLUDED.features, amenities = EXCLUDED.amenities, images = EXCLUDED.images,
+			features = EXCLUDED.features, amenities = EXCLUDED.amenities,
+			accepted_guarantees = EXCLUDED.accepted_guarantees, guarantee_notes = EXCLUDED.guarantee_notes,
+			images = EXCLUDED.images,
 			source_updated_at = EXCLUDED.source_updated_at, published_at = EXCLUDED.published_at,
 			updated_at = NOW()
 		RETURNING id, created_at, updated_at, COALESCE(payload_doc_id, '')`
@@ -159,7 +161,7 @@ const (
 
 const listingColumns = `id, tenant_id, site_id, property_id, seo_slug, status, title, description,
 	listing_type, property_type, sale_price, rent_price, condo_fee, property_tax,
-	address, features, amenities, images, source_updated_at, published_at, COALESCE(payload_doc_id, ''), created_at, updated_at`
+	address, features, amenities, accepted_guarantees, guarantee_notes, images, source_updated_at, published_at, COALESCE(payload_doc_id, ''), created_at, updated_at`
 
 const leadColumns = `id, tenant_id, site_id, COALESCE(listing_id::text, ''), COALESCE(property_id::text, ''),
 	name, COALESCE(email, ''), COALESCE(phone, ''), COALESCE(message, ''), status, COALESCE(crm_lead_id, ''),
@@ -481,6 +483,10 @@ func (r *Repository) upsertExec(ctx context.Context, l *site.Listing, q sqlQuery
 	if err != nil {
 		return nil, err
 	}
+	acceptedGuarantees, err := json.Marshal(l.AcceptedGuarantees)
+	if err != nil {
+		return nil, err
+	}
 	images, err := json.Marshal(l.Images)
 	if err != nil {
 		return nil, err
@@ -488,13 +494,17 @@ func (r *Repository) upsertExec(ctx context.Context, l *site.Listing, q sqlQuery
 	if l.Amenities == nil {
 		amenities = []byte("[]")
 	}
+	if l.AcceptedGuarantees == nil {
+		acceptedGuarantees = []byte("[]")
+	}
 	if l.Images == nil {
 		images = []byte("[]")
 	}
 	row := q.QueryRowContext(ctx, listingUpsertQuery,
 		l.TenantID, l.SiteID, l.PropertyID, l.SeoSlug, string(l.Status), l.Title, l.Description,
 		l.ListingType, l.PropertyType, l.SalePrice, l.RentPrice, l.CondoFee, l.PropertyTax,
-		string(address), string(features), string(amenities), string(images), l.SourceUpdatedAt, l.PublishedAt)
+		string(address), string(features), string(amenities), string(acceptedGuarantees), l.GuaranteeNotes,
+		string(images), l.SourceUpdatedAt, l.PublishedAt)
 	err = row.Scan(&l.ID, &l.CreatedAt, &l.UpdatedAt, &l.PayloadDocID)
 	if err != nil {
 		return nil, mapConstraint(err)
@@ -653,16 +663,18 @@ func scanListing(row listingScanner) (*site.Listing, error) {
 		status    string
 		address   []byte
 		features  []byte
-		amenities []byte
-		images    []byte
-		published sql.NullTime
-		sourceUpd sql.NullTime
-		createdAt time.Time
-		updatedAt time.Time
+		amenities          []byte
+		acceptedGuarantees []byte
+		guaranteeNotes     sql.NullString
+		images             []byte
+		published          sql.NullTime
+		sourceUpd          sql.NullTime
+		createdAt          time.Time
+		updatedAt          time.Time
 	)
 	err := row.Scan(&l.ID, &l.TenantID, &l.SiteID, &l.PropertyID, &l.SeoSlug, &status, &l.Title, &l.Description,
 		&l.ListingType, &l.PropertyType, &l.SalePrice, &l.RentPrice, &l.CondoFee, &l.PropertyTax,
-		&address, &features, &amenities, &images, &sourceUpd, &published, &l.PayloadDocID, &createdAt, &updatedAt)
+		&address, &features, &amenities, &acceptedGuarantees, &guaranteeNotes, &images, &sourceUpd, &published, &l.PayloadDocID, &createdAt, &updatedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -675,6 +687,12 @@ func scanListing(row listingScanner) (*site.Listing, error) {
 	}
 	if len(amenities) > 0 {
 		_ = json.Unmarshal(amenities, &l.Amenities)
+	}
+	if len(acceptedGuarantees) > 0 {
+		_ = json.Unmarshal(acceptedGuarantees, &l.AcceptedGuarantees)
+	}
+	if guaranteeNotes.Valid {
+		l.GuaranteeNotes = guaranteeNotes.String
 	}
 	if len(images) > 0 {
 		_ = json.Unmarshal(images, &l.Images)

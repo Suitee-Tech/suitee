@@ -19,6 +19,7 @@ import {
   AlertDialogTitle,
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
+import { DatePicker } from "../ui/date-picker";
 import { MoneyInput } from "../ui/money-input";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "../ui/sheet";
 import { NativeSelect } from "../ui/native-select";
@@ -525,19 +526,13 @@ export function ReadjustContractPanel({ open, onClose, contract, onCompleted }: 
                 <label htmlFor="readjust-from" className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-foreground">
                   Vigente a partir de
                 </label>
-                <input
+                <DatePicker
                   id="readjust-from"
-                  type="date"
                   value={effectiveFrom}
-                  onChange={(event) => setEffectiveFrom(event.target.value)}
+                  onChange={setEffectiveFrom}
                   aria-invalid={Boolean(effectiveFromError)}
                   aria-describedby={effectiveFromError ? "readjust-from-error" : undefined}
-                  className={clsx(
-                    "h-10 w-full rounded-lg border bg-card px-3 text-sm outline-none focus:ring-2",
-                    effectiveFromError
-                      ? "border-status-critical focus:ring-status-critical/30"
-                      : "border-border focus:ring-primary-500",
-                  )}
+                  className="h-10"
                 />
                 {effectiveFromError && (
                   <p id="readjust-from-error" role="alert" className="mt-1 text-xs font-medium text-status-critical">
@@ -549,19 +544,13 @@ export function ReadjustContractPanel({ open, onClose, contract, onCompleted }: 
                 <label htmlFor="readjust-next" className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-foreground">
                   Próximo reajuste
                 </label>
-                <input
+                <DatePicker
                   id="readjust-next"
-                  type="date"
                   value={nextAdjustment}
-                  onChange={(event) => setNextAdjustment(event.target.value)}
+                  onChange={setNextAdjustment}
                   aria-invalid={Boolean(nextAdjustmentError)}
                   aria-describedby={nextAdjustmentError ? "readjust-next-error" : undefined}
-                  className={clsx(
-                    "h-10 w-full rounded-lg border bg-card px-3 text-sm outline-none focus:ring-2",
-                    nextAdjustmentError
-                      ? "border-status-critical focus:ring-status-critical/30"
-                      : "border-border focus:ring-primary-500",
-                  )}
+                  className="h-10"
                 />
                 {nextAdjustmentError && (
                   <p id="readjust-next-error" role="alert" className="mt-1 text-xs font-medium text-status-critical">

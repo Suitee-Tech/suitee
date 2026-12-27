@@ -354,6 +354,14 @@ export function PropertiesProvider({
             })),
             intermediation_contract_id: property.intermediationContractId,
             available_for: pricing.availableFor as any,
+            accepted_guarantees:
+              pricing.availableFor.includes("rent") && property.acceptedGuarantees?.length
+                ? property.acceptedGuarantees
+                : undefined,
+            guarantee_notes:
+              pricing.availableFor.includes("rent") && property.guaranteeNotes?.trim()
+                ? property.guaranteeNotes.trim()
+                : undefined,
             partnership_portfolio: property.partnershipPortfolio,
             capture_exclusivity: property.captureExclusivity || "open",
             legal: buildPropertyLegalDto(property.legal),
@@ -634,6 +642,16 @@ export function PropertiesProvider({
             intermediation_contract_id:
               updates.intermediationContractId !== undefined ? updates.intermediationContractId : oldProp.intermediationContractId,
             available_for: resolvedPricing.availableFor as any,
+            accepted_guarantees: resolvedPricing.availableFor.includes("rent")
+              ? updates.acceptedGuarantees !== undefined
+                ? updates.acceptedGuarantees
+                : oldProp.acceptedGuarantees
+              : [],
+            guarantee_notes: resolvedPricing.availableFor.includes("rent")
+              ? updates.guaranteeNotes !== undefined
+                ? updates.guaranteeNotes.trim()
+                : oldProp.guaranteeNotes
+              : "",
             partnership_portfolio: updates.partnershipPortfolio !== undefined ? updates.partnershipPortfolio : oldProp.partnershipPortfolio,
             capture_exclusivity: updates.captureExclusivity !== undefined ? updates.captureExclusivity : oldProp.captureExclusivity,
             legal: buildPropertyLegalDto(updates.legal !== undefined ? updates.legal : oldProp.legal, oldProp.legal),

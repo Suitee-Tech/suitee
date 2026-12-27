@@ -425,6 +425,176 @@ func (s *DealService) RejectMyDealProposal(ctx context.Context, accountID, email
 // (admin só usa quando há contraproposta pendente). Mensagem em inglês.
 var ErrProposalNotInCounterOffer = errors.New("proposal is not in COUNTER_OFFER status")
 
+// AcceptProposalAdmin permite que operador/admin com permissão `deals:approve`
+// registre o aceite de uma proposta em nome de uma parte primária específica
+// (`partyID != ""`) ou de todas as partes primárias pendentes (`partyID == ""`).
+//
+// Cada registro grava `source: "admin_override"` e `accepted_by_actor`, além de
+// auditoria dedicada (`proposal.accepted_admin`), preservando transparência
+// entre aceite self-service no portal e aceite registrado pela imobiliária.
+func (s *DealService) AcceptProposalAdmin(ctx context.Context, tenantID, dealID, proposalID, partyID, reason, actorID, actorEmail string) (*deal.Deal, error) {
+	d, err := s.repo.GetByID(ctx, tenantID, dealID)
+	if err != nil {
+		return nil, err
+	}
+	if d == nil {
+		return nil, errors.New("deal not found")
+	}
+	expectedUpdatedAt := d.UpdatedAt
+
+	proposalIdx := -1
+	var beforeProposalStatus deal.ProposalStatus
+	var beforeAcceptedByCount int
+	for i := range d.Proposals {
+		if d.Proposals[i].ID == proposalID {
+			proposalIdx = i
+			beforeProposalStatus = d.Proposals[i].Status
+			beforeAcceptedByCount = len(d.Proposals[i].AcceptedBy)
+			break
+		}
+	}
+	if proposalIdx < 0 {
+		return nil, errors.New("proposal not found")
+	}
+	if !isPortalProposalActionable(beforeProposalStatus) {
+		return nil, fmt.Errorf("%w: proposal_id=%s status=%s", ErrInvalidProposalState, proposalID, beforeProposalStatus)
+	}
+
+	customerRole := deal.PartyRoleTenant
+	if d.Type == deal.TypeSale {
+		customerRole = deal.PartyRoleBuyer
+	}
+
+	requiredParties := make([]*deal.Party, 0, 2)
+	for i := range d.Parties {
+		p := &d.Parties[i]
+		if !p.IsSignatureRequired() {
+			continue
+		}
+		if p.Role != customerRole && p.Role != deal.PartyRoleOwner {
+			continue
+		}
+		requiredParties = append(requiredParties, p)
+	}
+	if len(requiredParties) == 0 {
+		return nil, errors.New("no required primary parties found")
+	}
+
+	targets := requiredParties
+	if partyID != "" {
+		var matched *deal.Party
+		for _, p := range requiredParties {
+			if p.ID == partyID {
+				matched = p
+				break
+			}
+		}
+		if matched == nil {
+			return nil, errors.New("party not found")
+		}
+		targets = []*deal.Party{matched}
+	}
+
+	hasAcceptance := func(id string) bool {
+		for _, a := range d.Proposals[proposalIdx].AcceptedBy {
+			if a.PartyID == id {
+				return true
+			}
+		}
+		return false
+	}
+
+	now := time.Now()
+	recordedPartyIDs := make([]string, 0, len(targets))
+	for _, p := range targets {
+		if hasAcceptance(p.ID) {
+			continue
+		}
+		d.Proposals[proposalIdx].AcceptedBy = append(d.Proposals[proposalIdx].AcceptedBy, deal.ProposalAcceptance{
+			PartyID:         p.ID,
+			Role:            p.Role,
+			AcceptedAt:      now,
+			Source:          "admin_override",
+			AcceptedByActor: actorID,
+		})
+		recordedPartyIDs = append(recordedPartyIDs, p.ID)
+	}
+
+	allAccepted := true
+	for _, p := range requiredParties {
+		if p.ID == "" || !hasAcceptance(p.ID) {
+			allAccepted = false
+			break
+		}
+	}
+
+	beforeDealValue := d.Value
+	if allAccepted {
+		d.Proposals[proposalIdx].Status = deal.ProposalStatusAccepted
+		acceptedValue := d.Proposals[proposalIdx].Value
+		if d.Proposals[proposalIdx].Status == deal.ProposalStatusAccepted && beforeProposalStatus == deal.ProposalStatusCounter && d.Proposals[proposalIdx].CounterValue != nil && *d.Proposals[proposalIdx].CounterValue > 0 {
+			acceptedValue = *d.Proposals[proposalIdx].CounterValue
+			d.Proposals[proposalIdx].Value = acceptedValue
+		}
+		if acceptedValue != d.Value {
+			d.Value = acceptedValue
+		}
+	}
+
+	historyNote := fmt.Sprintf("Proposal acceptance recorded by operator (proposal=%s, parties=%d)", proposalID, len(recordedPartyIDs))
+	if len(recordedPartyIDs) == 0 && allAccepted {
+		historyNote = fmt.Sprintf("Proposal marked accepted by operator (proposal=%s)", proposalID)
+	}
+	d.AddHistory(d.Status, actorID, historyNote)
+
+	if err := s.repo.UpdateIfUnchanged(ctx, d, expectedUpdatedAt); err != nil {
+		return nil, err
+	}
+
+	audit.Record(ctx, audit.Entry{
+		Action:     "proposal.accepted_admin",
+		EntityType: "Deal",
+		EntityID:   d.ID,
+		Before: map[string]any{
+			"proposal_status":   string(beforeProposalStatus),
+			"accepted_by_count": beforeAcceptedByCount,
+			"deal_value":        beforeDealValue,
+		},
+		After: map[string]any{
+			"proposal_status":   string(d.Proposals[proposalIdx].Status),
+			"accepted_by_count": len(d.Proposals[proposalIdx].AcceptedBy),
+			"deal_value":        d.Value,
+		},
+		Metadata: map[string]any{
+			"proposal_id":   proposalID,
+			"party_ids":     recordedPartyIDs,
+			"all_accepted":  allAccepted,
+			"actor_account": actorID,
+			"actor_email":   actorEmail,
+			"source":        "admin_override",
+			"has_reason":    reason != "",
+		},
+	})
+
+	if s.eventBus != nil {
+		evt := contracts.ProposalRespondedEvent{
+			Data: contracts.ProposalRespondedEventPayload{
+				DealID:            d.ID,
+				TenantID:          d.TenantID,
+				ProposalID:        proposalID,
+				Action:            "accepted",
+				CustomerAccountID: actorID,
+				DealValue:         &d.Value,
+			},
+		}
+		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+			log.Printf("WARN: failed to enqueue proposal.responded (accepted_admin) for deal=%s proposal=%s: %v", d.ID, proposalID, err)
+		}
+	}
+
+	return d, nil
+}
+
 // AcceptCounterOffer é o endpoint admin/operador dedicado (#424) para
 // aceitar uma contraproposta enviada pelo cliente. Diferente de
 // AcceptMyDealProposal (que é o lado do cliente aceitando), este é

@@ -8,10 +8,22 @@ import { ProposalTab } from "./ProposalTab";
 const mocks = vi.hoisted(() => ({
   addProposal: vi.fn(),
   acceptCounterOffer: vi.fn(),
+  acceptProposalAdmin: vi.fn(),
   notifyApiError: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
 }));
+
+vi.mock("../../../../shared/services/deal.service", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../../shared/services/deal.service")>();
+  return {
+    ...actual,
+    dealService: {
+      ...actual.dealService,
+      acceptProposalAdmin: mocks.acceptProposalAdmin,
+    },
+  };
+});
 
 vi.mock("../../../../shared/context/DealsContext", () => ({
   useDealsContext: () => ({
@@ -30,6 +42,10 @@ vi.mock("../../../../shared/ws/useWsSubscription", () => ({
 
 vi.mock("../../../../lib/permissions/PermissionsContext", () => ({
   usePermissionsContext: () => ({ can: () => true }),
+}));
+
+vi.mock("../../../../shared/hooks/useDealGuarantee", () => ({
+  useDealGuarantee: () => ({ data: null }),
 }));
 
 vi.mock("sonner", () => ({
@@ -231,5 +247,88 @@ describe("ProposalTab async state", () => {
 
     expect(mocks.toastSuccess).not.toHaveBeenCalled();
     expect(screen.queryByText("Forma de pagamento")).not.toBeInTheDocument();
+  });
+
+  it("permite registrar aceite administrativo por parte ou em lote na aba Propostas", async () => {
+    const user = userEvent.setup();
+    mocks.acceptProposalAdmin.mockReset().mockResolvedValue({ data: {} });
+    const onRefresh = vi.fn();
+    const baseDeal = makeDeal({ id: "deal-admin-1" });
+    const dealWithParties: DealDTO = {
+      ...baseDeal,
+      parties: [
+        { id: "p-tenant", role: "tenant", is_primary: true, name: "Lucas Inquilino" },
+        { id: "p-owner", role: "owner", is_primary: true, name: "Roberto Proprietário" },
+      ] as any,
+      proposals: [
+        {
+          id: "prop-1",
+          value: 3_200,
+          payment_method: "Boleto mensal",
+          status: "SENT",
+          created_at: "2026-12-26T10:00:00Z",
+          created_by: "u1",
+          accepted_by: [
+            {
+              party_id: "p-tenant",
+              role: "tenant",
+              accepted_at: "2026-12-26T10:05:00Z",
+              source: "admin_override",
+            },
+          ],
+        },
+      ],
+    };
+
+    render(
+      <ProposalTab
+        contract={makeContract("deal-admin-1")}
+        dealDetails={dealWithParties}
+        onRefresh={onRefresh}
+        onGoToTab={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("Aceito (admin)")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Registrar aceite" }));
+    await waitFor(() =>
+      expect(mocks.acceptProposalAdmin).toHaveBeenCalledWith("deal-admin-1", "prop-1", {
+        party_id: "p-owner",
+      }),
+    );
+    expect(onRefresh).toHaveBeenCalledOnce();
+
+    await user.click(screen.getByRole("button", { name: "Aceitar proposta" }));
+    await waitFor(() =>
+      expect(mocks.acceptProposalAdmin).toHaveBeenLastCalledWith("deal-admin-1", "prop-1", undefined),
+    );
+  });
+
+  it("direciona garantia locatícia para a aba Condições e não exibe comissão em Propostas", async () => {
+    const user = userEvent.setup();
+    const onGoToTab = vi.fn();
+    const saleDeal = { ...makeDeal({ id: "deal-sale-prop" }), type: "SALE" as const };
+    const { rerender } = render(
+      <ProposalTab
+        contract={makeContract("deal-rent-prop")}
+        dealDetails={makeDeal({ id: "deal-rent-prop" })}
+        onRefresh={vi.fn()}
+        onGoToTab={onGoToTab}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /Selecionar garantia/i }));
+    expect(onGoToTab).toHaveBeenCalledWith("condicoes", "garantia");
+
+    rerender(
+      <ProposalTab
+        contract={{ ...makeContract("deal-sale-prop"), type: "Venda" }}
+        dealDetails={saleDeal}
+        onRefresh={vi.fn()}
+        onGoToTab={onGoToTab}
+      />,
+    );
+    expect(screen.queryByRole("heading", { name: "Comissão" })).not.toBeInTheDocument();
   });
 });

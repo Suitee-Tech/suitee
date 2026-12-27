@@ -100,7 +100,7 @@ export function DeferredMediaSection<TFieldValues extends FieldValues>({
       </div>
 
       <p className="text-xs text-muted-foreground">
-        Adicione fotos do imóvel agora ou pule e adicione depois em PropertyDetails. Aceitamos arquivos (JPEG/PNG/WebP até 10MB) e URLs externas.
+        Adicione fotos do imóvel agora ou pule e adicione depois na página do imóvel. Aceitamos arquivos (JPEG/PNG/WebP até 10MB) e URLs externas.
       </p>
 
       <div className="flex gap-2">

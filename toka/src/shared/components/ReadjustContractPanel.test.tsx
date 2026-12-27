@@ -119,7 +119,7 @@ describe("ReadjustContractPanel", () => {
   // quais cobranças entram no recálculo.
   it("usa a data agendada do contrato como vigência", () => {
     renderPanel(contrato({ next_adjustment: "2027-09-14T00:00:00Z" }));
-    expect(screen.getByLabelText(/Vigente a partir de/)).toHaveValue("2027-09-14");
+    expect(screen.getByLabelText(/Vigente a partir de/)).toHaveValue("14/09/2027");
   });
 
   it("envia effective_from em meia-noite UTC sem deslocamento de fuso horário", async () => {
@@ -212,7 +212,7 @@ describe("ReadjustContractPanel", () => {
 
     const nextInput = screen.getByLabelText(/Próximo reajuste/i);
     await user.clear(nextInput);
-    await user.type(nextInput, "2027-09-14");
+    await user.type(nextInput, "14/09/2027");
 
     expect(submitBtn).toBeDisabled();
     expect(screen.getByRole("alert")).toHaveTextContent(/posterior à data de vigência/i);
@@ -330,7 +330,7 @@ describe("ReadjustContractPanel", () => {
 
     renderPanel(contrato({ value: 4000, adjust_index: "IGPM", next_adjustment: "2026-12-10" }));
     await waitFor(() => expect(contractService.getReadjustIndexQuote).toHaveBeenCalledTimes(1));
-    expect(screen.getByLabelText(/Vigente a partir de/i)).toHaveValue("2026-12-10");
+    expect(screen.getByLabelText(/Vigente a partir de/i)).toHaveValue("10/12/2026");
 
     await user.click(screen.getByRole("button", { name: "Valor direto" }));
     await user.click(screen.getByRole("button", { name: "Por índice" }));

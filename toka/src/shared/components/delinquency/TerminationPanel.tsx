@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 import { FileText, Info } from 'lucide-react';
 import { ExpandableSidePanel } from '../ExpandableSidePanel';
 import { Button } from '../../ui/button';
+import { DatePicker } from '../../ui/date-picker';
 import { collectionService, type Collection } from '../../services/collection.service';
 import { contractService } from '../../services/contract.service';
 import { chargeService, type Charge, type SecurityDepositBalance } from '../../services/charge.service';
@@ -141,9 +142,11 @@ export function TerminationPanel({
     }
     setSaving(true);
     try {
+      const deductions = data?.deposit?.deductions_pending;
       await contractService.terminate(contractId, {
         reason: `${terminationType}: ${reason.trim()}`,
         ...(depositReturn !== null ? { security_deposit_return: depositReturn } : {}),
+        ...(typeof deductions === 'number' && deductions > 0 ? { security_deposit_deductions: deductions } : {}),
       });
     } catch (err) {
       toast.error(serverMessage(err, 'Erro ao encerrar o contrato.'));
@@ -305,12 +308,10 @@ export function TerminationPanel({
             <label className={LABEL_CLASS} htmlFor="termination-date">
               Data de Referência *
             </label>
-            <input
+            <DatePicker
               id="termination-date"
-              type="date"
               value={date}
-              onChange={(event) => setDate(event.target.value)}
-              className={FIELD_CLASS}
+              onChange={setDate}
             />
           </div>
           <div className="sm:col-span-2">

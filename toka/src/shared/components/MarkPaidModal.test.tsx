@@ -226,4 +226,33 @@ describe("MarkPaidModal", () => {
     await waitFor(() => expect(screen.getByText("R$ 25,00")).toBeInTheDocument());
     expect(screen.getByText("R$ 225,00")).toBeInTheDocument();
   });
+
+  it("avisa quando há cobrança anterior em aberto no mesmo contrato", () => {
+    const janCharge = {
+      ...baseCharge,
+      id: "charge-jan",
+      reference_month: "2027-01",
+      due_date: "2027-01-10",
+      status: "PENDING",
+    } as Charge;
+    const decCharge = {
+      ...baseCharge,
+      id: "charge-dec",
+      reference_month: "2026-12",
+      due_date: "2026-12-31",
+      status: "PENDING",
+    } as Charge;
+    render(
+      <MarkPaidModal
+        chargeId={janCharge.id}
+        defaultAmount={100}
+        charge={janCharge}
+        earlierOpenCharge={decCharge}
+        onClose={vi.fn()}
+        onSave={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/Ordem de competência:/i)).toBeInTheDocument();
+    expect(screen.getByText(/Dez\/2026|dez\/2026|12\/2026/i)).toBeInTheDocument();
+  });
 });

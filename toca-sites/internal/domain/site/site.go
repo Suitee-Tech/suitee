@@ -169,8 +169,10 @@ type Listing struct {
 	PropertyTax     float64              `json:"property_tax,omitempty"`
 	Address         Address              `json:"address"`
 	Features        Features             `json:"features"`
-	Amenities       []string             `json:"amenities,omitempty"`
-	Images          []Image              `json:"images,omitempty"`
+	Amenities          []string             `json:"amenities,omitempty"`
+	AcceptedGuarantees []string             `json:"accepted_guarantees,omitempty"`
+	GuaranteeNotes     string               `json:"guarantee_notes,omitempty"`
+	Images             []Image              `json:"images,omitempty"`
 	SourceUpdatedAt time.Time            `json:"source_updated_at"`
 	PublishedAt     *time.Time           `json:"published_at,omitempty"`
 	PayloadDocID    string               `json:"-"`

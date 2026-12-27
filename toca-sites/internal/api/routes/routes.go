@@ -2,6 +2,7 @@ package routes
 
 import (
 	"net/http"
+	"os"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -33,6 +34,10 @@ type Deps struct {
 // grupo autenticado e resolvem tenant só pelo Host; o painel exige JWT +
 // permissões `sites:read`/`sites:write`.
 func SetupRouter(deps Deps) *gin.Engine {
+	if config.IsReleaseEnv(os.Getenv("APP_ENV"), deps.Cfg.AppMode) {
+		gin.SetMode(gin.ReleaseMode)
+	}
+
 	if err := pkgauth.InitJWKS(deps.Cfg.JWT.SupabaseJWKSURL); err != nil {
 		logger.Error("Failed to initialize JWKS", "error", err.Error())
 	}

@@ -29,6 +29,8 @@ type CompanyMemberLike = {
 
 type AgentsContextValue = {
   agents: Agent[];
+  /** Only real broker rows returned by GET /brokers (excludes synthetic `me` fallback). */
+  registeredBrokers: Agent[];
   refreshBrokers: () => Promise<void>;
   syncBrokers: () => Promise<void>;
 };
@@ -333,10 +335,11 @@ export function AgentsProvider({
   const value = useMemo<AgentsContextValue>(
     () => ({
       agents: agentsWithMe,
+      registeredBrokers: agents,
       refreshBrokers,
       syncBrokers,
     }),
-    [agentsWithMe, refreshBrokers, syncBrokers],
+    [agents, agentsWithMe, refreshBrokers, syncBrokers],
   );
 
   return <AgentsContext.Provider value={value}>{children}</AgentsContext.Provider>;

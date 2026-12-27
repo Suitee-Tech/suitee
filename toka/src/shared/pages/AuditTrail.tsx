@@ -24,6 +24,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { clsx } from "clsx";
 import { EmptyState } from "../ui/EmptyState";
 import { Button } from "../ui/button";
+import { DatePicker } from "../ui/date-picker";
 import { maskAuditValue } from "../utils/pii-mask";
 import { auditActionLabel, auditFieldLabel, auditValueLabel } from "../utils/auditLabels";
 import { auditService, type AuditTrailEntry } from "../services/audit.service";
@@ -351,22 +352,20 @@ export function AuditTrail() {
             <div className="flex items-center gap-1.5" role="group" aria-label="Filtrar por período">
               <CalendarRange className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
               <span className="text-xs font-medium text-muted-foreground">Período</span>
-              <input
-                type="date"
+              <DatePicker
                 aria-label="Data inicial"
+                clearable
                 value={dateFrom}
-                onChange={(e) => setDateFrom(e.target.value)}
-                className="px-2 py-1.5 text-sm border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 bg-card"
-                title="Data inicial"
+                onChange={setDateFrom}
+                className="w-[156px]"
               />
               <span className="text-xs text-muted-foreground">Até</span>
-              <input
-                type="date"
+              <DatePicker
                 aria-label="Data final"
+                clearable
                 value={dateTo}
-                onChange={(e) => setDateTo(e.target.value)}
-                className="px-2 py-1.5 text-sm border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 bg-card"
-                title="Data final"
+                onChange={setDateTo}
+                className="w-[156px]"
               />
             </div>
 

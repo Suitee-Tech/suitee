@@ -52,10 +52,10 @@ const toleranceCents int64 = 1
 type CollectionService struct {
 	repo     collection.RepositoryInterface
 	eventBus events.EventBus
-	// insurer aciona o seguro fiança no acionamento de garantia (#447).
-	// Opcional — quando nil, ActivateGuarantee usa insurer.Default()
-	// (adaptador manual), então o fluxo nunca trava por integração.
-	insurer insurer.Insurer
+	// insurer / insurerRegistry acionam garantias com repasse garantido
+	// (SEGURO_FIANCA / GARANTIA_DIGITAL). Fallback para ManualInsurer.
+	insurer         insurer.Insurer
+	insurerRegistry *insurer.Registry
 	// chargeRepo valida as cobranças da criação manual (F0.7 do plano de
 	// inadimplência). Opcional para não quebrar construção em teste, mas o
 	// router de produção SEMPRE injeta: sem ele a validação é pulada.
@@ -241,6 +241,23 @@ func (s *CollectionService) WithEventBus(bus events.EventBus) *CollectionService
 func (s *CollectionService) WithInsurer(in insurer.Insurer) *CollectionService {
 	s.insurer = in
 	return s
+}
+
+// WithInsurerRegistry wires a multi-provider registry keyed by provider_code
+// (defaulting to ManualInsurer when no specialized adapter is registered).
+func (s *CollectionService) WithInsurerRegistry(reg *insurer.Registry) *CollectionService {
+	s.insurerRegistry = reg
+	return s
+}
+
+func (s *CollectionService) resolveInsurer(providerCode string) insurer.Insurer {
+	if s.insurerRegistry != nil {
+		return s.insurerRegistry.Resolve(providerCode)
+	}
+	if s.insurer != nil {
+		return s.insurer
+	}
+	return insurer.Default()
 }
 
 func (s *CollectionService) Create(ctx context.Context, contractID, debtorID, debtorName, tenantID string, totalDebt float64, daysOverdue int, chargeIDs []string) (*collection.Collection, error) {
@@ -529,6 +546,12 @@ func (s *CollectionService) SetJudicialProcess(ctx context.Context, tenantID, id
 // Fiança — chama o adaptador da seguradora para abrir o acionamento.
 // Reacionar sobrescreve o registro anterior.
 func (s *CollectionService) ActivateGuarantee(ctx context.Context, tenantID, id string, gtype collection.GuaranteeType, amount float64, reason, actor string) (*collection.Collection, error) {
+	return s.ActivateGuaranteeWithProvider(ctx, tenantID, id, gtype, "", amount, reason, actor)
+}
+
+// ActivateGuaranteeWithProvider triggers guarantee activation via the
+// provider-keyed insurer.Registry (falling back to ManualInsurer).
+func (s *CollectionService) ActivateGuaranteeWithProvider(ctx context.Context, tenantID, id string, gtype collection.GuaranteeType, providerCode string, amount float64, reason, actor string) (*collection.Collection, error) {
 	c, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return nil, err
@@ -550,21 +573,19 @@ func (s *CollectionService) ActivateGuarantee(ctx context.Context, tenantID, id 
 
 	now := time.Now()
 	ga := collection.GuaranteeActivation{
-		Type:        gtype,
-		Amount:      amount,
-		Reason:      reason,
-		Status:      collection.GuaranteeStatusRequested,
-		RequestedAt: now,
-		UpdatedAt:   now,
+		Type:         gtype,
+		ProviderCode: strings.TrimSpace(providerCode),
+		Amount:       amount,
+		Reason:       reason,
+		Status:       collection.GuaranteeStatusRequested,
+		RequestedAt:  now,
+		UpdatedAt:    now,
 	}
 
-	// Seguro Fiança envolve uma seguradora — aciona pelo adaptador. Para
-	// Fiador/Caução a garantia é interna, sem integração externa.
-	if gtype == collection.GuaranteeTypeSeguroFianca {
-		ins := s.insurer
-		if ins == nil {
-			ins = insurer.Default()
-		}
+	// Seguro Fiança / Garantias com repasse garantido acionam o adaptador
+	// registrado (default: ManualInsurer). Fiador/Caução ficam internos.
+	if gtype == collection.GuaranteeTypeSeguroFianca || strings.TrimSpace(providerCode) != "" {
+		ins := s.resolveInsurer(providerCode)
 		res, ierr := ins.Activate(ctx, insurer.Request{
 			CollectionID: c.ID,
 			ContractID:   c.ContractID,
@@ -574,6 +595,9 @@ func (s *CollectionService) ActivateGuarantee(ctx context.Context, tenantID, id 
 		})
 		if ierr != nil {
 			return nil, fmt.Errorf("acionamento na seguradora falhou: %w", ierr)
+		}
+		if ga.ProviderCode == "" {
+			ga.ProviderCode = strings.TrimSpace(ins.Name())
 		}
 		ga.InsurerName = res.InsurerName
 		ga.InsurerProtocol = res.Protocol

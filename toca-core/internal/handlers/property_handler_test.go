@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -626,5 +627,65 @@ func TestPropertyHandler_GetByIDInternal_PropagatesTenantInContextForRLS(t *test
 	}
 	if svc.lastTenantCtxOnByID != "tenant-rls" {
 		t.Fatalf("tenant_id no context deveria ser tenant-rls para RLS, veio %q", svc.lastTenantCtxOnByID)
+	}
+}
+
+func TestPropertyHandler_InvalidBrokerOrOwnerReturns400(t *testing.T) {
+	cases := []struct {
+		name     string
+		method   string
+		path     string
+		body     string
+		svc      *fakePropertyService
+		contains string
+	}{
+		{
+			name:     "create invalid broker",
+			method:   http.MethodPost,
+			path:     "/properties",
+			body:     `{"title":"Apto","status":"prospecting","publication_status":"draft","property_type":"apartment","listing_type":"rent","condition":"used","address":{"street":"Rua A","number":"1","neighborhood":"Centro","city":"SP","state":"São Paulo","state_code":"SP","postal_code":"01001000","country":"Brasil","country_code":"BR"}}`,
+			svc:      &fakePropertyService{createErr: service.ErrInvalidCapturingBroker},
+			contains: "corretor captador selecionado não está cadastrado",
+		},
+		{
+			name:     "create invalid owner",
+			method:   http.MethodPost,
+			path:     "/properties",
+			body:     `{"title":"Apto","status":"prospecting","publication_status":"draft","property_type":"apartment","listing_type":"rent","condition":"used","address":{"street":"Rua A","number":"1","neighborhood":"Centro","city":"SP","state":"São Paulo","state_code":"SP","postal_code":"01001000","country":"Brasil","country_code":"BR"}}`,
+			svc:      &fakePropertyService{createErr: service.ErrInvalidOwnerLead},
+			contains: "proprietário selecionado não foi encontrado",
+		},
+		{
+			name:     "add capturing broker invalid",
+			method:   http.MethodPost,
+			path:     "/properties/prop-1/capturing-brokers",
+			body:     `{"broker_id":"missing-broker","role":"captador"}`,
+			svc:      &fakePropertyService{addBrokerErr: service.ErrInvalidCapturingBroker},
+			contains: "corretor captador selecionado não está cadastrado",
+		},
+		{
+			name:     "add owner invalid",
+			method:   http.MethodPost,
+			path:     "/properties/prop-1/owners",
+			body:     `{"owner_id":"missing-lead","owner_type":"person"}`,
+			svc:      &fakePropertyService{addOwnerErr: service.ErrInvalidOwnerLead},
+			contains: "proprietário selecionado não foi encontrado",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r, _ := newPropertyHandlerRouter(tc.svc)
+			req := httptest.NewRequest(tc.method, tc.path, bytes.NewBufferString(tc.body))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			r.ServeHTTP(rec, req)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("esperava 400, obteve %d: %s", rec.Code, rec.Body.String())
+			}
+			if !strings.Contains(rec.Body.String(), tc.contains) {
+				t.Fatalf("esperava mensagem contendo %q, obteve: %s", tc.contains, rec.Body.String())
+			}
+		})
 	}
 }

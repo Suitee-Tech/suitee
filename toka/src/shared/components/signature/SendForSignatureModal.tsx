@@ -5,6 +5,7 @@ import { Badge } from "../../ui/badge";
 import { Button } from "../../ui/button";
 import { Checkbox } from "../../ui/checkbox";
 import { Input, inputClassNames } from "../../ui/input";
+import { DatePicker } from "../../ui/date-picker";
 import { PhoneInput } from "../../ui/phone-input";
 import { DocumentInput } from "../../ui/document-input";
 import { Label } from "../../ui/label";
@@ -481,11 +482,12 @@ export function SendForSignatureModal({ open, onClose, contract, onSubmit }: Pro
                                 </div>
                                 <div className="space-y-1">
                                   <Label htmlFor={`bday-${sig.id}`}>Data de nascimento</Label>
-                                  <Input
+                                  <DatePicker
                                     id={`bday-${sig.id}`}
-                                    type="date"
                                     value={draft.birthday}
-                                    onChange={(e) => updateDraft(sig.id, { birthday: e.target.value })}
+                                    onChange={(next) => updateDraft(sig.id, { birthday: next })}
+                                    startYear={1900}
+                                    clearable
                                   />
                                 </div>
                               </>

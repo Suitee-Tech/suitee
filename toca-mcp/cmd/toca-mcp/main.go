@@ -1477,6 +1477,39 @@ func registerCoreToolsAndResources(s *server.MCPServer, gatewayURL string) {
 		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
 	})
 
+	s.AddTool(toolWithMeta(mcp.NewTool("get_deal_guarantee",
+		mcp.WithDescription("Fetch the active rental guarantee, pricing layers (base rent, package, tenant monthly total, move-in estimate), legal warnings, and accepted options for a rental deal. Internal credit-bureau/rejection details are automatically redacted."),
+		mcp.WithString("deal_id", mcp.Required(), mcp.Description("Rental deal ID")),
+	), "deals", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		args := requestArgs(request)
+		dealID, errRes := requireStringArg(args, "deal_id")
+		if errRes != nil {
+			return errRes, nil
+		}
+		endpoint := fmt.Sprintf("/api/v1/deals/%s/guarantee", url.PathEscape(dealID))
+		status, body, err := doGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
+		if err != nil {
+			return mcp.NewToolResultError(fmt.Sprintf("Failed to fetch deal guarantee: %v", err)), nil
+		}
+		if status < 200 || status >= 300 {
+			msg := string(body)
+			if len(msg) > 300 {
+				msg = msg[:300]
+			}
+			return mcp.NewToolResultError(fmt.Sprintf("API returned %d: %s", status, msg)), nil
+		}
+		var parsed map[string]any
+		if err := json.Unmarshal(body, &parsed); err != nil {
+			return mcp.NewToolResultError(fmt.Sprintf("Failed to parse deal guarantee response: %v", err)), nil
+		}
+		stripSensitiveGuaranteeFields(parsed)
+		clean, err := json.Marshal(parsed)
+		if err != nil {
+			return mcp.NewToolResultError(fmt.Sprintf("Failed to encode sanitized deal guarantee: %v", err)), nil
+		}
+		return mcp.NewToolResultText(string(clean)), nil
+	})
+
 	s.AddTool(toolWithMeta(mcp.NewTool("get_contract_by_id",
 		mcp.WithDescription("Fetch a contract by its ID."),
 		mcp.WithString("contract_id", mcp.Required(), mcp.Description("Contract ID")),
@@ -3364,4 +3397,34 @@ func newRouter(sseServer *server.SSEServer, permissionProvider pkgAuth.Permissio
 	})
 
 	return router
+}
+
+// stripSensitiveGuaranteeFields removes internal credit-bureau, rejection,
+// secret references, and raw provider state before a guarantee payload enters
+// LLM context, keeping only an explicit safe allowlist on guarantee/policy nodes.
+func stripSensitiveGuaranteeFields(v any) {
+	switch node := v.(type) {
+	case map[string]any:
+		for _, secret := range []string{
+			"rejection_internal",
+			"bureau_code",
+			"bureau_ref",
+			"provider_state",
+			"secret_ref",
+			"provider_bindings",
+			"bureau_binding",
+			"provider_ref",
+			"verified_income_cents",
+			"details",
+		} {
+			delete(node, secret)
+		}
+		for _, child := range node {
+			stripSensitiveGuaranteeFields(child)
+		}
+	case []any:
+		for _, item := range node {
+			stripSensitiveGuaranteeFields(item)
+		}
+	}
 }

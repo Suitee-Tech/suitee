@@ -66,6 +66,9 @@ var gatewayCORSAllowedHeaders = []string{
 // buildPublicEngine monta a engine que a borda expõe (porta 8080). Nenhuma
 // rota administrativa/de observabilidade é registrada aqui.
 func buildPublicEngine(cfg gwconfig.Config, pxy *proxy.Service, rdb *redis.Client) *gin.Engine {
+	if pkgconfig.IsReleaseEnv(os.Getenv("APP_ENV"), os.Getenv("APP_MODE")) {
+		gin.SetMode(gin.ReleaseMode)
+	}
 	r := gin.New()
 	r.Use(gin.LoggerWithFormatter(func(param gin.LogFormatterParams) string {
 		path := param.Path
@@ -165,6 +168,9 @@ func buildPublicEngine(cfg gwconfig.Config, pxy *proxy.Service, rdb *redis.Clien
 // rede (a porta não é publicada nos stacks de release), não por token — é o
 // mesmo desenho que os demais serviços já usam ao expor `/metrics` em `expose:`.
 func buildMetricsEngine() *gin.Engine {
+	if pkgconfig.IsReleaseEnv(os.Getenv("APP_ENV"), os.Getenv("APP_MODE")) {
+		gin.SetMode(gin.ReleaseMode)
+	}
 	engine := gin.New()
 	handlers.RegisterMetrics(engine)
 	return engine

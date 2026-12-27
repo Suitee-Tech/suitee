@@ -118,6 +118,8 @@ type KPIs struct {
 	TaxWithheldCents            int64 `json:"tax_withheld_cents"`
 	OtherPayableCents           int64 `json:"other_payable_cents"`
 	WithdrawalPayableCents      int64 `json:"withdrawal_payable_cents"`
+	DepositPayableCents         int64 `json:"deposit_payable_cents"`
+	InsurerPayableCents         int64 `json:"insurer_payable_cents"`
 	ThirdPartyObligationsCents  int64 `json:"third_party_obligations_cents"`
 	OtherCommitmentsCents       int64 `json:"other_commitments_cents"`
 	CommittedFundsCents         int64 `json:"committed_funds_cents"`

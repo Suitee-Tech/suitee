@@ -9,7 +9,7 @@ import (
 
 func TestChartOfAccountsCoversLedgerAndProtectsCatalogue(t *testing.T) {
 	chart := GetChartOfAccounts()
-	if chart.Version != "1" {
+	if chart.Version != "2" {
 		t.Fatalf("unexpected catalogue version: %q", chart.Version)
 	}
 	seenCodes := make(map[string]bool)
@@ -55,6 +55,10 @@ func TestClassifyLegAccountPreservesEconomicOwnership(t *testing.T) {
 	}{
 		{"sale agency revenue", Leg{Account: AccountRevenue, Flow: "sale"}, CodeSaleIntermediation, NatureRevenue},
 		{"rental administration", Leg{Account: AccountRevenue, Flow: "rent", AllocationPurpose: string(charge.AllocationPurposeAdminFee)}, CodeRentalAdministration, NatureRevenue},
+		{"guarantee commission revenue", Leg{Account: AccountRevenue, Flow: "rent", AllocationPurpose: string(charge.AllocationPurposeGuaranteeCommission)}, CodeGuaranteeCommission, NatureRevenue},
+		{"legacy guarantee commission revenue", Leg{Account: AccountRevenue, AllocationPurpose: string(charge.AllocationPurposeGuaranteeCommission)}, CodeGuaranteeCommission, NatureRevenue},
+		{"deposit liability", Leg{Account: AccountDepositPayable, Flow: "rent"}, CodeDepositPayable, NatureLiability},
+		{"insurer payable liability", Leg{Account: AccountInsurerPayable, Flow: "rent"}, CodeInsurerPayable, NatureLiability},
 		{"rental agency intermediation", Leg{Account: AccountRevenue, Flow: "rent", AllocationPurpose: string(charge.AllocationPurposeRentalIntermediationAgency)}, CodeRentalIntermediation, NatureRevenue},
 		{"rental gross intermediation funds broker", Leg{Account: AccountRevenue, Flow: "rent", AllocationPurpose: string(charge.AllocationPurposeRentalIntermediationBroker)}, CodeRentalIntermediation, NatureRevenue},
 		{"legacy gross intermediation funds broker", Leg{Account: AccountRevenue, AllocationPurpose: string(charge.AllocationPurposeRentalIntermediationBroker)}, CodeRentalIntermediation, NatureRevenue},

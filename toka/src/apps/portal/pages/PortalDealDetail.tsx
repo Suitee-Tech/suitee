@@ -16,6 +16,7 @@ import { DealPartiesSection } from "../components/DealPartiesSection";
 import { DealStageStepper } from "../components/DealStageStepper";
 import { AppointmentPickerDialog } from "../components/AppointmentPickerDialog";
 import { PropertyJourneyCard } from "../components/deal-detail/PropertyJourneyCard";
+import { PortalGuaranteeCard } from "../components/deal-detail/PortalGuaranteeCard";
 import { DealNextActionSidebar } from "../components/deal-detail/DealNextActionSidebar";
 import { DealStageTimeline } from "../components/deal-detail/DealStageTimeline";
 import { formatPortalLocation } from "../lib/portalRelationship";
@@ -264,6 +265,10 @@ export function PortalDealDetail() {
                   : undefined
               }
             />
+
+            {deal.type === "RENT" && (
+              <PortalGuaranteeCard dealId={deal.id} myRole={deal.my_role} />
+            )}
 
             <PortalSection
               title="Etapas da jornada"

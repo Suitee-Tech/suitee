@@ -54,6 +54,10 @@ vi.mock("../../../shared/context/PropertiesContext", () => ({
   usePropertiesContext: () => ({ properties: [], addProperty: vi.fn(), updateProperty: vi.fn() }),
 }));
 
+vi.mock("../../../shared/context/AgentsContext", () => ({
+  useAgentsContext: () => ({ agents: [] }),
+}));
+
 vi.mock("../../../shared/context/LeadsContext", () => ({
   useLeadsContext: () => ({ leads: [] }),
 }));

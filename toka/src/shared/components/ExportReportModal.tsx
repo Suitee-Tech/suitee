@@ -21,6 +21,7 @@ import { printHtml } from "../utils/printDocument";
 import { escapeCsvCell, escapeHtml, safeCssColor } from "../utils/sanitizeHtmlUrl";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
 import { Button } from "../ui/button";
+import { DatePicker } from "../ui/date-picker";
 
 export interface ExportColumn {
   key: string;
@@ -309,23 +310,23 @@ export function ExportReportModal({ config, onClose }: ExportReportModalProps) {
               <div className="flex flex-col sm:flex-row gap-3">
                 <div className="flex-1">
                   <label className="block text-caption font-bold text-muted-foreground uppercase tracking-wider mb-1">Data inicial</label>
-                  <input
-                    type="date"
+                  <DatePicker
+                    aria-label="Data inicial"
                     value={dateFrom}
-                    onChange={(e) => { setDateFrom(e.target.value); setPreviewPage(0); }}
+                    onChange={(next) => { setDateFrom(next); setPreviewPage(0); }}
                     max={dateTo || undefined}
-                    className="w-full px-3 py-2 border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 bg-card"
+                    clearable
                   />
                 </div>
                 <div className="flex items-end pb-2 text-muted-foreground text-xs font-medium">até</div>
                 <div className="flex-1">
                   <label className="block text-caption font-bold text-muted-foreground uppercase tracking-wider mb-1">Data final</label>
-                  <input
-                    type="date"
+                  <DatePicker
+                    aria-label="Data final"
                     value={dateTo}
-                    onChange={(e) => { setDateTo(e.target.value); setPreviewPage(0); }}
+                    onChange={(next) => { setDateTo(next); setPreviewPage(0); }}
                     min={dateFrom || undefined}
-                    className="w-full px-3 py-2 border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 bg-card"
+                    clearable
                   />
                 </div>
               </div>

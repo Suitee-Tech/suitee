@@ -49,12 +49,16 @@ const legacyTransfer: Transaction = {
 
 function renderSection({
   transfers = [],
+  contracts = [{ id: "contract-1", client: "Proprietária", property_title: "Apto 101" } as never],
+  leads,
   transactions = [],
   openProcessRepasse = vi.fn(),
   processTransfer = vi.fn().mockResolvedValue(undefined),
   openConfirm = vi.fn(),
 }: {
   transfers?: OwnerTransfer[];
+  contracts?: unknown[];
+  leads?: unknown[];
   transactions?: Transaction[];
   openProcessRepasse?: (transferId: string, transfer: OwnerTransfer) => void;
   processTransfer?: (id: string, evidence?: { proof_url?: string; note?: string }) => Promise<void>;
@@ -63,7 +67,8 @@ function renderSection({
   render(
     <RepassesSection
       transfers={transfers}
-      contracts={[{ id: "contract-1", client: "Proprietária", property_title: "Apto 101" } as never]}
+      contracts={contracts as never}
+      leads={leads as never}
       transactions={transactions}
       focusMode={false}
       loadingInvoices={false}
@@ -233,5 +238,58 @@ describe("RepassesSection", () => {
     expect(screen.queryByRole("button", { name: /dar baixa/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /editar/i })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Detalhes" })).toBeInTheDocument();
+  });
+
+  it("exibe o proprietário (e não o inquilino) como beneficiário em repasses de locação", () => {
+    renderSection({
+      transfers: [transfer({ owner_id: "owner-1", settlement_type: "rent" })],
+      contracts: [{
+        id: "contract-1",
+        type: "locacao",
+        client: "Inquilina Maria",
+        property_title: "Apto 101",
+        signatories: [
+          { id: "s1", name: "Inquilina Maria", email: "inq@test.invalid", role: "Locatário" },
+          { id: "s2", name: "Proprietário João", email: "prop@test.invalid", role: "Locador" },
+        ],
+      }],
+    });
+
+    expect(screen.getByText("Proprietário João")).toBeInTheDocument();
+    expect(screen.queryByText("Inquilina Maria")).not.toBeInTheDocument();
+  });
+
+  it("prioriza o nome do proprietário nos leads e nunca cai para contract.client em locação", () => {
+    renderSection({
+      transfers: [transfer({ owner_id: "owner-uuid-123456", settlement_type: "rent" })],
+      contracts: [{
+        id: "contract-1",
+        type: "locacao",
+        client: "Inquilina Maria",
+        property_title: "Apto 101",
+        signatories: [
+          { id: "s1", name: "Inquilina Maria", email: "inq@test.invalid", role: "locatario" },
+        ],
+      }],
+      leads: [{ id: "owner-uuid-123456", name: "Carlos Proprietário" }],
+    });
+
+    expect(screen.getByText("Carlos Proprietário")).toBeInTheDocument();
+    expect(screen.queryByText("Inquilina Maria")).not.toBeInTheDocument();
+  });
+
+  it("não exibe o inquilino em locação quando proprietário ainda não está nos leads nem signatários", () => {
+    renderSection({
+      transfers: [transfer({ owner_id: "owner-uuid-123456", settlement_type: "rent" })],
+      contracts: [{
+        id: "contract-1",
+        type: "locacao",
+        client: "Inquilina Maria",
+        property_title: "Apto 101",
+      }],
+    });
+
+    expect(screen.getByText("Proprietário (owner-uu)")).toBeInTheDocument();
+    expect(screen.queryByText("Inquilina Maria")).not.toBeInTheDocument();
   });
 });

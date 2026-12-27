@@ -17,10 +17,11 @@ import (
 // mockFinancialPreviewService implementa a interface esperada pelo handler
 // para testes de unidade sem depender do banco de dados.
 type mockFinancialPreviewService struct {
-	preview       *services.FinancialPreviewDTO
-	err           error
-	startOverride *time.Time
-	endOverride   *time.Time
+	preview          *services.FinancialPreviewDTO
+	err              error
+	startOverride    *time.Time
+	endOverride      *time.Time
+	adminFeeOverride *float64
 }
 
 func (m *mockFinancialPreviewService) PreviewByDeal(ctx context.Context, tenantID, dealID string) (*services.FinancialPreviewDTO, error) {
@@ -31,6 +32,14 @@ func (m *mockFinancialPreviewService) PreviewByDeal(ctx context.Context, tenantI
 func (m *mockFinancialPreviewService) PreviewByDealWithDates(ctx context.Context, tenantID, dealID string, start, end *time.Time) (*services.FinancialPreviewDTO, error) {
 	m.startOverride = start
 	m.endOverride = end
+	return m.preview, m.err
+}
+
+// PreviewByDealWithOptions registra datas e taxa de administração do plano pré-contrato.
+func (m *mockFinancialPreviewService) PreviewByDealWithOptions(ctx context.Context, tenantID, dealID string, opts services.PreviewDealOptions) (*services.FinancialPreviewDTO, error) {
+	m.startOverride = opts.StartDate
+	m.endOverride = opts.EndDate
+	m.adminFeeOverride = opts.AdminFeePercent
 	return m.preview, m.err
 }
 
@@ -49,6 +58,10 @@ func (a *financialPreviewServiceAdapter) PreviewByDeal(ctx context.Context, tena
 
 func (a *financialPreviewServiceAdapter) PreviewByDealWithDates(ctx context.Context, tenantID, dealID string, start, end *time.Time) (*services.FinancialPreviewDTO, error) {
 	return a.mock.PreviewByDealWithDates(ctx, tenantID, dealID, start, end)
+}
+
+func (a *financialPreviewServiceAdapter) PreviewByDealWithOptions(ctx context.Context, tenantID, dealID string, opts services.PreviewDealOptions) (*services.FinancialPreviewDTO, error) {
+	return a.mock.PreviewByDealWithOptions(ctx, tenantID, dealID, opts)
 }
 
 func (a *financialPreviewServiceAdapter) PreviewByContract(ctx context.Context, tenantID, contractID string) (*services.FinancialPreviewDTO, error) {
@@ -302,5 +315,38 @@ func TestPreviewByDealRepassaDatasDoPlano(t *testing.T) {
 	}
 	if mock.startOverride.Format("2006-01-02") != "2026-10-02" || mock.endOverride.Format("2006-01-02") != "2029-04-02" {
 		t.Fatalf("datas repassadas inesperadas: %v / %v", mock.startOverride, mock.endOverride)
+	}
+}
+
+func TestPreviewByDealRepassaAdminFeeOverrideEValidaFaixa(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	run := func(query string) (*httptest.ResponseRecorder, *mockFinancialPreviewService) {
+		mock := &mockFinancialPreviewService{preview: &services.FinancialPreviewDTO{DealID: "deal-1"}}
+		handler := NewFinancialPreviewHandler(&financialPreviewServiceAdapter{mock: mock})
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/financial-preview/deals/deal-1"+query, nil)
+		c.Params = gin.Params{{Key: "id", Value: "deal-1"}}
+		c.Request = c.Request.WithContext(pkgctx.WithTenantID(c.Request.Context(), "tenant-1"))
+		handler.PreviewByDeal(c)
+		return w, mock
+	}
+
+	w, mock := run("?admin_fee_percent=8.5")
+	if w.Code != http.StatusOK || mock.adminFeeOverride == nil || *mock.adminFeeOverride != 8.5 {
+		t.Fatalf("esperado 200 e admin_fee_percent=8.5, got status=%d val=%v", w.Code, mock.adminFeeOverride)
+	}
+
+	w, mock = run("?admin_fee_percent=0")
+	if w.Code != http.StatusOK || mock.adminFeeOverride == nil || *mock.adminFeeOverride != 0 {
+		t.Fatalf("esperado 200 e admin_fee_percent=0, got status=%d val=%v", w.Code, mock.adminFeeOverride)
+	}
+
+	for _, invalid := range []string{"-1", "101", "abc", "NaN"} {
+		w, _ := run("?admin_fee_percent=" + invalid)
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("para admin_fee_percent=%s esperado 400, got %d", invalid, w.Code)
+		}
 	}
 }

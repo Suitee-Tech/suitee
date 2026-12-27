@@ -348,3 +348,50 @@ func TestFinancialPreviewUsesPersistedRentalConfigAndSameMonthClamp(t *testing.T
 	require.Len(t, preview.Transfers, 1)
 	assert.Equal(t, int64(110000), preview.Transfers[0].GrossCents)
 }
+
+func TestFinancialPreviewAppliesDraftAdminFeeOverrideBeforeContract(t *testing.T) {
+	settings := tenant_financial_settings.New("tenant-fee")
+	settings.AdminFeePct = 10
+	settings.DefaultCommissionPctRent = 0
+	settingsSvc := NewTenantFinancialSettingsService(&staticPreviewSettingsRepo{settings: settings})
+	previewSvc := NewFinancialPreviewService(nil, NewRentalChargeConfigService(nil, nil, nil), nil, nil, settingsSvc)
+
+	start := time.Date(2026, time.September, 1, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2026, time.September, 30, 0, 0, 0, 0, time.UTC)
+	deal := &clients.DealDTO{
+		ID: "deal-fee", TenantID: "tenant-fee", Type: "RENT", Value: 3500,
+		CustomerID: "party-1", OwnerID: "owner-1", PropertyID: "prop-1",
+		StartDate: &start, EndDate: &end,
+	}
+
+	custom := 8.5
+	preview, err := previewSvc.previewFromDealWithOptions(context.Background(), "tenant-fee", deal, "", &custom)
+	require.NoError(t, err)
+	require.Len(t, preview.Transfers, 1)
+	assert.Equal(t, 8.5, preview.Transfers[0].AdminFeePct)
+	assert.Equal(t, int64(29750), preview.Transfers[0].AdminFeeCents)
+	assert.Equal(t, int64(320250), preview.Transfers[0].NetCents)
+
+	zero := 0.0
+	zeroPreview, err := previewSvc.previewFromDealWithOptions(context.Background(), "tenant-fee", deal, "", &zero)
+	require.NoError(t, err)
+	require.Len(t, zeroPreview.Transfers, 1)
+	assert.Equal(t, 0.0, zeroPreview.Transfers[0].AdminFeePct)
+	assert.Equal(t, int64(0), zeroPreview.Transfers[0].AdminFeeCents)
+	assert.Equal(t, int64(350000), zeroPreview.Transfers[0].NetCents)
+
+	// Quando o contrato já tem config congelada, ela prevalece sobre override do rascunho.
+	frozenCfg := &rental_charge_config.RentalChargeConfig{
+		ID: "cfg-frozen", TenantID: "tenant-fee", ContractID: "c-frozen",
+		TenantPartyID: "party-1", OwnerID: "owner-1", PropertyID: "prop-1",
+		StartDate: start, EndDate: end, FirstChargeDate: start,
+		FirstChargeType: rental_charge_config.SameMonthProRata, DefaultDueDay: 10,
+		MonthlyAmount: 350000, AdminFeePercent: 12, AdminFeeConfigured: true,
+	}
+	frozenSvc := NewFinancialPreviewService(nil, NewRentalChargeConfigService(&staticPreviewRentalConfigRepo{cfg: frozenCfg}, nil, nil), nil, nil, settingsSvc)
+	frozenPreview, err := frozenSvc.previewFromDealWithOptions(context.Background(), "tenant-fee", deal, "c-frozen", &custom)
+	require.NoError(t, err)
+	require.Len(t, frozenPreview.Transfers, 1)
+	assert.Equal(t, 12.0, frozenPreview.Transfers[0].AdminFeePct)
+	assert.Equal(t, int64(42000), frozenPreview.Transfers[0].AdminFeeCents)
+}

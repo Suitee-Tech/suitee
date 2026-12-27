@@ -161,7 +161,8 @@ func reimbursementKind(item charge.LineItem) string {
 		return "UTILITY"
 	case strings.Contains(combined, "manutenc") || strings.Contains(combined, "manutenç"):
 		return "MAINTENANCE"
-	case strings.Contains(combined, "seguro"):
+	case strings.Contains(combined, "seguro") || strings.Contains(combined, "caução") ||
+		strings.Contains(combined, "caucao") || strings.Contains(combined, "garantia"):
 		return "OTHER"
 	default:
 		return ""

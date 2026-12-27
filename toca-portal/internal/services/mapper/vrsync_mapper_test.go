@@ -70,3 +70,49 @@ func TestGenerateVRSyncFeed_RuneSafeUTF8TruncationAndPadding(t *testing.T) {
 		t.Fatalf("expected short title suffix, got %q", listingLong.Title)
 	}
 }
+
+func TestMapDetails_Warranties(t *testing.T) {
+	prop := PropertyData{
+		ID:           "prop-w-1",
+		Title:        "Apartamento Locação",
+		Description:  "Apartamento ensolarado próximo ao metrô com dois quartos e vaga.",
+		ListingType:  "rent",
+		PropertyType: "apartment",
+		Pricing: PricingData{
+			RentPrice: &MoneyData{CurrentAmount: 3000},
+		},
+		AcceptedGuarantees: []string{
+			"SEGURO_FIANCA",
+			"GARANTIA_DIGITAL", // maps to INSURANCE_GUARANTEE -> deduplicated
+			"FIADOR",
+			"CAUCAO",
+			"TITULO_CAPITALIZACAO",
+			"CARTA_FIANCA_BANCARIA",
+			"SEM_GARANTIA", // omitted in VrSync <Warranties>
+		},
+	}
+
+	listing, err := mapPropertyToListing(prop, "Toca", "contato@toca.test", "11999999999", "STANDARD")
+	if err != nil {
+		t.Fatalf("mapPropertyToListing failed: %v", err)
+	}
+	if listing.Details.Warranties == nil {
+		t.Fatalf("expected Warranties to be populated")
+	}
+	want := []string{
+		"INSURANCE_GUARANTEE",
+		"GUARANTOR",
+		"SECURITY_DEPOSIT",
+		"CAPITALIZATION_BONDS",
+		"GUARANTEE_LETTER",
+	}
+	got := listing.Details.Warranties.Warranty
+	if len(got) != len(want) {
+		t.Fatalf("expected %v, got %v", want, got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("index %d: expected %q, got %q", i, want[i], got[i])
+		}
+	}
+}

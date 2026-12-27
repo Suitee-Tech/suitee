@@ -8,6 +8,7 @@ import { DocumentationTab } from "./DocumentationTab";
 
 const mocks = vi.hoisted(() => ({
   dealChecklists: {} as Record<string, DocumentChecklistItem[]>,
+  guaranteeData: null as { active: { id: string; type: string; subtype?: string } | null } | null,
   initDealChecklist: vi.fn(),
   addChecklistItem: vi.fn(),
   removeChecklistItem: vi.fn(),
@@ -31,6 +32,10 @@ vi.mock("sonner", () => ({
     error: mocks.toastError,
     info: mocks.toastInfo,
   },
+}));
+
+vi.mock("../../../../shared/hooks/useDealGuarantee", () => ({
+  useDealGuarantee: () => ({ data: mocks.guaranteeData }),
 }));
 
 vi.mock("../../../../shared/config/flags", () => ({
@@ -139,6 +144,7 @@ describe("DocumentationTab UX flows", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.dealChecklists = {};
+    mocks.guaranteeData = null;
     mocks.listChecklistTemplates.mockResolvedValue([
       {
         id: "pf_compra_avista",
@@ -382,5 +388,46 @@ describe("DocumentationTab UX flows", () => {
         ["party-buyer", "party-seller"],
       );
     });
+  });
+
+  it("aplica documentos da garantia em modo silencioso e emite apenas um toast deduplicado", async () => {
+    const user = userEvent.setup();
+    mocks.guaranteeData = {
+      active: { id: "guar-1", type: "FIADOR" },
+    };
+    const rentDeal: DealDTO = {
+      ...makeDeal(),
+      id: "deal-rent-1",
+      type: "RENT",
+      parties: [
+        {
+          id: "party-guarantor",
+          name: "Marcos Fiador",
+          email: "marcos@example.com",
+          role: "guarantor",
+          is_primary: false,
+          document: "11122233344",
+          created_at: "2026-10-01T10:00:00.000Z",
+          updated_at: "2026-10-01T10:00:00.000Z",
+        },
+      ],
+    };
+
+    renderDocumentationTab(rentDeal);
+
+    await user.click(await screen.findByRole("button", { name: "Aplicar documentos da garantia" }));
+
+    await waitFor(() => {
+      expect(mocks.addChecklistItem).toHaveBeenCalledTimes(4);
+      expect(mocks.toastSuccess).toHaveBeenCalledTimes(1);
+    });
+    for (const call of mocks.addChecklistItem.mock.calls) {
+      expect(call[0]).toBe("deal-rent-1");
+      expect(call[2]).toEqual({ silent: true });
+    }
+    expect(mocks.toastSuccess).toHaveBeenCalledWith(
+      "4 documento(s) da garantia adicionado(s) ao checklist.",
+      { id: "guarantee-checklist-deal-rent-1" },
+    );
   });
 });

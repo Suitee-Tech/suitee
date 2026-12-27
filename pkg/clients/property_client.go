@@ -11,10 +11,12 @@ import (
 // PropertyAddressDTO é a projeção do endereço do imóvel que o toca-financial
 // consome para montar a DIMOB (registro R02: endereço, CEP, UF, município).
 type PropertyAddressDTO struct {
-	ID           string `json:"id"`
-	Title        string `json:"title"`
-	PropertyType string `json:"property_type"`
-	Address      struct {
+	ID                 string   `json:"id"`
+	Title              string   `json:"title"`
+	PropertyType       string   `json:"property_type"`
+	AcceptedGuarantees []string `json:"accepted_guarantees,omitempty"`
+	GuaranteeNotes     string   `json:"guarantee_notes,omitempty"`
+	Address            struct {
 		Street       string `json:"street"`
 		Number       string `json:"number"`
 		Complement   string `json:"complement"`

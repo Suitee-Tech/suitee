@@ -56,6 +56,10 @@ vi.mock("../../../shared/ui/FieldWithProvenance", () => ({
   FieldProvenanceIndicator: () => null,
 }));
 
+vi.mock("../../../shared/hooks/useDealGuarantee", () => ({
+  useDealGuarantee: () => ({ data: null }),
+}));
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (reason?: unknown) => void;
@@ -320,4 +324,20 @@ describe("PartiesPanel spouse declaration", () => {
       expect(screen.getByRole("button", { name: "Mais ações" })).toBeEnabled();
     });
   }, 10_000);
+
+  it("exibe alerta de cônjuge pendente para fiador PF em locação (Súmula 332 STJ)", () => {
+    const deal = dealWithParty({
+      ...baseParty,
+      id: "party-guarantor",
+      role: "guarantor",
+      name: "Eduardo Fiador",
+      email: "fiador@example.test",
+      is_primary: false,
+      no_spouse_declared: false,
+    });
+    deal.type = "RENT";
+    render(<MemoryRouter><PartiesPanel deal={deal} onRefresh={vi.fn()} /></MemoryRouter>);
+
+    expect(screen.getByText("Cônjuge pendente")).toBeInTheDocument();
+  });
 });

@@ -578,7 +578,7 @@ func enrichToolArgsForScreen(toolName string, args any, screenContext any) any {
 		if _, ok := m["set_active_deal"]; !ok {
 			m["set_active_deal"] = true
 		}
-	case "update_deal_status", "get_deal_by_id",
+	case "update_deal_status", "get_deal_by_id", "get_deal_guarantee",
 		"init_deal_checklist", "add_deal_checklist_item", "solicit_deal_checklist_item",
 		"update_deal_checklist_item_status", "remove_deal_checklist_item", "create_contract":
 		if v, _ := m["deal_id"].(string); strings.TrimSpace(v) == "" {

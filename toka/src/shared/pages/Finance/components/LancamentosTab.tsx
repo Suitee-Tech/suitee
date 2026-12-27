@@ -1,4 +1,4 @@
-import type { SetStateAction } from "react";
+import { useState, type SetStateAction } from "react";
 import {
   TrendingDown,
   Clock,
@@ -15,6 +15,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
 import { Button } from "../../../ui/button";
+import { DatePicker } from "../../../ui/date-picker";
 import { MetricValue } from "../../../ui/metric-value";
 import { MoneyInput } from "../../../ui/money-input";
 import { PercentInput } from "../../../ui/percent-input";
@@ -160,6 +161,7 @@ export function LancamentosTab({
   handleManualPosting,
   selectedContract,
 }: LancamentosTabProps) {
+  const [commDueDate, setCommDueDate] = useState("");
   const filteredContracts = contracts.filter((c) => c.type === lancamentoOrigem);
   const convertedDeals = deals.filter((d) =>
     d.stage === "Concluído" &&
@@ -478,12 +480,10 @@ export function LancamentosTab({
                     <label htmlFor="lanc-recv-due-date" className="block text-sm font-medium text-foreground mb-1.5">
                       1o Vencimento
                     </label>
-                    <input
+                    <DatePicker
                       id="lanc-recv-due-date"
-                      type="date"
                       value={firstDueDate}
-                      onChange={(e) => draftDispatch({ type: "SET_FIRST_DUE_DATE", value: e.target.value })}
-                      className="w-full px-3 py-2.5 bg-card border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
+                      onChange={(value) => draftDispatch({ type: "SET_FIRST_DUE_DATE", value })}
                     />
                   </div>
                 </div>
@@ -908,10 +908,11 @@ export function LancamentosTab({
                   <label htmlFor="lanc-comm-due-date" className="block text-sm font-medium text-foreground mb-1.5">
                     Data Prevista de Pgto
                   </label>
-                  <input
+                  <DatePicker
                     id="lanc-comm-due-date"
-                    type="date"
-                    className="w-full px-3 py-2.5 bg-card border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
+                    value={commDueDate}
+                    onChange={setCommDueDate}
+                    clearable
                   />
                 </div>
               </div>

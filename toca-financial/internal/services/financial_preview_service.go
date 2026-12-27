@@ -225,6 +225,14 @@ func (s *FinancialPreviewService) PreviewByDeal(ctx context.Context, tenantID, d
 	return s.PreviewByDealWithDates(ctx, tenantID, dealID, nil, nil)
 }
 
+// PreviewDealOptions carrega overrides opcionais do plano pré-contrato
+// (locação) usados somente nesta projeção — nada é persistido.
+type PreviewDealOptions struct {
+	StartDate       *time.Time
+	EndDate         *time.Time
+	AdminFeePercent *float64
+}
+
 // PreviewByDealWithDates projeta o ciclo financeiro do deal usando as datas
 // informadas quando elas existem. Serve ao plano pré-contrato da locação: o
 // negócio ainda não guarda início/término, então sem o override a projeção
@@ -235,6 +243,18 @@ func (s *FinancialPreviewService) PreviewByDeal(ctx context.Context, tenantID, d
 // O override vale só para ESTA projeção — nada é persistido; a fonte de verdade
 // continua sendo o contrato gerado.
 func (s *FinancialPreviewService) PreviewByDealWithDates(ctx context.Context, tenantID, dealID string, startOverride, endOverride *time.Time) (*FinancialPreviewDTO, error) {
+	return s.PreviewByDealWithOptions(ctx, tenantID, dealID, PreviewDealOptions{
+		StartDate: startOverride,
+		EndDate:   endOverride,
+	})
+}
+
+// PreviewByDealWithOptions projeta o ciclo financeiro do deal aceitando datas
+// e taxa de administração opcional do rascunho pré-contrato (locação).
+func (s *FinancialPreviewService) PreviewByDealWithOptions(ctx context.Context, tenantID, dealID string, opts PreviewDealOptions) (*FinancialPreviewDTO, error) {
+	if opts.AdminFeePercent != nil && (math.IsNaN(*opts.AdminFeePercent) || math.IsInf(*opts.AdminFeePercent, 0) || *opts.AdminFeePercent < 0 || *opts.AdminFeePercent > 100) {
+		return nil, fmt.Errorf("admin_fee_percent must be between 0 and 100")
+	}
 	if s.dealClient == nil {
 		return nil, fmt.Errorf("deal client not configured")
 	}
@@ -245,15 +265,15 @@ func (s *FinancialPreviewService) PreviewByDealWithDates(ctx context.Context, te
 	if d == nil {
 		return nil, fmt.Errorf("deal not found")
 	}
-	if startOverride != nil && !startOverride.IsZero() {
-		start := *startOverride
+	if opts.StartDate != nil && !opts.StartDate.IsZero() {
+		start := *opts.StartDate
 		d.StartDate = &start
 	}
-	if endOverride != nil && !endOverride.IsZero() {
-		end := *endOverride
+	if opts.EndDate != nil && !opts.EndDate.IsZero() {
+		end := *opts.EndDate
 		d.EndDate = &end
 	}
-	return s.previewFromDeal(ctx, tenantID, d, "")
+	return s.previewFromDealWithOptions(ctx, tenantID, d, "", opts.AdminFeePercent)
 }
 
 // PreviewByContract resolve o deal a partir do contract e devolve a
@@ -302,6 +322,10 @@ func (s *FinancialPreviewService) PreviewByContract(ctx context.Context, tenantI
 }
 
 func (s *FinancialPreviewService) previewFromDeal(ctx context.Context, tenantID string, d *clients.DealDTO, contractID string) (*FinancialPreviewDTO, error) {
+	return s.previewFromDealWithOptions(ctx, tenantID, d, contractID, nil)
+}
+
+func (s *FinancialPreviewService) previewFromDealWithOptions(ctx context.Context, tenantID string, d *clients.DealDTO, contractID string, adminFeeOverride *float64) (*FinancialPreviewDTO, error) {
 	out := &FinancialPreviewDTO{
 		DealID:     d.ID,
 		ContractID: contractID,
@@ -365,10 +389,13 @@ func (s *FinancialPreviewService) previewFromDeal(ctx context.Context, tenantID 
 			if loadedCfg.DefaultDueDay > 0 {
 				defaultDueDay = loadedCfg.DefaultDueDay
 			}
-			if loadedCfg.AdminFeePercent > 0 {
+			if loadedCfg.AdminFeeConfigured || loadedCfg.AdminFeePercent > 0 {
 				adminFeePct = loadedCfg.AdminFeePercent
 			}
 		}
+	}
+	if rentalCfg == nil && isRentalDealType(d.Type) && adminFeeOverride != nil {
+		adminFeePct = *adminFeeOverride
 	}
 
 	if isRentalDealType(d.Type) {

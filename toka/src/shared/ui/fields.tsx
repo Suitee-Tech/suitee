@@ -14,6 +14,7 @@ import {
 } from "./form";
 import { cn } from "./utils";
 import { Input, inputClassNames } from "./input";
+import { DatePicker } from "./date-picker";
 import { Textarea } from "./textarea";
 import { Checkbox } from "./checkbox";
 import { MoneyInput } from "./money-input";
@@ -167,19 +168,24 @@ export function DateField<T extends FieldValues>({
   inputClassName,
   min,
   max,
-}: BaseFieldProps<T> & InputExtras & { min?: string; max?: string }) {
+  clearable,
+  compact,
+  placeholder,
+}: BaseFieldProps<T> & InputExtras & { min?: string; max?: string; clearable?: boolean; compact?: boolean }) {
   return (
     <FormField
       control={control}
       name={name}
       render={({ field }) => (
         <Frame label={label} required={required} description={description} className={className}>
-          <Input
-            type="date"
+          <DatePicker
             disabled={disabled ?? field.disabled}
             min={min}
             max={max}
-            className={inputClassName}
+            clearable={clearable}
+            compact={compact}
+            placeholder={placeholder}
+            inputClassName={inputClassName}
             name={field.name}
             ref={field.ref}
             value={(field.value as string | undefined) ?? ""}

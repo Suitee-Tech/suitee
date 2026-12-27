@@ -48,6 +48,8 @@ export interface RentalChargeConfig {
   adjustments?: RentAdjustment[];
   first_charge_paid: boolean;
   monthly_product_revision: number;
+  admin_fee_percent?: number;
+  admin_fee_configured?: boolean;
   bundled_items?: BundledItem[];
   created_at: string;
   updated_at: string;
@@ -64,6 +66,7 @@ export interface CreateRentalChargeConfigDTO {
   first_charge_type: FirstChargeType;
   default_due_day: number;
   monthly_amount: number;
+  admin_fee_percent?: number;
 }
 
 export interface UpdateRentalChargeConfigDTO {
@@ -73,4 +76,5 @@ export interface UpdateRentalChargeConfigDTO {
   start_date?: string;
   end_date?: string;
   monthly_amount?: number;
+  admin_fee_percent?: number;
 }

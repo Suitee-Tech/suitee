@@ -12,7 +12,11 @@
 // quando as credenciais estiverem disponíveis, sem mudar o serviço.
 package insurer
 
-import "context"
+import (
+	"context"
+	"strings"
+	"sync"
+)
 
 // Request — dados enviados à seguradora ao acionar o seguro fiança.
 type Request struct {
@@ -69,3 +73,43 @@ func (ManualInsurer) Activate(_ context.Context, _ Request) (Result, error) {
 // Default devolve o adaptador padrão de seguradora (ManualInsurer).
 // Ponto único de troca quando um adaptador real for configurado.
 func Default() Insurer { return ManualInsurer{} }
+
+// Registry mapeia códigos de seguradora/garantidora para adaptadores de
+// acionamento, sempre com fallback para ManualInsurer.
+type Registry struct {
+	mu       sync.RWMutex
+	adapters map[string]Insurer
+	fallback Insurer
+}
+
+func NewRegistry(adapters ...Insurer) *Registry {
+	manual := ManualInsurer{}
+	r := &Registry{
+		adapters: map[string]Insurer{manual.Name(): manual},
+		fallback: manual,
+	}
+	for _, a := range adapters {
+		if a == nil {
+			continue
+		}
+		key := strings.ToLower(strings.TrimSpace(a.Name()))
+		if key != "" {
+			r.adapters[key] = a
+		}
+	}
+	return r
+}
+
+func (r *Registry) Resolve(code string) Insurer {
+	if r == nil {
+		return ManualInsurer{}
+	}
+	key := strings.ToLower(strings.TrimSpace(code))
+	r.mu.RLock()
+	a, ok := r.adapters[key]
+	r.mu.RUnlock()
+	if ok {
+		return a
+	}
+	return r.fallback
+}

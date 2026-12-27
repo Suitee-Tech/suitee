@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeftRight, CheckCircle2, Clock, FileCheck, History, Plus, Users } from "lucide-react";
+import { ArrowLeftRight, CheckCircle2, Clock, FileCheck, History, Plus, ShieldCheck, Users } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
 import { useWsSubscription } from "../../../../shared/ws/useWsSubscription";
 import type { EsteiraDeal } from "../../../../shared/deals/types";
 import type { DealDTO, Proposal } from "../../../../shared/services/deal.service";
+import { dealService } from "../../../../shared/services/deal.service";
 import { useDealsContext } from "../../../../shared/context/DealsContext";
 import { useRequestScopeGuard } from "../../../../shared/hooks/useRequestScopeGuard";
 import { notifyApiError } from "../../../../shared/services/errorToast";
@@ -14,17 +15,21 @@ import { Button } from "../../../../shared/ui/button";
 import { MetricValue } from "../../../../shared/ui/metric-value";
 import { StatusDot, StatusPill, type StatusTone } from "./PanelPrimitives";
 import { usePermissionsContext } from "../../../../lib/permissions/PermissionsContext";
-import { CommissionSplitCard } from "./CommissionSplitCard";
 import { ProposalNotesContent } from "../../../../shared/components/proposals/ProposalNotesContent";
 import { ProposalRichTextEditor } from "../../../../shared/components/proposals/ProposalRichTextEditor";
-
-type TabType = "proposta" | "partes" | "documentacao" | "analise" | "contrato";
+import { useDealGuarantee } from "../../../../shared/hooks/useDealGuarantee";
+import {
+  formatGuaranteeStatusLabel,
+  formatGuaranteeTypeLabel,
+} from "../../../../shared/components/contracts/ContractGuaranteeCard";
+import { formatCurrencyBRL } from "../../../../shared/utils/format";
+import type { NavigateEsteiraTab } from "./tabs";
 
 type ProposalTabProps = {
   contract: EsteiraDeal;
   dealDetails: DealDTO | null;
   onRefresh: () => void;
-  onGoToTab: (t: TabType) => void;
+  onGoToTab: NavigateEsteiraTab;
 };
 
 const ROLE_LABEL: Record<string, string> = {
@@ -41,10 +46,12 @@ const ROLE_LABEL: Record<string, string> = {
 };
 
 export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: ProposalTabProps) {
+  const isRentalDeal = dealDetails?.type === "RENT" || contract.type === "Locação";
+  const defaultPaymentMethod = isRentalDeal ? "Boleto mensal" : "À Vista";
   const [isAdding, setIsAdding] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [newValue, setNewValue] = useState(contract.value);
-  const [paymentMethod, setPaymentMethod] = useState("À Vista");
+  const [paymentMethod, setPaymentMethod] = useState(defaultPaymentMethod);
   const [notes, setNotes] = useState("");
   const [savingProposal, setSavingProposal] = useState(false);
   const [optimisticProposal, setOptimisticProposal] = useState<Proposal | null>(null);
@@ -54,23 +61,29 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
   // a opção, mas desabilitado quando não tem permissão para evitar erro
   // 403 confuso após o clique.
   const [acceptingCounter, setAcceptingCounter] = useState(false);
+  const [acceptingPartyTarget, setAcceptingPartyTarget] = useState<string | null>(null);
   const counterRequestPending = useRef(false);
+  const adminAcceptPending = useRef(false);
   const { addProposal, acceptCounterOffer } = useDealsContext();
   const beginScopedRequest = useRequestScopeGuard(contract.id);
   const { can } = usePermissionsContext();
   const canAcceptCounter = can("deals:approve");
+  const guaranteeQuery = useDealGuarantee(dealDetails?.id, isRentalDeal);
+  const activeGuarantee = guaranteeQuery.data?.active ?? null;
 
   useEffect(() => {
     proposalRequestPending.current = false;
     counterRequestPending.current = false;
+    adminAcceptPending.current = false;
     setSavingProposal(false);
     setAcceptingCounter(false);
+    setAcceptingPartyTarget(null);
     setIsAdding(false);
     setShowHistory(false);
-    setPaymentMethod("À Vista");
+    setPaymentMethod(defaultPaymentMethod);
     setNotes("");
     setOptimisticProposal(null);
-  }, [contract.id]);
+  }, [contract.id, defaultPaymentMethod]);
 
   useEffect(() => {
     if (!isAdding && !savingProposal) {
@@ -116,7 +129,7 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
     };
     setOptimisticProposal(tempProposal);
     setNotes("");
-    setPaymentMethod("À Vista");
+    setPaymentMethod(defaultPaymentMethod);
 
     try {
       await addProposal(contract.id, {
@@ -182,6 +195,43 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
     }
   };
 
+  const handleAcceptProposalAdmin = async (proposalId: string, partyId?: string) => {
+    if (adminAcceptPending.current) return;
+    const isCurrent = beginScopedRequest();
+    adminAcceptPending.current = true;
+    setAcceptingPartyTarget(partyId ?? "ALL");
+    try {
+      await dealService.acceptProposalAdmin(
+        contract.id,
+        proposalId,
+        partyId ? { party_id: partyId } : undefined,
+      );
+      if (!isCurrent()) return;
+      toast.success(
+        partyId
+          ? "Aceite registrado administrativamente para a parte."
+          : "Aceite registrado administrativamente. Proposta atualizada.",
+      );
+      onRefresh();
+    } catch (err: any) {
+      if (!isCurrent()) return;
+      const status = err?.response?.status;
+      if (status === 409) {
+        toast.error("Esta proposta não está mais pendente de aceite. Atualizando…");
+        onRefresh();
+      } else if (status === 403) {
+        toast.error("Você não tem permissão para registrar aceite administrativo.");
+      } else {
+        notifyApiError(err, { context: "Registrar aceite" });
+      }
+    } finally {
+      if (isCurrent()) {
+        adminAcceptPending.current = false;
+        setAcceptingPartyTarget(null);
+      }
+    }
+  };
+
   const proposals = dealDetails?.proposals || [];
   const allProposals = useMemo(() => {
     if (!optimisticProposal) return proposals;
@@ -196,7 +246,11 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
   const primaryCustomer = parties.find((p) => p.role === customerRole && p.is_primary);
   const primaryOwner = parties.find((p) => p.role === "owner" && p.is_primary);
   const acceptedBy = latestProposal?.accepted_by ?? [];
-  const isAcceptedBy = (partyId?: string) => !!partyId && acceptedBy.some((a) => a.party_id === partyId);
+  const getAcceptance = (partyId?: string) =>
+    partyId ? acceptedBy.find((a) => a.party_id === partyId) : undefined;
+  const isAcceptedBy = (partyId?: string) => Boolean(getAcceptance(partyId));
+  const proposalAcceptActionable =
+    latestProposal?.status === "SENT" || latestProposal?.status === "COUNTER_OFFER";
   const requiredParties = [primaryCustomer, primaryOwner].filter(Boolean) as any[];
   const allRequiredAccepted = requiredParties.length > 0 && requiredParties.every((p) => isAcceptedBy(p.id));
   const missingRequiredPrimaries = !!dealDetails?.parties && (!primaryCustomer || !primaryOwner);
@@ -315,27 +369,82 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
 
             {latestProposal && requiredParties.length > 0 && (
               <div className="mt-4 rounded-xl border border-border bg-muted/40 overflow-hidden">
-                <div className="px-3 py-2 border-b border-border flex items-center justify-between gap-2">
+                <div className="px-3 py-2 border-b border-border flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
                     <StatusDot tone={allRequiredAccepted ? "ok" : "warning"} />
                     <p className="text-micro font-bold text-foreground uppercase tracking-wide">Aceite das partes primárias</p>
                   </div>
-                  <StatusPill tone={allRequiredAccepted ? "ok" : "warning"}>
-                    {allRequiredAccepted ? "Unânime" : "Pendente"}
-                  </StatusPill>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {!allRequiredAccepted && proposalAcceptActionable && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={!canAcceptCounter || Boolean(acceptingPartyTarget)}
+                        loading={acceptingPartyTarget === "ALL"}
+                        loadingText="Aceitando…"
+                        title={
+                          canAcceptCounter
+                            ? "Registrar aceite administrativo de todas as partes pendentes"
+                            : "Sem permissão para registrar aceite administrativo"
+                        }
+                        onClick={() => handleAcceptProposalAdmin(latestProposal.id)}
+                        className="h-7 px-2.5 text-caption gap-1"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        Aceitar proposta
+                      </Button>
+                    )}
+                    <StatusPill tone={allRequiredAccepted ? "ok" : "warning"}>
+                      {allRequiredAccepted ? "Unânime" : "Pendente"}
+                    </StatusPill>
+                  </div>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-px bg-border">
-                  {requiredParties.map((p) => (
-                    <div key={p.id} className="flex items-center justify-between px-3 py-2 bg-card">
-                      <div className="min-w-0">
-                        <div className="text-caption font-bold text-foreground truncate">{p.name || p.email || p.id}</div>
-                        <div className="text-micro text-muted-foreground truncate">{ROLE_LABEL[p.role] ?? p.role}</div>
+                  {requiredParties.map((p) => {
+                    const acceptance = getAcceptance(p.id);
+                    const isAdminAcceptance = acceptance?.source === "admin_override";
+                    return (
+                      <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-card">
+                        <div className="min-w-0">
+                          <div className="text-caption font-bold text-foreground truncate">{p.name || p.email || p.id}</div>
+                          <div className="text-micro text-muted-foreground truncate">{ROLE_LABEL[p.role] ?? p.role}</div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {acceptance ? (
+                            <span title={isAdminAcceptance ? "Aceite registrado pela imobiliária" : "Aceite realizado pelo cliente no portal"}>
+                              <StatusPill tone="ok">
+                                {isAdminAcceptance ? "Aceito (admin)" : "Aceitou"}
+                              </StatusPill>
+                            </span>
+                          ) : (
+                            <>
+                              {proposalAcceptActionable && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  disabled={!canAcceptCounter || Boolean(acceptingPartyTarget)}
+                                  loading={acceptingPartyTarget === p.id}
+                                  loadingText="Salvando…"
+                                  title={
+                                    canAcceptCounter
+                                      ? `Registrar aceite de ${p.name || ROLE_LABEL[p.role] || "parte"}`
+                                      : "Sem permissão para registrar aceite administrativo"
+                                  }
+                                  onClick={() => handleAcceptProposalAdmin(latestProposal.id, p.id)}
+                                  className="h-6 px-2 text-caption text-primary hover:text-primary"
+                                >
+                                  Registrar aceite
+                                </Button>
+                              )}
+                              <StatusPill tone="warning">Aguardando</StatusPill>
+                            </>
+                          )}
+                        </div>
                       </div>
-                      <StatusPill tone={isAcceptedBy(p.id) ? "ok" : "warning"}>
-                        {isAcceptedBy(p.id) ? "Aceitou" : "Aguardando"}
-                      </StatusPill>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -343,6 +452,33 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
             {/* Em telas estreitas (≤360px) os dois botões não cabem lado a
                 lado: com `flex-1` fixo o "Histórico" passava da borda da tela.
                 Empilha abaixo de `xs`-like (sm) e mantém lado a lado no resto. */}
+            {isRentalDeal && (
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted/30 px-3.5 py-2.5">
+                <div className="min-w-0 flex items-start gap-2.5">
+                  <ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" />
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-foreground">
+                      {activeGuarantee
+                        ? formatGuaranteeTypeLabel(activeGuarantee.type, activeGuarantee.subtype)
+                        : "Garantia locatícia não selecionada"}
+                    </p>
+                    <p className="text-micro text-muted-foreground">
+                      {activeGuarantee
+                        ? `${formatGuaranteeStatusLabel(activeGuarantee.workflow_status)}${
+                            activeGuarantee.tenant_total_monthly_cents > 0
+                              ? ` · desembolso ${formatCurrencyBRL(activeGuarantee.tenant_total_monthly_cents / 100)}/mês`
+                              : ""
+                          }`
+                        : "Compare entrada, impacto mensal e renda mínima antes da análise."}
+                    </p>
+                  </div>
+                </div>
+                <Button size="sm" variant="outline" onClick={() => onGoToTab("condicoes", "garantia")} className="shrink-0">
+                  {activeGuarantee ? "Revisar garantia" : "Selecionar garantia"}
+                </Button>
+              </div>
+            )}
+
             <div className="mt-4 flex flex-col gap-2 sm:flex-row">
               <Button
                 onClick={() => setIsAdding(!isAdding)}
@@ -448,22 +584,6 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
           </div>
         </section>
       </div>
-
-      {/* Issue #420 — distribuição de comissão visível direto na aba de
-          Proposta para SALE. Read-only para corretor, editável para
-          admin/gestor via deals:write (gate dentro do componente). Para
-          RENT a comissão recorrente é gerida no rental_charge_config,
-          então só renderizamos no fluxo de venda. Lock derivado do
-          deal.status (CONVERTED/CANCELLED — mesmo predicado do backend
-          em deal.IsBrokerSplitLocked). */}
-      {dealDetails && dealDetails.type === "SALE" && (
-        <CommissionSplitCard
-          deal={dealDetails}
-          dealValue={dealDetails.value}
-          locked={dealDetails.status === "CONVERTED" || dealDetails.status === "CANCELLED"}
-          onUpdated={onRefresh}
-        />
-      )}
 
       {showHistory && (
         <section className="bg-card rounded-2xl border border-border shadow-sm overflow-hidden">

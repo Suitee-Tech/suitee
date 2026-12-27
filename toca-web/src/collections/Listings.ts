@@ -137,10 +137,13 @@ export const Listings: CollectionConfig = {
         },
         {
           name: 'propertyTax',
-          label: 'IPTU (R$)',
+          label: 'IPTU anual (R$/ano)',
           type: 'number',
           min: 0,
-          admin: { width: '25%' },
+          admin: {
+            width: '25%',
+            description: 'Valor anual; o pacote mensal estimado usa IPTU ÷ 12.',
+          },
         },
       ],
     },
@@ -250,6 +253,34 @@ export const Listings: CollectionConfig = {
       hasMany: true,
       admin: {
         description: 'Lista de itens, por exemplo Piscina, Academia, Elevador.',
+      },
+    },
+    {
+      name: 'acceptedGuarantees',
+      label: 'Garantias locatícias aceitas',
+      type: 'select',
+      hasMany: true,
+      options: [
+        { label: 'Garantia digital', value: 'GARANTIA_DIGITAL' },
+        { label: 'Seguro-fiança', value: 'SEGURO_FIANCA' },
+        { label: 'Título de capitalização', value: 'TITULO_CAPITALIZACAO' },
+        { label: 'Caução', value: 'CAUCAO' },
+        { label: 'Fiador', value: 'FIADOR' },
+        { label: 'Carta fiança bancária', value: 'CARTA_FIANCA_BANCARIA' },
+        { label: 'Cessão fiduciária de quotas', value: 'CESSAO_FIDUCIARIA' },
+        { label: 'Sem garantia (Art. 42)', value: 'SEM_GARANTIA' },
+      ],
+      admin: {
+        description: 'Modalidades aceitas para locação (vazio = todas as habilitadas pela imobiliária).',
+      },
+    },
+    {
+      name: 'guaranteeNotes',
+      label: 'Observações sobre garantias',
+      type: 'textarea',
+      maxLength: 500,
+      admin: {
+        description: 'Condições adicionais ou orientações sobre as garantias aceitas (máx. 500 caracteres).',
       },
     },
     {

@@ -132,6 +132,7 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 	}
 	approvalPolicyService := service.NewApprovalPolicyService(tenantSettingsRepo)
 	analysisPolicyService := service.NewAnalysisPolicyService(tenantSettingsRepo)
+	guaranteePolicyService := service.NewGuaranteePolicyService(tenantSettingsRepo).WithEventBus(eventBus)
 	securityPolicyService := service.NewSecurityPolicyService(tenantSettingsRepo)
 	authService.WithSecurityPolicyService(securityPolicyService)
 	mfaService := service.NewMFAService(authService, credentialServiceRepo, accountRepo, accountServiceRepo, securityPolicyService, rdb, eventBus)
@@ -188,6 +189,12 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 		cfg,
 	)
 
+	// Permission provider — Core fica em outro serviço, falamos com ele
+	// via HTTP. Cache interno do CorePermissionProvider lida com a
+	// latência. Issue #470: necessário pro gate de /audit-trail e
+	// redação de secret_ref em /settings/guarantee-policy.
+	permissionProvider := pkgAuth.NewCorePermissionProvider(clients.NewCoreClient())
+
 	// Handlers
 	authHandler := handlers.NewAuthHandler(authService, regService, companyService, invitationService, prefsService, passwordService, cfg)
 	settingsHandler := handlers.NewSettingsHandler(authService, prefsService, passwordService)
@@ -195,16 +202,12 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 	auditHandler := handlers.NewAuditHandler()
 	approvalPolicyHandler := handlers.NewApprovalPolicyHandler(approvalPolicyService)
 	analysisPolicyHandler := handlers.NewAnalysisPolicyHandler(analysisPolicyService)
+	guaranteePolicyHandler := handlers.NewGuaranteePolicyHandler(guaranteePolicyService).WithPermissionProvider(permissionProvider)
 	securityPolicyHandler := handlers.NewSecurityPolicyHandler(securityPolicyService)
 	mfaHandler := handlers.NewMFAHandler(mfaService, authHandler)
 	// LGPD handler — Issue #475 (Art. 9 direito de acesso). #476 (Art. 18
 	// direito ao esquecimento) virá em PR separado.
 	lgpdHandler := handlers.NewLGPDHandler(authService, prefsService, cfg)
-
-	// Permission provider — Core fica em outro serviço, falamos com ele
-	// via HTTP. Cache interno do CorePermissionProvider lida com a
-	// latência. Issue #470: necessário pro gate de /audit-trail.
-	permissionProvider := pkgAuth.NewCorePermissionProvider(clients.NewCoreClient())
 
 	// API Versioning
 	v1 := r.Group("/api/v1")
@@ -260,6 +263,7 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 			// e vínculo de tenant quando a chave nomeada declara `nome:chave[:tenants]`.
 			auth.GET("/internal/tenants/:tenant_id/approval-policy", pkgAuth.RequireInternalKey(), approvalPolicyHandler.GetInternal)
 			auth.GET("/internal/tenants/:tenant_id/analysis-policy", pkgAuth.RequireInternalKey(), analysisPolicyHandler.GetInternal)
+			auth.GET("/internal/tenants/:tenant_id/guarantee-policy", pkgAuth.RequireInternalKey(), guaranteePolicyHandler.GetInternal)
 
 			auth.POST("/internal/accounts/ensure-client", pkgAuth.RequireInternalKey(), authHandler.EnsureClientAccount)
 
@@ -394,6 +398,8 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 			settings.PUT("/analysis-policy", pkgAuth.RequirePermission(permissionProvider, "settings:manage_general"), analysisPolicyHandler.UpdateCurrent)
 			settings.PUT("/analysis-policy/sale", pkgAuth.RequirePermission(permissionProvider, "settings:manage_sale_analysis"), analysisPolicyHandler.UpdateSale)
 			settings.PUT("/analysis-policy/rent", pkgAuth.RequirePermission(permissionProvider, "settings:manage_rent_analysis"), analysisPolicyHandler.UpdateRent)
+			settings.GET("/guarantee-policy", guaranteePolicyHandler.GetCurrent)
+			settings.PUT("/guarantee-policy", pkgAuth.RequirePermission(permissionProvider, "settings:manage_rent_analysis"), guaranteePolicyHandler.UpdateCurrent)
 			settings.GET("/security-policy", securityPolicyHandler.GetCurrent)
 			settings.PUT("/security-policy", pkgAuth.RequirePermission(permissionProvider, "settings:manage_general"), securityPolicyHandler.UpdateCurrent)
 		}

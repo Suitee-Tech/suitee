@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "../../ui/dialog";
 import { Button } from "../../ui/button";
+import { DatePicker } from "../../ui/date-picker";
 import { NativeSelect } from "../../ui/native-select";
 
 export type SignerFormValues = {
@@ -123,11 +124,12 @@ export function SignerFormModal({
             />
           </Field>
           <Field label="Nascimento (opcional)">
-            <input
-              type="date"
+            <DatePicker
+              aria-label="Nascimento"
               value={values.birthday ?? ""}
-              onChange={(e) => set("birthday", e.target.value)}
-              className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+              onChange={(next) => set("birthday", next)}
+              startYear={1900}
+              clearable
             />
           </Field>
           {mode === "add" && (

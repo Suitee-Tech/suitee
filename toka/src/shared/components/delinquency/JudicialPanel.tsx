@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 import { Gavel, Plus, Trash2 } from 'lucide-react';
 import { ExpandableSidePanel } from '../ExpandableSidePanel';
 import { Button } from '../../ui/button';
+import { DatePicker } from '../../ui/date-picker';
 import { MoneyInput } from '../../ui/money-input';
 import {
   collectionService,
@@ -356,12 +357,11 @@ export function JudicialPanel({
             <label className={LABEL_CLASS} htmlFor="judicial-next-hearing">
               Data da Audiência
             </label>
-            <input
+            <DatePicker
               id="judicial-next-hearing"
-              type="date"
               value={nextHearing}
-              onChange={(event) => setNextHearing(event.target.value)}
-              className={FIELD_CLASS}
+              onChange={setNextHearing}
+              clearable
             />
           </div>
           <div className="sm:col-span-2">
@@ -409,12 +409,11 @@ export function JudicialPanel({
                 <label className={LABEL_CLASS} htmlFor="judicial-decided-at">
                   Data da Decisão *
                 </label>
-                <input
+                <DatePicker
                   id="judicial-decided-at"
-                  type="date"
                   value={decidedAt}
-                  onChange={(event) => setDecidedAt(event.target.value)}
-                  className={FIELD_CLASS}
+                  onChange={setDecidedAt}
+                  required
                 />
               </div>
 

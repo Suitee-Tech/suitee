@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PropertyModal } from "./PropertyModal";
@@ -11,6 +11,8 @@ const mocks = vi.hoisted(() => ({
   uploadDocument: vi.fn(),
   getByEntity: vi.fn(),
   deleteDocument: vi.fn(),
+  syncBrokers: vi.fn(),
+  refreshBrokers: vi.fn(),
 }));
 
 vi.mock("../context/PropertiesContext", () => ({
@@ -26,7 +28,12 @@ vi.mock("../context/LeadsContext", () => ({
 }));
 
 vi.mock("../context/AgentsContext", () => ({
-  useAgentsContext: () => ({ agents: [] }),
+  useAgentsContext: () => ({
+    agents: [],
+    registeredBrokers: [],
+    syncBrokers: mocks.syncBrokers,
+    refreshBrokers: mocks.refreshBrokers,
+  }),
 }));
 
 vi.mock("../context/AuthContext", () => ({
@@ -76,6 +83,8 @@ beforeEach(() => {
   mocks.uploadDocument.mockReset();
   mocks.getByEntity.mockReset();
   mocks.deleteDocument.mockReset();
+  mocks.syncBrokers.mockReset().mockResolvedValue(undefined);
+  mocks.refreshBrokers.mockReset().mockResolvedValue(undefined);
 });
 
 afterEach(() => {
@@ -238,5 +247,99 @@ describe("PropertyModal — registro em cartório e documentos do imóvel", () =
     );
     await waitFor(() => expect(mocks.uploadDocument).toHaveBeenCalledOnce());
     expect(mocks.deleteDocument).toHaveBeenCalledWith("doc-existing-1");
+  });
+
+  it("exibe labels completos de garantias ao marcar Locação e envia seleção e observações", async () => {
+    const user = userEvent.setup();
+    mocks.addProperty.mockResolvedValue({
+      id: "prop-rent-1",
+      title: "Apartamento Locação",
+    });
+
+    const { container } = renderModal();
+    fillRequiredFields(container);
+
+    await user.click(screen.getByRole("checkbox", { name: "Locação" }));
+
+    expect(screen.getByText("Condomínio (R$/mês)")).toBeInTheDocument();
+    expect(screen.getByText("Garantias locatícias aceitas neste imóvel")).toBeInTheDocument();
+    expect(screen.getByText(/Art\. 37 da Lei nº 8\.245\/1991/i)).toBeInTheDocument();
+    expect(screen.getByText(/Seguro-incêndio/i)).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: /Título de capitalização/i, pressed: false }),
+    );
+    await user.type(
+      screen.getByLabelText(/Observações sobre garantias/i),
+      "Capitalização equivalente a 6x o pacote.",
+    );
+
+    await user.click(screen.getByRole("button", { name: "Criar Imóvel" }));
+
+    await waitFor(() => expect(mocks.addProperty).toHaveBeenCalledOnce());
+    expect(mocks.addProperty).toHaveBeenCalledWith(
+      expect.objectContaining({
+        acceptedGuarantees: ["TITULO_CAPITALIZACAO"],
+        guaranteeNotes: "Capitalização equivalente a 6x o pacote.",
+      }),
+    );
+  });
+
+  it("mostra orientação quando não há corretores, exibe erro inline em linha vazia e alerta ID inválido", async () => {
+    const user = userEvent.setup();
+    const { container } = renderModal({
+      id: "prop-stale-broker",
+      title: "Sala Comercial Centro",
+      address: {
+        street: "Rua XV",
+        number: "10",
+        neighborhood: "Centro",
+        city: "Curitiba",
+        state: "Paraná",
+        stateCode: "PR",
+        postalCode: "80020000",
+        country: "Brasil",
+        countryCode: "BR",
+      },
+      price: 500000,
+      type: "Comercial",
+      status: "Disponível",
+      beds: 0,
+      baths: 1,
+      area: 45,
+      image: "",
+      images: [],
+      videos: [],
+      capturingBrokers: [{ id: "deadbeef-1234-5678", role: "captador" }],
+    });
+
+    expect(
+      screen.getByText(/Nenhum corretor cadastrado ou ativo nesta imobiliária ainda/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Corretor não encontrado na equipe \(deadbeef\)/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Este vínculo não existe mais na equipe ativa/i),
+    ).toBeInTheDocument();
+
+    // Sincronizar equipe aciona sync + refresh
+    await user.click(screen.getByRole("button", { name: "Sincronizar equipe" }));
+    await waitFor(() => expect(mocks.syncBrokers).toHaveBeenCalledOnce());
+    expect(mocks.refreshBrokers).toHaveBeenCalledOnce();
+
+    // Remove o vínculo inválido, adiciona linha vazia dentro de "Corretores Captadores" e tenta salvar → erro inline visível
+    await user.click(screen.getByRole("button", { name: "Remover corretor captador" }));
+    const brokersSection = screen.getByText(/Corretores Captadores/i).closest("div")!.parentElement!;
+    await user.click(within(brokersSection).getByRole("button", { name: "Adicionar" }));
+    expect(container.querySelector('input[name="capturingBrokers.0.id"]')).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "Salvar Alterações" }));
+
+    await waitFor(() =>
+      expect(
+        screen.getByText("Selecione um corretor válido ou remova esta linha."),
+      ).toBeInTheDocument(),
+    );
+    expect(mocks.updateProperty).not.toHaveBeenCalled();
   });
 });

@@ -101,6 +101,7 @@ var toolReadPermissions = map[string][]string{
 	// esteira e agenda
 	"search_deals":        {"deals:read"},
 	"get_deal_by_id":      {"deals:read"},
+	"get_deal_guarantee":  {"deals:read"},
 	"get_deals_pipeline":  {"deals:read"},
 	"get_calendar_events": {"deals:read"},
 	"search_appointments": {"deals:read"},

@@ -1,5 +1,6 @@
 import api, { unwrapApiData } from './api';
 import type { AnalysisPolicyDTO, AnalysisPolicyRules, AnalysisRoleRules } from '../documents/analysisPolicy';
+import type { GuaranteePolicy } from './guarantee.service';
 
 // --- User & Profile Types ---
 
@@ -568,6 +569,18 @@ export const settingsService = {
     rules: AnalysisRoleRules;
   }): Promise<AnalysisPolicyDTO> => {
     const response = await api.put('/settings/analysis-policy/rent', payload);
+    return unwrapApiData(response);
+  },
+
+  getGuaranteePolicy: async (): Promise<GuaranteePolicy> => {
+    const response = await api.get('/settings/guarantee-policy');
+    return unwrapApiData(response);
+  },
+
+  updateGuaranteePolicy: async (
+    payload: Partial<GuaranteePolicy> & { expected_revision?: number },
+  ): Promise<GuaranteePolicy> => {
+    const response = await api.put('/settings/guarantee-policy', payload);
     return unwrapApiData(response);
   },
 };

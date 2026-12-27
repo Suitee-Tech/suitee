@@ -301,15 +301,18 @@ func ValidateCNJ(s string) bool {
 type GuaranteeType string
 
 const (
-	GuaranteeTypeSeguroFianca GuaranteeType = "SEGURO_FIANCA"
-	GuaranteeTypeFiador       GuaranteeType = "FIADOR"
-	GuaranteeTypeCaucao       GuaranteeType = "CAUCAO"
+	GuaranteeTypeSeguroFianca          GuaranteeType = "SEGURO_FIANCA"
+	GuaranteeTypeFiador                GuaranteeType = "FIADOR"
+	GuaranteeTypeCaucao                GuaranteeType = "CAUCAO"
+	GuaranteeTypeCessaoFiduciariaFundo GuaranteeType = "CESSAO_FIDUCIARIA_FUNDO"
+	GuaranteeTypeSemGarantia           GuaranteeType = "SEM_GARANTIA"
 )
 
 // ValidGuaranteeType reporta se t é uma modalidade de garantia conhecida.
 func ValidGuaranteeType(t GuaranteeType) bool {
 	switch t {
-	case GuaranteeTypeSeguroFianca, GuaranteeTypeFiador, GuaranteeTypeCaucao:
+	case GuaranteeTypeSeguroFianca, GuaranteeTypeFiador, GuaranteeTypeCaucao,
+		GuaranteeTypeCessaoFiduciariaFundo, GuaranteeTypeSemGarantia:
 		return true
 	}
 	return false
@@ -360,8 +363,10 @@ func (s GuaranteeActivationStatus) PodeReceberIndenizacao() bool {
 // disparado quando a inadimplência ultrapassa o limite (#447). Relação
 // 1:1 com a Collection; embutido no metadata JSONB, sem tabela própria.
 type GuaranteeActivation struct {
-	Type   GuaranteeType             `json:"type" bson:"type"`
-	Amount float64                   `json:"amount" bson:"amount"` // valor acionado
+	Type         GuaranteeType             `json:"type" bson:"type"`
+	Subtype      string                    `json:"subtype,omitempty" bson:"subtype,omitempty"`
+	ProviderCode string                    `json:"provider_code,omitempty" bson:"provider_code,omitempty"`
+	Amount       float64                   `json:"amount" bson:"amount"` // valor acionado
 	Reason string                    `json:"reason,omitempty" bson:"reason,omitempty"`
 	Status GuaranteeActivationStatus `json:"status" bson:"status"`
 	// InsurerName / InsurerProtocol / InsurerResponse — preenchidos
