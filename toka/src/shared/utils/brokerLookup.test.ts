@@ -19,8 +19,7 @@ describe("resolveBrokersByIds", () => {
     vi.clearAllMocks();
   });
 
-  it("faz fallback para GET /brokers quando GET /brokers/:id retorna 403", async () => {
-    mocks.getById.mockRejectedValue({ response: { status: 403 } });
+  it("resolve via GET /brokers sem disparar GET /brokers/:id para IDs ausentes", async () => {
     mocks.getAll.mockResolvedValue({
       data: {
         data: [
@@ -34,9 +33,30 @@ describe("resolveBrokersByIds", () => {
       },
     });
 
-    const out = await resolveBrokersByIds(["b-1"]);
+    const out = await resolveBrokersByIds(["b-1", "missing-user-id"]);
     expect(mocks.getAll).toHaveBeenCalledTimes(1);
+    expect(mocks.getById).not.toHaveBeenCalled();
     expect(out["b-1"]?.phone).toBe("11992827347");
     expect(out["b-1"]?.creci).toBe("CRECI-SP 333333-F");
+    expect(out["missing-user-id"]).toBeUndefined();
+  });
+
+  it("faz fallback para GET /brokers/:id quando GET /brokers falha", async () => {
+    mocks.getAll.mockRejectedValue({ response: { status: 403 } });
+    mocks.getById.mockResolvedValue({
+      data: {
+        data: {
+          id: "b-2",
+          name: "Ana Corretora",
+          phone: "11999999999",
+          creci: "CRECI-SP 123456-F",
+        },
+      },
+    });
+
+    const out = await resolveBrokersByIds(["b-2"]);
+    expect(mocks.getAll).toHaveBeenCalledTimes(1);
+    expect(mocks.getById).toHaveBeenCalledWith("b-2");
+    expect(out["b-2"]?.name).toBe("Ana Corretora");
   });
 });

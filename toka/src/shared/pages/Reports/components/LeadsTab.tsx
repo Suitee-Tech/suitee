@@ -17,6 +17,7 @@ import { ReportKPICard } from "../../../components/reports/ReportKPICard";
 import { ChartCard } from "../../../components/reports/ChartCard";
 import { ComparisonIndicator } from "../../../components/reports/ComparisonIndicator";
 import { COLORS, PIE_COLORS, currency, pct } from "../helpers";
+import { formatCompactAxisTick } from "../../../utils/format";
 import { RC } from "./RC";
 import { ResponsiveTable } from "../../../ui/responsive-table";
 
@@ -158,7 +159,7 @@ export function LeadsTab({ analytics, prevAnalytics, showComparison, leadFunnelD
             className="cursor-pointer"
           >
             <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" horizontal={false} />
-            <XAxis type="number" tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} tickFormatter={(v) => `${(v / 1000).toFixed(0)}k`} />
+            <XAxis type="number" tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} tickFormatter={formatCompactAxisTick} />
             <YAxis dataKey="stage" type="category" tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} width={110} />
             <Tooltip
               contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }}

@@ -8,6 +8,7 @@ import type { Agent } from "../../types/agent";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "../../ui/sheet";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
+import { DatePicker } from "../../ui/date-picker";
 import { MoneyInput } from "../../ui/money-input";
 import { SearchableSelect } from "../../ui/searchable-select";
 import { transactionService, type PayerKind } from "../../services/transaction.service";
@@ -238,7 +239,7 @@ export function NovaTransacaoModal({
             </div>
             <div className="min-w-0 min-h-[76px]">
               <label htmlFor={dateId} className="mb-1 block text-xs font-bold text-foreground">Data do fato gerador *</label>
-              <Input id={dateId} type="date" value={date} onChange={(e) => setDate(e.target.value)} className="w-full min-w-0" />
+              <DatePicker id={dateId} value={date} onChange={setDate} className="w-full min-w-0" />
               <p className="mt-1 text-caption text-muted-foreground">Quando a receita ou despesa passou a existir.</p>
             </div>
           </div>
@@ -315,7 +316,7 @@ export function NovaTransacaoModal({
           <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
             <div className="min-w-0 min-h-[76px]">
               <label htmlFor={dueDateId} className="mb-1 block text-xs font-bold text-foreground">Vencimento</label>
-              <Input id={dueDateId} type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className="w-full min-w-0" />
+              <DatePicker id={dueDateId} value={dueDate} onChange={setDueDate} clearable className="w-full min-w-0" />
               <p className="mt-1 text-caption text-muted-foreground">Prazo esperado para receber ou pagar.</p>
             </div>
             <div className="min-w-0 min-h-[76px]">

@@ -12,6 +12,7 @@ import { clsx } from "clsx";
 import { toast } from "sonner";
 
 import type { Contract } from "../../contracts/types";
+import type { Lead } from "../../data";
 import type { Transaction } from "../../types/transaction";
 import type { OwnerTransfer } from "../../services/transfer.service";
 import type { ExportConfig } from "../../components/ExportReportModal";
@@ -32,6 +33,7 @@ import type { FinanceAuditSelection, FinanceConfirmOptions } from "./sectionType
 type RepassesSectionProps = {
  transfers: OwnerTransfer[];
  contracts: Contract[];
+ leads?: Lead[];
  transactions: Transaction[];
  focusMode: boolean;
  loadingInvoices: boolean;
@@ -63,9 +65,61 @@ const legacyRepassePriority = (status: string): number => {
  return 0;
 };
 
+const OWNER_SIGNATORY_ROLES = new Set([
+ "locador",
+ "proprietario",
+ "vendedor",
+ "owner",
+ "landlord",
+ "seller",
+]);
+
+function normalizePartyRole(role?: string): string {
+ return String(role ?? "")
+  .normalize("NFD")
+  .replace(/[\u0300-\u036f]/g, "")
+  .trim()
+  .toLowerCase();
+}
+
+function resolveTransferBeneficiary(
+ contract: Contract | undefined,
+ flow: "sale" | "rent" | null,
+ ownerId?: string,
+ leads?: Lead[],
+): { label: string; fallback: string } {
+ const normalizedOwnerId = ownerId?.trim();
+ if (normalizedOwnerId && leads?.length) {
+  const ownerLead = leads.find((lead) => lead.id === normalizedOwnerId);
+  const leadName = ownerLead?.name?.trim();
+  if (leadName) return { label: leadName, fallback: leadName };
+ }
+
+ const ownerSignatory = contract?.signatories?.find(
+  (sig) => OWNER_SIGNATORY_ROLES.has(normalizePartyRole(sig.role)) && sig.name?.trim(),
+ );
+ if (ownerSignatory?.name?.trim()) {
+  const name = ownerSignatory.name.trim();
+  return { label: name, fallback: name };
+ }
+
+ const isRent = flow === "rent" || ["locacao", "rent"].includes(normalizePartyRole(contract?.type));
+ if (!isRent && contract?.client?.trim()) {
+  const clientName = contract.client.trim();
+  return { label: clientName, fallback: clientName };
+ }
+
+ if (normalizedOwnerId) {
+  return { label: `Proprietário (${normalizedOwnerId.slice(0, 8)})`, fallback: `Proprietário (${normalizedOwnerId.slice(0, 8)})` };
+ }
+
+ return { label: "Proprietário não identificado", fallback: "Proprietário não identificado" };
+}
+
 export function RepassesSection({
  transfers,
  contracts,
+ leads,
  transactions,
  focusMode,
  loadingInvoices,
@@ -89,6 +143,7 @@ export function RepassesSection({
  const contract = contracts.find(c => c.id === tr.contract_id);
  const presentation = getOwnerTransferPresentation(tr);
  const origin = getOwnerTransferOrigin(tr, contract?.type);
+ const beneficiary = resolveTransferBeneficiary(contract, origin.flow, tr.owner_id, leads);
  const mappedStatus = presentation.status === 'Processado'
   ? 'Concluído'
   : presentation.status === 'Cancelado'
@@ -98,7 +153,7 @@ export function RepassesSection({
  id: tr.id,
  type: 'repasse',
  categoria: 'Repasse',
- prop: contract?.client || tr.owner_id || 'Proprietário',
+ prop: beneficiary.label,
  imovel: contract?.property_title || tr.property_id || 'Imóvel',
  modalidade: origin.label,
  origem: origin.source,
@@ -112,7 +167,7 @@ export function RepassesSection({
    : tr.admin_fee_amount + tr.maintenance_deductions + tr.other_deductions,
  liquido: tr.net_amount,
  data: tr.processed_at ? formatISODateBR(tr.processed_at) : (mappedStatus === 'Concluído' ? formatISODateBR(tr.updated_at) : '-'),
- _beneficiaryLabel: contract?.client || tr.owner_id || 'Proprietário não identificado',
+ _beneficiaryLabel: beneficiary.fallback,
  _beneficiaryKind: 'Proprietário',
  _expectedDueAt: undefined,
  _settledAt: tr.processed_at,
@@ -140,24 +195,26 @@ export function RepassesSection({
  const taxa = (tx as any).adminFee || (valorBruto - valorLiquido);
  const canonicalStatus = normalizeStatus('transaction', tx.status);
  const legacyStatus = 'A apurar';
+ const legacyOrigin = getOwnerTransferOrigin({}, contract?.type);
+ const legacyBeneficiary = resolveTransferBeneficiary(contract, legacyOrigin.flow, (tx as any).ownerId || (tx as any).owner_id, leads);
 
  return {
  id: tx.id,
  type: 'repasse',
  categoria: 'Repasse legado',
- prop: contract?.client || 'Proprietário não identificado',
+ prop: legacyBeneficiary.label,
  imovel: contract?.property_title || 'Imóvel avulso',
- modalidade: getOwnerTransferOrigin({}, contract?.type).label,
+ modalidade: legacyOrigin.label,
  origem: 'Origem a apurar',
  geracao: 'Legado',
- _flow: getOwnerTransferOrigin({}, contract?.type).flow,
+ _flow: legacyOrigin.flow,
  _automatic: false,
  periodo: formatCompetencia((tx as any).month || tx.date.substring(0, 7)),
  aluguel: valorBruto,
  taxa: taxa,
  liquido: valorLiquido,
  data: canonicalStatus === 'pago' ? formatISODateBR(((tx as any).paymentDate || tx.date)) : '-',
- _beneficiaryLabel: contract?.client || 'Proprietário não identificado',
+ _beneficiaryLabel: legacyBeneficiary.fallback,
  _beneficiaryKind: 'Proprietário',
  _expectedDueAt: (tx as any).dueDate || (tx as any).due_date,
  _settledAt: canonicalStatus === 'pago' ? ((tx as any).paymentDate || tx.date) : undefined,

@@ -63,7 +63,7 @@ export function FinanceKpiCard({
         <Icon className="h-4.5 w-4.5 sm:h-5 sm:w-5" aria-hidden="true" />
       </div>
       <div className="min-w-0 flex-1">
-        <p className="text-xs font-medium text-muted-foreground truncate">{label}</p>
+        <p className="text-xs font-medium leading-tight text-muted-foreground">{label}</p>
         <MetricValue
           as={ValueTag}
           value={value}
@@ -72,7 +72,7 @@ export function FinanceKpiCard({
           className={emphasizeValue ? VALUE_TONES[tone] : "text-foreground"}
         />
         {subtitle && (
-          <p className="mt-0.5 text-caption text-muted-foreground truncate">{subtitle}</p>
+          <p className="mt-0.5 text-caption leading-snug text-muted-foreground break-words">{subtitle}</p>
         )}
       </div>
     </>

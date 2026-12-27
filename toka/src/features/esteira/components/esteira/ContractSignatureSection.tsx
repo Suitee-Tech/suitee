@@ -1,8 +1,10 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { AlertCircle, AlertTriangle, Check, CheckCircle2, ChevronsUpDown, Clock, Crown, Download, FileSignature, FileText, Loader2, Plus, Send, ShieldCheck, User, UserPlus, X } from "lucide-react";
 import { NativeSelect } from "../../../../shared/ui/native-select";
 import { clsx } from "clsx";
 import { useNavigate } from "react-router";
+import { toast } from "sonner";
+import { notifyApiError } from "../../../../shared/services/errorToast";
 
 import type { Contract, SignatureEnvelopeSigner } from "../../../../shared/contracts/types";
 import { SignerFormModal } from "../../../../shared/components/signature/SignerFormModal";
@@ -114,6 +116,24 @@ export function ContractSignatureSection({
   const navigate = useNavigate();
   const { hasFeature } = useSubscriptionAccess();
   const hasClientPortal = hasFeature("client_portal");
+  const [invitingSignerId, setInvitingSignerId] = useState<string | null>(null);
+  const [invitedSignerIds, setInvitedSignerIds] = useState<Set<string>>(() => new Set());
+
+  const handleInviteSigner = async (signer: Signer) => {
+    if (!dealDetails?.id || invitingSignerId) return;
+    setInvitingSignerId(signer.id);
+    try {
+      await inviteSigner(dealDetails.id, signer.id);
+      setInvitedSignerIds((prev) => new Set(prev).add(signer.id));
+      toast.success("Convite para o portal enviado", {
+        description: signer.email || signer.name,
+      });
+    } catch (err) {
+      notifyApiError(err, { context: "Enviar convite para o portal" });
+    } finally {
+      setInvitingSignerId(null);
+    }
+  };
   const {
     envelope,
     reconcileBusy,
@@ -659,11 +679,18 @@ export function ContractSignatureSection({
                                   type="button"
                                   variant="outline"
                                   size="sm"
-                                  disabled={!canInvite}
-                                  onClick={() => hasClientPortal ? inviteSigner(dealDetails!.id, signer.id) : navigate("/assinatura")}
+                                  disabled={!canInvite || invitingSignerId === signer.id}
+                                  loading={invitingSignerId === signer.id}
+                                  onClick={() => hasClientPortal ? void handleInviteSigner(signer) : navigate("/assinatura")}
                                   className="border-status-info/30 bg-status-info-soft text-xs font-bold text-status-info hover:bg-status-info-soft hover:text-status-info"
                                 >
-                                  {hasClientPortal ? "Convidar portal" : <><Crown className="mr-1 size-3" />Portal Pro</>}
+                                  {!hasClientPortal ? (
+                                    <><Crown className="mr-1 size-3" />Portal Pro</>
+                                  ) : invitedSignerIds.has(signer.id) ? (
+                                    <><Check className="mr-1 size-3" />Convite enviado</>
+                                  ) : (
+                                    "Convidar portal"
+                                  )}
                                 </Button>
                               </div>
                             </div>

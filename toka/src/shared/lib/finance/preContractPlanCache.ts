@@ -22,6 +22,8 @@ export interface CachedRentalPreContractPlan {
   defaultDueDay: number;
   /** Prazo do contrato em meses — dirige o término (padrão 30). */
   termMonths: number;
+  /** Override opcional da taxa de administração (%) somente para este contrato. */
+  adminFeePct?: number;
 }
 
 /** Chave do rascunho do plano de locação para um negócio. */

@@ -16,6 +16,7 @@ import {
 } from "../../../../../shared/lib/guaranteePricing";
 import { formatGuaranteeTypeLabel } from "../../../../../shared/components/contracts/ContractGuaranteeCard";
 import { Button } from "../../../../../shared/ui/button";
+import { DatePicker } from "../../../../../shared/ui/date-picker";
 import { MoneyInput } from "../../../../../shared/ui/money-input";
 import { NativeSelect } from "../../../../../shared/ui/native-select";
 import { formatCurrencyBRL } from "../../../../../shared/utils/format";
@@ -126,7 +127,7 @@ export function GuaranteeModalityFields(props: GuaranteeModalityFieldsProps) {
       <div className="rounded-xl border border-border bg-muted/25 p-4 space-y-4">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {selectedType === "CAUCAO" && (
-            <div className="sm:col-span-2 lg:col-span-1">
+            <div className="min-w-0 sm:col-span-2 lg:col-span-1">
               <label htmlFor="guarantee-subtype" className="mb-1 block text-xs font-medium text-muted-foreground">
                 Subtipo da caução
               </label>
@@ -135,6 +136,7 @@ export function GuaranteeModalityFields(props: GuaranteeModalityFieldsProps) {
                 value={subtype}
                 onChange={(e) => props.onChangeSubtype(e.target.value as GuaranteeSubtype)}
                 disabled={!canWrite}
+                className="w-full min-w-0 truncate"
               >
                 {GUARANTEE_SUBTYPE_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -146,13 +148,14 @@ export function GuaranteeModalityFields(props: GuaranteeModalityFieldsProps) {
           )}
 
           {selectedCatalog?.supportsMonthlyInstallment && (
-            <div>
+            <div className="min-w-0">
               <label htmlFor="guarantee-billing-channel" className="mb-1 block text-xs font-medium text-muted-foreground">
                 Canal de cobrança
               </label>
               <NativeSelect
                 id="guarantee-billing-channel"
                 value={billingChannel}
+                className="w-full min-w-0 truncate"
                 onChange={(e) => {
                   const next = e.target.value as GuaranteeBillingChannel;
                   props.onChangeBillingChannel(next);
@@ -335,26 +338,24 @@ export function GuaranteeModalityFields(props: GuaranteeModalityFieldsProps) {
                 <label htmlFor="guarantee-valid-from" className="mb-1 block text-xs font-medium text-muted-foreground">
                   Início da vigência
                 </label>
-                <input
+                <DatePicker
                   id="guarantee-valid-from"
-                  type="date"
                   value={props.validFrom}
-                  onChange={(e) => props.onChangeValidFrom(e.target.value)}
+                  onChange={props.onChangeValidFrom}
                   disabled={!canWrite}
-                  className="w-full rounded-lg border border-border bg-card px-3 py-2 text-sm"
+                  clearable
                 />
               </div>
               <div>
                 <label htmlFor="guarantee-valid-until" className="mb-1 block text-xs font-medium text-muted-foreground">
                   Fim da vigência
                 </label>
-                <input
+                <DatePicker
                   id="guarantee-valid-until"
-                  type="date"
                   value={props.validUntil}
-                  onChange={(e) => props.onChangeValidUntil(e.target.value)}
+                  onChange={props.onChangeValidUntil}
                   disabled={!canWrite}
-                  className="w-full rounded-lg border border-border bg-card px-3 py-2 text-sm"
+                  clearable
                 />
               </div>
             </>

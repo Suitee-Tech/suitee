@@ -18,6 +18,7 @@ import {
   getSpouseInheritanceInfo,
   resolvePartyCriterionRequirement,
 } from "../../../../shared/documents/analysisPolicy";
+import type { NavigateEsteiraTab } from "./tabs";
 import { useAnalysisPolicy } from "../../../../shared/hooks/useAnalysisPolicy";
 import { useDealGuarantee } from "../../../../shared/hooks/useDealGuarantee";
 import { formatGuaranteeTypeLabel } from "../../../../shared/components/contracts/ContractGuaranteeCard";
@@ -133,7 +134,7 @@ export function MultiPartyAnalysis({
     criterion: AnalysisCriterion,
     status: DueDiligenceCriterionStatus,
   ) => Promise<void>;
-  onGoToTab?: (tab: "proposta" | "partes" | "documentacao" | "analise" | "contrato" | "financeiro") => void;
+  onGoToTab?: NavigateEsteiraTab;
   onOpenParameters?: () => void;
 }) {
   const analysisTenantId = useOptionalAuth()?.user?.current_company_id ?? dealDetails.tenant_id ?? "no-tenant";
@@ -897,7 +898,7 @@ export function MultiPartyAnalysis({
               <Button type="button" size="sm" variant="outline" onClick={() => onGoToTab("partes")}>
                 Adicionar proponente
               </Button>
-              <Button type="button" size="sm" variant="outline" onClick={() => onGoToTab("contrato")}>
+              <Button type="button" size="sm" variant="outline" onClick={() => onGoToTab("condicoes", "garantia")}>
                 Revisar modalidade de garantia
               </Button>
             </div>

@@ -20,6 +20,10 @@ type paymentAllocationSettings interface {
 	Get(ctx context.Context, tenantID string) (*tenant_financial_settings.Settings, error)
 }
 
+type rentalAdminFeeConfigLookup interface {
+	GetByContractID(ctx context.Context, tenantID, contractID string) (*rental_charge_config.RentalChargeConfig, error)
+}
+
 // EconomicAllocationService materializes the economic destination of every
 // cent received for an itemized charge. It deliberately has no repository of
 // its own: allocations stay append-only inside Charge.Payments and therefore
@@ -27,6 +31,7 @@ type paymentAllocationSettings interface {
 type EconomicAllocationService struct {
 	settings       paymentAllocationSettings
 	intermediation rentalIntermediationAllocator
+	rentalConfigs  rentalAdminFeeConfigLookup
 }
 
 type rentalIntermediationAllocator interface {
@@ -44,6 +49,14 @@ func NewEconomicAllocationService(settings paymentAllocationSettings) *EconomicA
 
 func (s *EconomicAllocationService) WithRentalIntermediation(intermediation rentalIntermediationAllocator) *EconomicAllocationService {
 	s.intermediation = intermediation
+	return s
+}
+
+// WithRentalConfigLookup lets explicit 0% (or frozen) contract-level admin fees
+// take precedence over tenant defaults when allocating rental_base payments
+// without an explicit admin_fee line item.
+func (s *EconomicAllocationService) WithRentalConfigLookup(lookup rentalAdminFeeConfigLookup) *EconomicAllocationService {
+	s.rentalConfigs = lookup
 	return s
 }
 
@@ -147,17 +160,33 @@ func (s *EconomicAllocationService) buildPaymentAllocations(
 	adminFeePct := float64(0)
 	explicitAdminRevenue := hasExplicitAdminRevenueItem(c)
 	if c.Type == charge.TypeRent && !explicitAdminRevenue && hasRentalBaseItem(c) {
-		if s.settings == nil {
-			return "", nil, errors.New("financial settings are required to allocate rent")
+		resolvedFromContract := false
+		if s.rentalConfigs != nil && strings.TrimSpace(c.ContractID) != "" {
+			cfg, cfgErr := s.rentalConfigs.GetByContractID(ctx, c.TenantID, c.ContractID)
+			if cfgErr != nil {
+				return "", nil, fmt.Errorf("load rental charge config: %w", cfgErr)
+			}
+			if cfg != nil && (cfg.AdminFeeConfigured || cfg.AdminFeePercent > 0) {
+				if cfg.AdminFeePercent < 0 || cfg.AdminFeePercent > 100 {
+					return "", nil, errors.New("contract admin fee percentage is invalid")
+				}
+				adminFeePct = cfg.AdminFeePercent
+				resolvedFromContract = true
+			}
 		}
-		settings, settingsErr := s.settings.Get(ctx, c.TenantID)
-		if settingsErr != nil {
-			return "", nil, fmt.Errorf("load tenant financial settings: %w", settingsErr)
+		if !resolvedFromContract {
+			if s.settings == nil {
+				return "", nil, errors.New("financial settings are required to allocate rent")
+			}
+			settings, settingsErr := s.settings.Get(ctx, c.TenantID)
+			if settingsErr != nil {
+				return "", nil, fmt.Errorf("load tenant financial settings: %w", settingsErr)
+			}
+			if settings == nil || settings.AdminFeePct < 0 || settings.AdminFeePct > 100 {
+				return "", nil, errors.New("tenant admin fee percentage is invalid")
+			}
+			adminFeePct = settings.AdminFeePct
 		}
-		if settings == nil || settings.AdminFeePct < 0 || settings.AdminFeePct > 100 {
-			return "", nil, errors.New("tenant admin fee percentage is invalid")
-		}
-		adminFeePct = settings.AdminFeePct
 	}
 
 	allocations := make([]charge.Allocation, 0, len(c.LineItems)+1)
@@ -315,6 +344,10 @@ func allocationTypeForItem(c *charge.Charge, item charge.LineItem) charge.Alloca
 		case "caucao":
 			if item.SettlementMode == charge.SettlementModeDirectLiquidation {
 				return charge.AllocationTypeDepositPayable
+			}
+		case "seguro_fianca", "garantia_digital":
+			if item.SettlementMode == charge.SettlementModeDirectLiquidation {
+				return charge.AllocationTypeInsurerPayable
 			}
 		}
 	}

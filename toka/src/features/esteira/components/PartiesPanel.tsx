@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 import type { DealDTO, PartyDTO } from "../../../shared/services/deal.service";
 import { NativeSelect } from "../../../shared/ui/native-select";
 import { useDealsContext } from "../../../shared/context/DealsContext";
@@ -478,7 +479,8 @@ export function PartiesPanel({
                       const isOwnerPrimary = p.role === "owner" && p.is_primary;
                       const isCompany =
                         p.kind === "company" || String(p.document || "").replace(/\D/g, "").length === 14;
-                      const needsSpouse = (isCustomerPrimary || isOwnerPrimary) && !isCompany;
+                      const isGuarantor = deal.type !== "SALE" && p.role === "guarantor";
+                      const needsSpouse = (isCustomerPrimary || isOwnerPrimary || isGuarantor) && !isCompany;
                       const isRepresented = !!p.representation?.representative_party_id;
                       const representedBy = isRepresented ? partyNameById[p.representation!.representative_party_id] : null;
                       const represents = principalsByRepresentativeId[p.id] ?? [];
@@ -647,8 +649,15 @@ export function PartiesPanel({
                                           return;
                                         }
                                         if (signer) {
-                                          await inviteSigner(deal.id, signer.id);
-                                          await onRefresh();
+                                          try {
+                                            await inviteSigner(deal.id, signer.id);
+                                            toast.success("Convite para o portal enviado", {
+                                              description: p.email || label,
+                                            });
+                                            await onRefresh();
+                                          } catch (err) {
+                                            notifyApiError(err, { context: "Enviar convite para o portal" });
+                                          }
                                         }
                                       }}
                                     >

@@ -3,10 +3,13 @@
 /**
  * CommissionSplitCard + CommissionSplitEditor
  *
- * Card de superfície exibido na aba "Proposta" da Esteira Digital (apenas SALE).
+ * Card de superfície exibido na aba "Condições" da Esteira Digital (SALE e RENT).
  * Permite ao admin/gestor editar a distribuição de comissão entre corretores
  * (captador, co-captador, visitador, atendente, fechamento, imobiliária) e
  * ajustar o percentual / valor total da comissão.
+ *
+ * Em locação (`RENT`), representa a comissão de intermediação (distinta da
+ * taxa de administração mensal recorrente configurada nos parâmetros financeiros).
  */
 
 import { useEffect, useMemo, useState } from "react";
@@ -20,6 +23,7 @@ import { MoneyInput } from "../../../../shared/ui/money-input";
 import { PercentInput } from "../../../../shared/ui/percent-input";
 import { ConfirmDialog } from "../../../../shared/components/ConfirmDialog";
 import { brokerService, type BrokerDTO } from "../../../../shared/services/broker.service";
+import { resolveBrokersByIds } from "../../../../shared/utils/brokerLookup";
 import { type BrokerParticipation, type BrokerParticipationRole, type DealDTO } from "../../../../shared/services/deal.service";
 import { commissionRulesService } from "../../../../shared/services/commissionRules.service";
 import { tenantFinancialSettingsService } from "../../../../shared/services/tenantFinancialSettings.service";
@@ -178,18 +182,18 @@ export function CommissionSplitCard({ deal, dealValue, locked, onUpdated }: Comm
     const ids = new Set(participations.map((p) => p.broker_id).filter(Boolean));
     const missing = [...ids].filter((id) => !brokerNames[id]);
     if (missing.length === 0) return;
-    Promise.all(missing.map((id) => brokerService.getById(id).catch(() => null))).then(
-      (results) => {
-        const map: Record<string, string> = {};
-        for (const r of results) {
-          if (r?.data?.data) {
-            const b = r.data.data as BrokerDTO;
-            map[b.id] = b.name;
-          }
-        }
-        setBrokerNames((prev) => ({ ...prev, ...map }));
-      },
-    );
+    let cancelled = false;
+    resolveBrokersByIds(missing).then((fetched) => {
+      if (cancelled || Object.keys(fetched).length === 0) return;
+      const map: Record<string, string> = {};
+      for (const [id, broker] of Object.entries(fetched)) {
+        map[id] = broker.name;
+      }
+      setBrokerNames((prev) => ({ ...prev, ...map }));
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [participations]);
 
   const [editing, setEditing] = useState(false);
@@ -230,11 +234,22 @@ export function CommissionSplitCard({ deal, dealValue, locked, onUpdated }: Comm
           </span>
         </div>
         <div className="flex items-center justify-between gap-2">
-          <span className="text-micro text-muted-foreground">Comissão total ({commissionPct}%)</span>
+          <span className="text-micro text-muted-foreground">
+            {deal.type === "RENT" ? `Intermediação (${commissionPct}% do aluguel)` : `Comissão total (${commissionPct}%)`}
+          </span>
           <span className="text-caption font-semibold text-foreground tabular-nums">
             {formatCurrencyBRL0(totalCommission)}
           </span>
         </div>
+        {deal.type === "RENT" && (
+          <p className="flex items-start gap-1.5 rounded-lg border border-border/70 bg-muted/40 px-2.5 py-2 text-micro leading-relaxed text-muted-foreground">
+            <Info className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden="true" />
+            <span>
+              Refere-se à <strong>comissão de intermediação</strong> da locação (base do 1º aluguel). A{" "}
+              <strong>taxa de administração mensal</strong> recorrente é definida nos parâmetros financeiros e exibida no plano financeiro.
+            </span>
+          </p>
+        )}
       </div>
 
       {/* Validação cross-module: alerta quando splits não somam 100% */}

@@ -57,7 +57,7 @@ import { formatCep, parseCep } from "../utils/masks";
 import { Button } from "../ui/button";
 import { notifyApiError } from "../services/errorToast";
 import { NativeSelect } from "../ui/native-select";
-import { GUARANTEE_CATALOG } from "../lib/guaranteePricing";
+import { PropertyGuaranteesSection } from "./PropertyGuaranteesSection";
 
 interface PropertyModalProps {
   isOpen: boolean;
@@ -130,7 +130,8 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
   const queryClient = useQueryClient();
   const { addProperty, updateProperty, setProperties } = usePropertiesContext();
   const { leads } = useLeadsContext();
-  const { agents } = useAgentsContext();
+  const { agents, registeredBrokers, syncBrokers, refreshBrokers } = useAgentsContext();
+  const realBrokers = Array.isArray(registeredBrokers) ? registeredBrokers : (Array.isArray(agents) ? agents : []);
   const { user } = useAuth();
   const { can, isLoading: permissionsLoading } = usePermissionsContext();
   const tenantId = user?.current_company_id;
@@ -139,10 +140,26 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
   const pendingDeletesRef = useRef<string[]>([]);
   const [pendingDocUploads, setPendingDocUploads] = useState<PendingPropertyDocument[]>([]);
   const [pendingDocDeleteIds, setPendingDocDeleteIds] = useState<Set<string>>(() => new Set());
+  const [syncingBrokers, setSyncingBrokers] = useState(false);
 
   const canReadDocs = !permissionsLoading && can("documents:read");
   const canWriteDocs = !permissionsLoading && can("documents:write");
   const canDeleteDocs = !permissionsLoading && can("documents:delete");
+  const canWriteBrokers = !permissionsLoading && can("brokers:write");
+
+  const handleSyncBrokers = async () => {
+    if (!syncBrokers || syncingBrokers) return;
+    setSyncingBrokers(true);
+    try {
+      await syncBrokers();
+      if (refreshBrokers) await refreshBrokers();
+      toast.success("Equipe sincronizada. Confira a lista de corretores captadores.");
+    } catch (err) {
+      notifyApiError(err, { context: "Sincronizar corretores" });
+    } finally {
+      setSyncingBrokers(false);
+    }
+  };
 
   useEffect(() => {
     if (!isOpen) {
@@ -151,21 +168,14 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
     }
   }, [isOpen, property?.id]);
 
+  const userHasBrokerProfile = useMemo(
+    () => !!user?.id && realBrokers.some((a) => a.id === user.id),
+    [realBrokers, user?.id],
+  );
+
   const displayAgents = useMemo(() => {
-    const currentAgents = Array.isArray(agents) ? [...agents] : [];
-    if (user && !currentAgents.some((a) => a.id === user.id || (a as any).email === user.email)) {
-      currentAgents.push({
-        id: user.id,
-        name:
-          user.fullname ||
-          `${user.firstname || ""} ${user.lastname || ""}`.trim() ||
-          "Você",
-        role: user.role || user.permission || "Corretor",
-        avatar: user.avatar_url || "",
-      });
-    }
-    return currentAgents;
-  }, [agents, user]);
+    return [...realBrokers];
+  }, [realBrokers]);
 
   const {
     register,
@@ -261,7 +271,7 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
         propertyTax: 0,
         amenities: [],
         owners: [],
-        capturingBrokers: user ? [{ id: user.id, role: "captador" }] : [],
+        capturingBrokers: userHasBrokerProfile && user ? [{ id: user.id, role: "captador" }] : [],
         availableFor: ["sale"],
         acceptedGuarantees: [],
         guaranteeNotes: "",
@@ -647,10 +657,35 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
     }
   };
 
+  const onInvalid = (fieldErrors: typeof errors) => {
+    const missing: string[] = [];
+    if (fieldErrors.title) missing.push("Título");
+    if (fieldErrors.address?.postalCode) missing.push("CEP");
+    if (fieldErrors.address?.street) missing.push("Rua/Logradouro");
+    if (fieldErrors.address?.number) missing.push("Número");
+    if (fieldErrors.address?.neighborhood) missing.push("Bairro");
+    if (fieldErrors.address?.city) missing.push("Cidade");
+    if (fieldErrors.address?.stateCode) missing.push("UF");
+    if (Array.isArray(fieldErrors.owners) && fieldErrors.owners.some((e) => e?.id)) {
+      missing.push("Proprietário");
+    }
+    if (
+      Array.isArray(fieldErrors.capturingBrokers) &&
+      fieldErrors.capturingBrokers.some((e) => e?.id)
+    ) {
+      missing.push("Corretor captador");
+    }
+    toast.error(
+      missing.length > 0
+        ? `Revise os campos obrigatórios: ${missing.join(", ")}.`
+        : "Revise os campos destacados antes de salvar o imóvel.",
+    );
+  };
+
   return (
-    <div className="flex flex-col h-full font-sans bg-card overflow-hidden">
-      <div className="flex items-center justify-between px-6 py-4 border-b border-border shrink-0">
-        <h2 className="text-base font-bold text-foreground">
+    <div className="flex flex-col h-full w-full min-w-0 font-sans bg-card overflow-hidden">
+      <div className="flex items-center justify-between px-4 sm:px-6 py-4 border-b border-border shrink-0 gap-2">
+        <h2 className="text-base font-bold text-foreground truncate">
           {property ? "Editar Imóvel" : "Novo Imóvel"}
         </h2>
         <Button
@@ -659,13 +694,13 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
           size="icon"
           onClick={onClose}
           aria-label="Fechar"
-          className="text-muted-foreground"
+          className="text-muted-foreground shrink-0"
         >
           <X className="w-5 h-5" />
         </Button>
       </div>
-      <div className="flex-1 overflow-y-auto p-6">
-        <form id="property-form" onSubmit={handleSubmit(onSubmit)} className="space-y-8 flex flex-col">
+      <div className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden p-4 sm:p-6">
+        <form id="property-form" onSubmit={handleSubmit(onSubmit, onInvalid)} className="space-y-8 flex flex-col">
           <div className="space-y-4">
             <h3 className="text-sm font-bold text-foreground border-b border-border pb-2 mb-4 flex items-center gap-2">
               <Home className="w-4 h-4 text-primary-500 dark:text-primary-400" /> Informações Básicas
@@ -995,7 +1030,7 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:col-span-2">
                 <div>
                   <label className="flex items-center gap-2 text-xs font-bold text-foreground mb-2">
-                    Condomínio (R$)
+                    Condomínio (R$/mês)
                   </label>
                   <Controller
                     control={control}
@@ -1013,6 +1048,11 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
                       />
                     )}
                   />
+                  {hasRentPurpose && (
+                    <p className="mt-1 text-micro text-muted-foreground">
+                      Compõe o pacote mensal de locação (aluguel + condomínio + IPTU ÷ 12) na análise de garantias.
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label className="flex items-center gap-2 text-xs font-bold text-foreground mb-2">
@@ -1067,54 +1107,16 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
               </div>
 
               {hasRentPurpose && (
-                <div className="md:col-span-2 rounded-2xl border border-border bg-muted/35 p-4 space-y-3">
-                  <div>
-                    <p className="text-sm font-bold text-foreground">Garantias locatícias aceitas neste imóvel</p>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      Se nenhuma for marcada, o imóvel herda automaticamente todas as modalidades habilitadas na imobiliária.
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {GUARANTEE_CATALOG.map((item) => {
-                      const current = watch("acceptedGuarantees") || [];
-                      const checked = current.includes(item.type);
-                      return (
-                        <button
-                          key={item.type}
-                          type="button"
-                          aria-pressed={checked}
-                          onClick={() => {
-                            const next = checked
-                              ? current.filter((code) => code !== item.type)
-                              : [...current, item.type];
-                            setValue("acceptedGuarantees", next, { shouldDirty: true });
-                          }}
-                          className={clsx(
-                            "rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                            checked
-                              ? "border-primary/45 bg-primary/12 text-primary hover:bg-primary/20"
-                              : "border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground",
-                          )}
-                        >
-                          {item.shortLabel}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <div>
-                    <label htmlFor="property-guarantee-notes" className="mb-1 block text-xs font-medium text-muted-foreground">
-                      Observações sobre garantias (opcional — exibido no site público)
-                    </label>
-                    <textarea
-                      id="property-guarantee-notes"
-                      maxLength={500}
-                      rows={2}
-                      {...register("guaranteeNotes")}
-                      placeholder="Ex.: Aceita seguro-fiança ou título de capitalização (6× pacote)."
-                      className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground outline-none focus:ring-2 focus:ring-primary/20 resize-none"
-                    />
-                  </div>
-                </div>
+                <PropertyGuaranteesSection
+                  selected={watch("acceptedGuarantees") || []}
+                  onChange={(next) =>
+                    setValue("acceptedGuarantees", next, { shouldDirty: true })
+                  }
+                  notesValue={watch("guaranteeNotes") || ""}
+                  notesRegister={register("guaranteeNotes")}
+                  tenantId={tenantId}
+                  isOpen={isOpen}
+                />
               )}
 
               <div className="md:col-span-2">
@@ -1375,8 +1377,16 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
                         </Popover>
                         <input
                           type="hidden"
-                          {...register(`owners.${index}.id` as const, { required: true })}
+                          {...register(`owners.${index}.id` as const, {
+                            required: "Selecione um proprietário ou remova esta linha.",
+                          })}
                         />
+                        {errors.owners?.[index]?.id && (
+                          <p className="mt-1 text-xs text-status-critical">
+                            {errors.owners[index]?.id?.message ||
+                              "Selecione um proprietário ou remova esta linha."}
+                          </p>
+                        )}
                       </div>
                       <div className="w-24">
                         <input
@@ -1413,9 +1423,10 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
               </div>
 
               <div className="md:col-span-2 space-y-3">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <label className="flex items-center gap-2 text-sm font-bold text-foreground ">
-                    <User className="w-4 h-4 text-muted-foreground" /> Corretores Captadores
+                    <User className="w-4 h-4 text-muted-foreground" /> Corretores Captadores{" "}
+                    <span className="font-normal text-xs text-muted-foreground">(opcional)</span>
                   </label>
                   <button
                     type="button"
@@ -1426,13 +1437,34 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
                   </button>
                 </div>
 
+                {displayAgents.length === 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-status-warning/35 bg-status-warning-soft/50 px-3 py-2.5 text-xs">
+                    <p className="text-foreground">
+                      Nenhum corretor cadastrado ou ativo nesta imobiliária ainda. Você pode criar o imóvel sem captador e vincular depois na página do imóvel.
+                    </p>
+                    {canWriteBrokers && typeof syncBrokers === "function" && (
+                      <button
+                        type="button"
+                        onClick={handleSyncBrokers}
+                        disabled={syncingBrokers}
+                        className="inline-flex shrink-0 items-center gap-1.5 font-bold text-primary-600 hover:underline underline-offset-2 disabled:opacity-50"
+                      >
+                        {syncingBrokers && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                        Sincronizar equipe
+                      </button>
+                    )}
+                  </div>
+                )}
+
                 {brokerFields.map((field, index) => {
                   const currentBrokerId = watch(`capturingBrokers.${index}.id`);
                   const selectedBroker = displayAgents.find((a) => a.id === currentBrokerId);
+                  const hasUnknownBrokerId = Boolean(currentBrokerId) && !selectedBroker;
+                  const brokerError = errors.capturingBrokers?.[index]?.id;
 
                   return (
                     <div key={field.id} className="flex gap-2 items-start">
-                      <div className="flex-1">
+                      <div className="flex-1 min-w-0">
                         <Popover
                           open={openBrokerCombobox[field.id]}
                           onOpenChange={(open) =>
@@ -1442,7 +1474,12 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
                           <PopoverTrigger asChild>
                             <button
                               type="button"
-                              className="w-full flex items-center justify-between px-3 py-2.5 bg-muted border border-border rounded-xl text-sm text-foreground outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all"
+                              className={clsx(
+                                "w-full flex items-center justify-between px-3 py-2.5 bg-muted border rounded-xl text-sm text-foreground outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all",
+                                brokerError || hasUnknownBrokerId
+                                  ? "border-status-critical"
+                                  : "border-border",
+                              )}
                             >
                               {selectedBroker ? (
                                 <div className="flex items-center gap-2 truncate">
@@ -1454,6 +1491,10 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
                                   </Avatar>
                                   <span className="truncate">{selectedBroker.name}</span>
                                 </div>
+                              ) : hasUnknownBrokerId ? (
+                                <span className="truncate text-status-critical">
+                                  Corretor não encontrado na equipe ({String(currentBrokerId).slice(0, 8)})
+                                </span>
                               ) : (
                                 <span className="text-muted-foreground">Selecione um corretor...</span>
                               )}
@@ -1467,7 +1508,11 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
                             <Command>
                               <CommandInput placeholder="Buscar corretor..." />
                               <CommandList>
-                                <CommandEmpty>Nenhum corretor encontrado.</CommandEmpty>
+                                <CommandEmpty>
+                                  {displayAgents.length === 0
+                                    ? "Nenhum corretor cadastrado na equipe."
+                                    : "Nenhum corretor encontrado."}
+                                </CommandEmpty>
                                 <CommandGroup>
                                   {displayAgents.map((agent) => (
                                     <CommandItem
@@ -1509,8 +1554,21 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
                         </Popover>
                         <input
                           type="hidden"
-                          {...register(`capturingBrokers.${index}.id` as const, { required: true })}
+                          {...register(`capturingBrokers.${index}.id` as const, {
+                            required: "Selecione um corretor válido ou remova esta linha.",
+                          })}
                         />
+                        {brokerError && (
+                          <p className="mt-1 text-xs text-status-critical">
+                            {brokerError.message ||
+                              "Selecione um corretor válido ou remova esta linha."}
+                          </p>
+                        )}
+                        {!brokerError && hasUnknownBrokerId && (
+                          <p className="mt-1 text-xs text-status-critical">
+                            Este vínculo não existe mais na equipe ativa. Troque por um corretor válido ou remova esta linha antes de salvar.
+                          </p>
+                        )}
                       </div>
                       <div className="w-32">
                         <NativeSelect
@@ -1524,6 +1582,7 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
                       </div>
                       <button
                         type="button"
+                        aria-label="Remover corretor captador"
                         onClick={() => removeBroker(index)}
                         className="p-2.5 text-muted-foreground hover:text-status-critical transition-colors"
                       >
@@ -1532,8 +1591,10 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
                     </div>
                   );
                 })}
-                {brokerFields.length === 0 && (
-                  <p className="text-xs text-muted-foreground italic">Nenhum corretor vinculado.</p>
+                {brokerFields.length === 0 && displayAgents.length > 0 && (
+                  <p className="text-xs text-muted-foreground">
+                    Nenhum corretor vinculado. Você pode salvar agora e vincular depois na página do imóvel.
+                  </p>
                 )}
               </div>
             </div>

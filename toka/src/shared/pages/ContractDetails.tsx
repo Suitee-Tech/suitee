@@ -31,6 +31,7 @@ import { useCallback, useMemo, useRef, useState, useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { clsx } from "clsx";
 import { contractService } from "../services/contract.service";
+import { propertyService, type PropertyDTO } from "../services/property.service";
 import { signatureService } from "../services/signature.service";
 import { documentService, DocumentDTO } from "../services/document.service";
 import api, { unwrapApiData } from "../services/api";
@@ -129,6 +130,7 @@ export function ContractDetails() {
     return "geral";
   });
   const [showBillingPlanWizard, setShowBillingPlanWizard] = useState(false);
+  const [property, setProperty] = useState<PropertyDTO | null>(null);
   const [showSendModal, setShowSendModal] = useState(false);
   const [envelope, setEnvelope] = useState<SignatureEnvelope | null>(null);
   const [signedFileUrl, setSignedFileUrl] = useState<string | null>(null);
@@ -484,6 +486,22 @@ export function ContractDetails() {
   // Derivados do contrato precisam ficar antes dos returns condicionais:
   // um hook depois de um `return` muda a ordem das chamadas entre renders.
   const isRentalContract = isRentalContractType(contract?.type);
+
+  useEffect(() => {
+    if (!showBillingPlanWizard || !isRentalContract || !contract?.property_id) return;
+    let cancelled = false;
+    propertyService
+      .getById(contract.property_id)
+      .then((res) => {
+        if (!cancelled) setProperty(unwrapApiData(res));
+      })
+      .catch(() => {
+        // Mantém fallback nos valores já registrados na garantia do contrato.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [contract?.property_id, isRentalContract, showBillingPlanWizard]);
   // Locação lê `charges` do contrato; venda lê `invoices` do negócio.
   const planRows = useMemo<ContractPlanRow[]>(
     () =>
@@ -1390,6 +1408,20 @@ export function ContractDetails() {
           dealId={contract.deal_id || undefined}
           defaultMonthlyAmount={isRentalContract ? contract.value : undefined}
           defaultTotalAmount={!isRentalContract ? contract.value : undefined}
+          defaultCondominiumCents={
+            isRentalContract
+              ? (contract.guarantee?.condominium_cents && contract.guarantee.condominium_cents > 0
+                  ? contract.guarantee.condominium_cents
+                  : Math.round((property?.pricing?.condominium_fee?.current_amount ?? 0) * 100))
+              : 0
+          }
+          defaultIptuMonthlyCents={
+            isRentalContract
+              ? (contract.guarantee?.iptu_monthly_cents && contract.guarantee.iptu_monthly_cents > 0
+                  ? contract.guarantee.iptu_monthly_cents
+                  : Math.round(((property?.pricing?.property_tax?.current_amount ?? 0) / 12) * 100))
+              : 0
+          }
           onClose={() => setShowBillingPlanWizard(false)}
           onSaved={() => {
             setShowBillingPlanWizard(false);

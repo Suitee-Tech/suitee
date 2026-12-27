@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 
 import { formatMoneyBR } from '../../utils/format';
 import { Input } from '../../ui/input';
+import { DatePicker } from '../../ui/date-picker';
 import { Label } from '../../ui/label';
 import { MoneyInput } from '../../ui/money-input';
 import { Textarea } from '../../ui/textarea';
@@ -165,12 +166,11 @@ export function BrokerAdvancePanel({ brokers, onClose, onCreated }: BrokerAdvanc
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="advance-granted-at">Data</Label>
-              <Input
+              <DatePicker
                 id="advance-granted-at"
-                type="date"
                 aria-label="Data do adiantamento"
                 value={grantedAt}
-                onChange={(event) => setGrantedAt(event.target.value)}
+                onChange={setGrantedAt}
               />
             </div>
           </div>

@@ -99,6 +99,7 @@ export interface GuaranteePolicy {
   block_signature_without_guarantee: boolean;
   require_active_for_keys: boolean;
   allow_pending_post_sign_types: string[];
+  guaranteed_payout_trigger_days?: number;
   include_commission_in_royalties: boolean;
 }
 

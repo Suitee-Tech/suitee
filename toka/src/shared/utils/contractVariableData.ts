@@ -93,6 +93,7 @@ interface ContractVariableDataArgs {
   saleBillingDraft?: ContractSalePaymentPlan | null;
   financialDefaults?: Partial<TenantFinancialSettings> | null;
   defaultCommissionPct?: number;
+  planAdminFeePct?: number;
   rentalChargeConfig?: RentalChargeConfig | null;
   utilityAccounts?: UtilityAccount[] | null;
   entryInspection?: Inspection | null;
@@ -121,6 +122,7 @@ export function buildContractVariableData({
   saleBillingDraft,
   financialDefaults,
   defaultCommissionPct,
+  planAdminFeePct,
   rentalChargeConfig,
   utilityAccounts,
   entryInspection,
@@ -831,8 +833,11 @@ export function buildContractVariableData({
 
     contract_type: formatContractTypeLabel(contract?.type || resolvedDeal.type),
     contract_value_written: contract?.value !== undefined ? currencyToWordsBRL(contract.value) : "",
-    contract_admin_fee_pct:
-      financialDefaults?.admin_fee_pct !== undefined ? String(financialDefaults.admin_fee_pct) : "",
+    contract_admin_fee_pct: (() => {
+      const resolvedAdminFee =
+        rentalChargeConfig?.admin_fee_percent ?? planAdminFeePct ?? financialDefaults?.admin_fee_pct;
+      return resolvedAdminFee !== undefined ? String(resolvedAdminFee) : "";
+    })(),
     contract_late_fee_pct:
       (contract?.late_fee_pct ?? financialDefaults?.default_late_fee_pct) !== undefined
         ? String(contract?.late_fee_pct ?? financialDefaults?.default_late_fee_pct)

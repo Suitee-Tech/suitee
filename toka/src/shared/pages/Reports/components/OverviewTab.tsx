@@ -18,6 +18,7 @@ import { ChartCard } from "../../../components/reports/ChartCard";
 import { ComparisonIndicator } from "../../../components/reports/ComparisonIndicator";
 import { COLORS, PIE_COLORS, currency } from "../helpers";
 import { MetricValue } from "../../../ui/metric-value";
+import { formatCompactAxisTick } from "../../../utils/format";
 import { RC } from "./RC";
 
 export function OverviewTab({
@@ -127,7 +128,7 @@ export function OverviewTab({
             <BarChart data={monthlyRevenueData}>
               <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
               <XAxis dataKey="month" tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} tickFormatter={(v) => `${(v / 1000).toFixed(0)}k`} />
+              <YAxis tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} tickFormatter={formatCompactAxisTick} />
               <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} formatter={(value) => currency(Number(value))} />
               <Legend wrapperStyle={{ fontSize: 11 }} />
               <Bar dataKey="receita" name="Receita" fill={COLORS.primary} radius={[4, 4, 0, 0]} className="cursor-pointer" isAnimationActive={false} />

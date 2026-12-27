@@ -67,30 +67,40 @@ func NewPropertyHandler(service service.PropertyService, storageSvc storage.Serv
 	}
 }
 
+const (
+	invalidCapturingBrokerMessage = "O corretor captador selecionado não está cadastrado ou ativo nesta imobiliária. Selecione um corretor válido ou remova o vínculo para adicioná-lo depois."
+	invalidOwnerLeadMessage       = "O proprietário selecionado não foi encontrado nesta imobiliária. Selecione um cliente/lead válido ou remova o vínculo."
+	exclusiveShareErrorMessage    = "Imóveis com captação exclusiva não podem ser compartilhados no portfólio de parceiros."
+)
+
 func respondPropertyCreateError(c *gin.Context, err error) {
 	var amenitiesErr *service.AmenitiesValidationError
 	var guaranteeErr *service.GuaranteeValidationError
-	if errors.Is(err, service.ErrExclusiveCaptureNotShareable) ||
-		errors.As(err, &amenitiesErr) ||
-		errors.As(err, &guaranteeErr) ||
-		addressverification.IsValidationError(err) {
-		// A mensagem de comodidades/garantias já é a que o operador deve ler.
-		if amenitiesErr != nil {
-			response.ValidationError(c, amenitiesErr.Message)
-			return
-		}
-		if guaranteeErr != nil {
-			response.ValidationError(c, guaranteeErr.Message)
-			return
-		}
+	switch {
+	case errors.Is(err, service.ErrInvalidCapturingBroker):
+		response.ValidationError(c, invalidCapturingBrokerMessage)
+		return
+	case errors.Is(err, service.ErrInvalidOwnerLead):
+		response.ValidationError(c, invalidOwnerLeadMessage)
+		return
+	case errors.Is(err, service.ErrExclusiveCaptureNotShareable):
+		response.ValidationError(c, exclusiveShareErrorMessage)
+		return
+	case errors.As(err, &amenitiesErr):
+		response.ValidationError(c, amenitiesErr.Message)
+		return
+	case errors.As(err, &guaranteeErr):
+		response.ValidationError(c, guaranteeErr.Message)
+		return
+	case addressverification.IsValidationError(err):
 		response.ValidationError(c, err.Error())
 		return
-	}
-	if addressverification.IsUnavailable(err) {
-		response.Error(c, http.StatusServiceUnavailable, "address verification is temporarily unavailable")
+	case addressverification.IsUnavailable(err):
+		response.Error(c, http.StatusServiceUnavailable, "Verificação de endereço temporariamente indisponível.")
 		return
+	default:
+		response.InternalError(c, err)
 	}
-	response.InternalError(c, err)
 }
 
 // Create godoc
@@ -322,29 +332,7 @@ func (h *PropertyHandler) Update(c *gin.Context) {
 	p := req.ToDomain(id)
 
 	if err := h.service.Update(c.Request.Context(), p); err != nil {
-		var amenitiesErr *service.AmenitiesValidationError
-		var guaranteeErr *service.GuaranteeValidationError
-		if errors.Is(err, service.ErrExclusiveCaptureNotShareable) ||
-			errors.As(err, &amenitiesErr) ||
-			errors.As(err, &guaranteeErr) ||
-			addressverification.IsValidationError(err) {
-			// A mensagem de comodidades/garantias já é a que o operador deve ler.
-			if amenitiesErr != nil {
-				response.ValidationError(c, amenitiesErr.Message)
-				return
-			}
-			if guaranteeErr != nil {
-				response.ValidationError(c, guaranteeErr.Message)
-				return
-			}
-			response.ValidationError(c, err.Error())
-			return
-		}
-		if addressverification.IsUnavailable(err) {
-			response.Error(c, http.StatusServiceUnavailable, "address verification is temporarily unavailable")
-			return
-		}
-		response.InternalError(c, err)
+		respondPropertyCreateError(c, err)
 		return
 	}
 
@@ -598,6 +586,10 @@ func (h *PropertyHandler) AddCapturingBroker(c *gin.Context) {
 	}
 
 	if err := h.service.AddCapturingBroker(c.Request.Context(), id, broker); err != nil {
+		if errors.Is(err, service.ErrInvalidCapturingBroker) {
+			response.ValidationError(c, invalidCapturingBrokerMessage)
+			return
+		}
 		response.InternalError(c, err)
 		return
 	}
@@ -652,6 +644,10 @@ func (h *PropertyHandler) AddOwner(c *gin.Context) {
 	}
 
 	if err := h.service.AddOwner(c.Request.Context(), id, owner); err != nil {
+		if errors.Is(err, service.ErrInvalidOwnerLead) {
+			response.ValidationError(c, invalidOwnerLeadMessage)
+			return
+		}
 		response.InternalError(c, err)
 		return
 	}

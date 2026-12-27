@@ -117,12 +117,13 @@ export function FinancialPositionCard({ data, loading }: FinancialPositionCardPr
         </div>
       )}
 
-      <div className="mt-4 grid grid-cols-2 gap-x-5 gap-y-2 border-t border-border pt-4 text-xs md:grid-cols-5">
+      <div className="mt-4 grid grid-cols-2 gap-x-5 gap-y-2 border-t border-border pt-4 text-xs md:grid-cols-3 lg:grid-cols-6">
         <Breakdown label="Proprietários" cents={data.owner_payable_cents} />
         <Breakdown label="Corretores" cents={data.commission_payable_cents} />
         <Breakdown label="Parceiros e royalties" cents={partnerObligations} />
-        <Breakdown label="Tributos e retenções" cents={retainedObligations} />
-        <Breakdown label="Saques autorizados" cents={data.withdrawal_payable_cents} />
+        <Breakdown label="Seguros / garantidoras" cents={data.insurer_payable_cents ?? 0} />
+        <Breakdown label="Cauções a devolver" cents={data.deposit_payable_cents ?? 0} />
+        <Breakdown label="Tributos e retenções" cents={retainedObligations + data.withdrawal_payable_cents} />
       </div>
 
       {data.unexpected_payable_debit_cents > 0 && (

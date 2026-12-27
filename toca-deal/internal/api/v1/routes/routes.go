@@ -305,6 +305,7 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 		// negociações de qualquer valor sozinho — mesma proteção do
 		// approval gate em UpdateStatus (#416).
 		deals.POST("/:id/accept-counter-offer", auth.RequirePermission(permissionProvider, "deals:approve"), dealHandler.AcceptCounterOffer)
+		deals.POST("/:id/proposals/:proposalId/accept", auth.RequirePermission(permissionProvider, "deals:approve"), dealHandler.AcceptProposalAdmin)
 		deals.PUT("/:id/due-diligence", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.UpdateDueDiligence)
 		deals.PATCH("/:id/analysis-policy", auth.RequireAnyPermission(permissionProvider, "deals:approve", "settings:manage_sale_analysis", "settings:manage_rent_analysis"), dealHandler.UpdateAnalysisOverrides)
 		deals.GET("/:id/guarantee", auth.RequirePermission(permissionProvider, "deals:read"), guaranteeHandler.GetForDeal)

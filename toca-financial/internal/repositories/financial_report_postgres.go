@@ -365,10 +365,12 @@ func journalPositionSQL() string {
 		  GREATEST(-COALESCE(SUM(balance_cents) FILTER (WHERE account = 'tax_withheld'), 0), 0)::bigint,
 		  GREATEST(-COALESCE(SUM(balance_cents) FILTER (WHERE account = 'other_payable'), 0), 0)::bigint,
 		  GREATEST(-COALESCE(SUM(balance_cents) FILTER (WHERE account = 'withdrawal_payable'), 0), 0)::bigint,
+		  GREATEST(-COALESCE(SUM(balance_cents) FILTER (WHERE account = 'deposit_payable'), 0), 0)::bigint,
+		  GREATEST(-COALESCE(SUM(balance_cents) FILTER (WHERE account = 'insurer_payable'), 0), 0)::bigint,
 		  COALESCE(SUM(GREATEST(balance_cents, 0)) FILTER (
 		    WHERE account IN (
 		      'owner_payable', 'commission_payable', 'partner_payable', 'royalty_payable',
-		      'tax_withheld', 'other_payable', 'withdrawal_payable'
+		      'tax_withheld', 'other_payable', 'withdrawal_payable', 'deposit_payable', 'insurer_payable'
 		    )
 		  ), 0)::bigint
 		FROM (
@@ -401,6 +403,8 @@ type financialPositionBalances struct {
 	taxWithheld             int64
 	otherPayable            int64
 	withdrawalPayable       int64
+	depositPayable          int64
+	insurerPayable          int64
 	unexpectedPayableDebits int64
 }
 
@@ -427,6 +431,8 @@ func applyFinancialPosition(out *report.KPIs, balances financialPositionBalances
 		balances.commissionPayable,
 		balances.partnerPayable,
 		balances.royaltyPayable,
+		balances.depositPayable,
+		balances.insurerPayable,
 	)
 	if err != nil {
 		return err
@@ -452,6 +458,8 @@ func applyFinancialPosition(out *report.KPIs, balances financialPositionBalances
 	out.TaxWithheldCents = balances.taxWithheld
 	out.OtherPayableCents = balances.otherPayable
 	out.WithdrawalPayableCents = balances.withdrawalPayable
+	out.DepositPayableCents = balances.depositPayable
+	out.InsurerPayableCents = balances.insurerPayable
 	out.ThirdPartyObligationsCents = thirdParty
 	out.OtherCommitmentsCents = otherCommitments
 	out.CommittedFundsCents = committed
@@ -1016,6 +1024,8 @@ func (r *financialReportPostgresRepository) KpisSnapshot(ctx context.Context, te
 		&position.taxWithheld,
 		&position.otherPayable,
 		&position.withdrawalPayable,
+		&position.depositPayable,
+		&position.insurerPayable,
 		&position.unexpectedPayableDebits,
 	); err != nil {
 		return out, fmt.Errorf("financial position KPI: %w", err)

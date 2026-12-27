@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
+	"github.com/oginoino/toca/toca-financial/internal/domain/journal"
 	"github.com/oginoino/toca/toca-financial/internal/domain/managed_bill"
 	"github.com/oginoino/toca/toca-financial/internal/domain/rental"
 	"github.com/oginoino/toca/toca-financial/internal/domain/rental_charge_config"
@@ -310,8 +311,10 @@ func TestBuildChargesMixedProRataAndUtilityAccountRouting(t *testing.T) {
 	// Settlement modes follow A3: Tenant->DirectLiquidation+CreditorName, Owner/none->Collection
 	assert.Equal(t, charge.SettlementModeDirectLiquidation, firstByID["condominio"].SettlementMode)
 	assert.Equal(t, "Condo", firstByID["condominio"].CreditorName)
+	assert.Empty(t, firstByID["condominio"].AllocationType)
 	assert.Equal(t, charge.SettlementModeCollection, firstByID["iptu"].SettlementMode)
 	assert.Equal(t, charge.SettlementModeDirectLiquidation, firstByID["seguro_fianca"].SettlementMode)
+	assert.Equal(t, charge.AllocationTypeInsurerPayable, firstByID["seguro_fianca"].AllocationType)
 	assert.Equal(t, "Seguradora", firstByID["seguro_fianca"].CreditorName)
 	assert.Equal(t, charge.SettlementModeCollection, firstByID["seguro_incendio"].SettlementMode)
 	// Admin fee applies ONLY on base rent (10% of 196129 = 19613)
@@ -454,6 +457,79 @@ func TestSyncBundledBillsReclassifiesPaidChargesAndCreatesMissingInsuranceBill(t
 	assert.Equal(t, 0, resRetry.PendingChargesUpdated)
 	assert.Equal(t, 0, resRetry.ManagedBillsCreated)
 	assert.Equal(t, 3, len(billRepo.byID))
+
+	// Pending charge received insurer_payable (2.1.09) while legacy paid charge preserved its owner_payable metadata
+	for _, li := range cPending.LineItems {
+		if li.SourceID == "seguro_fianca" {
+			assert.Equal(t, charge.AllocationTypeInsurerPayable, li.AllocationType)
+		}
+	}
+}
+
+func TestBuildAndPayRentalCharge_RoutesGuaranteePremiumsToInsurerPayable(t *testing.T) {
+	ctx := context.Background()
+	start := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2027, 12, 31, 0, 0, 0, 0, time.UTC)
+	due := time.Date(2027, 2, 10, 0, 0, 0, 0, time.UTC)
+	cfg := &rental_charge_config.RentalChargeConfig{
+		ID: "cfg-insurer", TenantID: "tenant-i", PropertyID: "prop-i", ContractID: "contract-i",
+		TenantPartyID: "payer-i", OwnerID: "owner-i", StartDate: start, EndDate: end,
+		FirstChargeDate: due, FirstChargeType: rental_charge_config.SameMonthProRata,
+		ProRataPolicy: rental_charge_config.ProRataPolicyActualActual, DefaultDueDay: 10,
+		MonthlyAmount: 300000, AdminFeePercent: 10,
+		BundledItems: []rental_charge_config.BundledItem{
+			{Key: "condominio", Description: "Condomínio", AmountCents: 60000, Enabled: true},
+			{Key: "seguro_fianca", Description: "Seguro-fiança", AmountCents: 28000, Enabled: true},
+			{Key: "garantia_digital", Description: "Garantia digital", AmountCents: 12000, Enabled: true},
+		},
+	}
+	svc := NewRentalChargeConfigService(&bundledTestConfigRepo{cfg: cfg}, &bundledTestChargeRepo{}, nil)
+	charges, err := svc.buildCharges(ctx, cfg)
+	require.NoError(t, err)
+	require.NotEmpty(t, charges)
+
+	c := charges[0]
+	for _, li := range c.LineItems {
+		if li.SourceID == "seguro_fianca" || li.SourceID == "garantia_digital" {
+			assert.Equal(t, charge.SettlementModeDirectLiquidation, li.SettlementMode)
+			assert.Equal(t, charge.AllocationTypeInsurerPayable, li.AllocationType)
+		}
+	}
+	totalCents := c.TotalAmount.Cents()
+	method, allocations, err := NewEconomicAllocationService(nil).BuildPaymentAllocations(ctx, c, "pay-insurer", totalCents)
+	require.NoError(t, err)
+	_, err = c.ApplyPaymentWithAllocations("pay-insurer", float64(totalCents)/100, "PIX", time.Now().UTC(), method, allocations)
+	require.NoError(t, err)
+
+	entry, err := newAllocatedPaymentJournalEntry(c, &c.Payments[0])
+	require.NoError(t, err)
+	var insurerLedgerCents int64
+	for _, leg := range entry.Legs[1:] {
+		acct, ok := journal.ClassifyLegAccount(leg)
+		if ok && acct.Code == journal.CodeInsurerPayable {
+			insurerLedgerCents += leg.AmountCents
+		}
+	}
+	assert.Equal(t, int64(40000), insurerLedgerCents)
+
+	transferRepo := &chargeIdentityTransferRepo{}
+	billRepo := newFakeManagedBillRepo()
+	hook := NewTransferChargeHook(NewTransferService(transferRepo), nil).
+		WithManagedBillService(NewManagedBillService(billRepo, transferRepo))
+	require.NoError(t, hook.EnsureMonthlyForChargePaid(ctx, c))
+
+	tr, err := transferRepo.GetBySourceChargeID(ctx, cfg.TenantID, c.ID)
+	require.NoError(t, err)
+	require.NotNil(t, tr)
+	// OwnerBalance holds only rent net of admin fee (270000) + condominio (60000) = 330000.
+	assert.Equal(t, int64(330000), tr.OwnerBalance.TotalCents)
+	assert.Equal(t, int64(60000), tr.OwnerBalance.ReservedCents)
+	assert.Equal(t, int64(270000), tr.OwnerBalance.AvailableCents())
+	// Only condominio becomes an owner-funded ManagedBill.
+	require.Len(t, billRepo.byID, 1)
+	for _, b := range billRepo.byID {
+		assert.Equal(t, "condominio", b.Component)
+	}
 }
 
 func TestUtilityAccountCreateAndUpdateSynchronizesPendingBundledCharges(t *testing.T) {
@@ -476,13 +552,14 @@ func TestUtilityAccountCreateAndUpdateSynchronizesPendingBundledCharges(t *testi
 	cfgSvc := NewRentalChargeConfigService(&bundledTestConfigRepo{cfg: cfg}, chargeRepo, nil)
 	cfgSvc.SetUtilityAccounts(utilityRepo)
 
-	// Generate initial pending charges before UtilityAccount exists -> seguro_fianca starts as Collection
+	// Generate initial pending charges before UtilityAccount exists -> seguro_fianca defaults to DirectLiquidation + insurer_payable (2.1.09)
 	_, _, err := cfgSvc.CreateAndGenerateCharges(ctx, cfg.ContractID, cfg.TenantID, cfg.TenantPartyID, cfg.OwnerID, cfg.PropertyID, start, end, due, cfg.FirstChargeType, 10, 300000)
 	require.NoError(t, err)
 	require.NotEmpty(t, chargeRepo.charges)
 	for _, item := range chargeRepo.charges[1].LineItems {
 		if item.SourceID == "seguro_fianca" {
-			assert.Equal(t, charge.SettlementModeCollection, item.SettlementMode)
+			assert.Equal(t, charge.SettlementModeDirectLiquidation, item.SettlementMode)
+			assert.Equal(t, charge.AllocationTypeInsurerPayable, item.AllocationType)
 		}
 	}
 
@@ -496,17 +573,19 @@ func TestUtilityAccountCreateAndUpdateSynchronizesPendingBundledCharges(t *testi
 	for _, item := range chargeRepo.charges[1].LineItems {
 		if item.SourceID == "seguro_fianca" {
 			assert.Equal(t, charge.SettlementModeDirectLiquidation, item.SettlementMode)
+			assert.Equal(t, charge.AllocationTypeInsurerPayable, item.AllocationType)
 			assert.Equal(t, "Seguradora Alpha", item.CreditorName)
 		}
 	}
 
-	// Changing responsibility to OWNER switches future pending charges back to Collection
+	// Changing responsibility explicitly to OWNER overrides future pending charges to Collection
 	ownerParty := utility_account.ResponsibleOwner
 	_, err = utilitySvc.Update(ctx, "t1", acc.ID, UpdateUtilityAccountInput{ResponsibleParty: &ownerParty})
 	require.NoError(t, err)
 	for _, item := range chargeRepo.charges[1].LineItems {
 		if item.SourceID == "seguro_fianca" {
 			assert.Equal(t, charge.SettlementModeCollection, item.SettlementMode)
+			assert.Empty(t, item.AllocationType)
 		}
 	}
 }
@@ -606,7 +685,7 @@ func TestSyncBundledBills_ReopensCancelledBillAndUpdatesLineItemsAcrossTransitio
 		MonthlyAmount: 320000,
 		BundledItems: []rental_charge_config.BundledItem{
 			{Key: "condominio", Description: "Condomínio", AmountCents: 30000, Enabled: true},
-			{Key: "seguro_fianca", Description: "Seguro Fiança", AmountCents: 8000, Enabled: true},
+			{Key: "iptu", Description: "IPTU", AmountCents: 8000, Enabled: true},
 		},
 	}
 
@@ -615,7 +694,7 @@ func TestSyncBundledBills_ReopensCancelledBillAndUpdatesLineItemsAcrossTransitio
 			{Description: "Aluguel", AmountCents: 288000, SourceType: "rental_base", SourceID: cfg.ID, EconomicOwnerID: ownerID, SettlementMode: charge.SettlementModeCollection, RuleVersionID: "r1"},
 			{Description: "Taxa de administração", AmountCents: 32000, SourceType: "rental_bundled_item", SourceID: "admin_fee", EconomicOwnerID: tenantID, SettlementMode: charge.SettlementModeCollection, AllocationType: charge.AllocationTypeRevenue, RuleVersionID: "r1"},
 			{Description: "Condomínio", AmountCents: 30000, SourceType: "rental_bundled_item", SourceID: "condominio", EconomicOwnerID: ownerID, SettlementMode: charge.SettlementModeCollection, RuleVersionID: "r1"},
-			{Description: "Seguro Fiança", AmountCents: 8000, SourceType: "rental_bundled_item", SourceID: "seguro_fianca", EconomicOwnerID: ownerID, SettlementMode: charge.SettlementModeDirectLiquidation, CreditorName: "Seguradora Inicial", RuleVersionID: "r1"},
+			{Description: "IPTU", AmountCents: 8000, SourceType: "rental_bundled_item", SourceID: "iptu", EconomicOwnerID: ownerID, SettlementMode: charge.SettlementModeDirectLiquidation, CreditorName: "Prefeitura Inicial", RuleVersionID: "r1"},
 		})
 	require.NoError(t, err)
 	m1, a1, err := NewEconomicAllocationService(nil).BuildPaymentAllocations(ctx, c1, "p1", 358000)
@@ -631,11 +710,11 @@ func TestSyncBundledBills_ReopensCancelledBillAndUpdatesLineItemsAcrossTransitio
 	require.NoError(t, hook.EnsureMonthlyForChargePaid(ctx, c1))
 	require.Len(t, billRepo.byID, 1)
 
-	// Step 1: Move seguro_fianca to OWNER (cancels ManagedBill AND must clear SettlementMode/CreditorName on LineItem)
+	// Step 1: Move iptu to OWNER (cancels ManagedBill AND must clear SettlementMode/CreditorName on LineItem)
 	utilityRepo := &bundledTestUtilityRepo{
 		accounts: []*utility_account.UtilityAccount{
 			{ID: "u-cond", TenantID: tenantID, ContractID: contractID, BillingMode: utility_account.BillingModeBundled, BundledItemKey: "condominio", ResponsibleParty: utility_account.ResponsibleOwner, Provider: "Condo", Status: utility_account.StatusActive},
-			{ID: "u-seg", TenantID: tenantID, ContractID: contractID, BillingMode: utility_account.BillingModeBundled, BundledItemKey: "seguro_fianca", ResponsibleParty: utility_account.ResponsibleOwner, Provider: "Seguradora Inicial", Status: utility_account.StatusActive},
+			{ID: "u-iptu", TenantID: tenantID, ContractID: contractID, BillingMode: utility_account.BillingModeBundled, BundledItemKey: "iptu", ResponsibleParty: utility_account.ResponsibleOwner, Provider: "Prefeitura Inicial", Status: utility_account.StatusActive},
 		},
 	}
 	cfgSvc := NewRentalChargeConfigService(&bundledTestConfigRepo{cfg: cfg}, &bundledTestChargeRepo{charges: []*charge.Charge{c1}}, nil)
@@ -647,15 +726,15 @@ func TestSyncBundledBills_ReopensCancelledBillAndUpdatesLineItemsAcrossTransitio
 	assert.Equal(t, 1, res1.ManagedBillsCancelled)
 	assert.Equal(t, 1, res1.PaidChargesReclassified)
 	for _, li := range c1.LineItems {
-		if li.SourceID == "seguro_fianca" {
+		if li.SourceID == "iptu" {
 			assert.Equal(t, charge.SettlementModeCollection, li.SettlementMode)
 			assert.Empty(t, li.CreditorName)
 		}
 	}
 
-	// Step 2: Move seguro_fianca BACK to TENANT and rename creditor -> must REOPEN same bill row (count stays 1!) and restore ReservedCents
+	// Step 2: Move iptu BACK to TENANT and rename creditor -> must REOPEN same bill row (count stays 1!) and restore ReservedCents
 	utilityRepo.accounts[1].ResponsibleParty = utility_account.ResponsibleTenant
-	utilityRepo.accounts[1].Provider = "Porto Seguro"
+	utilityRepo.accounts[1].Provider = "Prefeitura SP"
 	res2, err := cfgSvc.SyncBundledBills(ctx, tenantID, cfg.ID, "admin-1")
 	require.NoError(t, err)
 	assert.Equal(t, 1, res2.PaidChargesReclassified)
@@ -663,13 +742,13 @@ func TestSyncBundledBills_ReopensCancelledBillAndUpdatesLineItemsAcrossTransitio
 	assert.Len(t, billRepo.byID, 1)
 	for _, b := range billRepo.byID {
 		assert.Equal(t, managed_bill.StatusReserved, b.Status)
-		assert.Equal(t, "Porto Seguro", b.Creditor)
+		assert.Equal(t, "Prefeitura SP", b.Creditor)
 	}
 	tr1, err := transferRepo.GetBySourceChargeID(ctx, tenantID, c1.ID)
 	require.NoError(t, err)
 	assert.Equal(t, int64(8000), tr1.OwnerBalance.ReservedCents)
 
-	// Step 3: Toggle both in reverse (seguro -> OWNER cancelled, condominio -> TENANT created) on next sync
+	// Step 3: Toggle both in reverse (iptu -> OWNER cancelled, condominio -> TENANT created) on next sync
 	utilityRepo.accounts[0].ResponsibleParty = utility_account.ResponsibleTenant
 	utilityRepo.accounts[0].Provider = "Condo Sol"
 	utilityRepo.accounts[1].ResponsibleParty = utility_account.ResponsibleOwner

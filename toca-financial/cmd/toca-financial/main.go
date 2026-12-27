@@ -179,7 +179,8 @@ func main() {
 	txService.WithManualReceiptSettings(tenantSettingsService)
 	chargeService.SetPaymentAllocationResolver(
 		service.NewEconomicAllocationService(tenantSettingsService).
-			WithRentalIntermediation(rentalIntermediationService),
+			WithRentalIntermediation(rentalIntermediationService).
+			WithRentalConfigLookup(rentalConfigRepo),
 	)
 	commissionRulesRepo := repository.NewTenantCommissionRulesPostgresRepository(pgDB)
 	commissionRulesService := service.NewCommissionRulesService(commissionRulesRepo)
@@ -190,7 +191,8 @@ func main() {
 	// FASE D — Hook que cria o OwnerTransfer mensal ao pagar uma
 	// charge. Sem ele, repasse continua manual via Finance modal.
 	transferChargeHook := service.NewTransferChargeHook(transferService, tenantSettingsService).
-		WithManagedBillService(managedBillService)
+		WithManagedBillService(managedBillService).
+		WithRentalConfigLookup(rentalConfigRepo)
 	rentalConfigService.SetDB(pgDB)
 	rentalConfigService.SetTransferHook(transferChargeHook)
 	chargeService.SetTransferHook(transferChargeHook)

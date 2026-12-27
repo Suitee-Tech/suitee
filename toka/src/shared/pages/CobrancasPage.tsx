@@ -24,6 +24,7 @@ import { TransactionDetailSlideover } from "./Finance/TransactionDetailSlideover
 import { TransactionEditModal } from "../components/TransactionEditModal";
 import { NovaCobrancaModal } from "../components/NovaCobrancaModal";
 import { MarkPaidModal } from "../components/MarkPaidModal";
+import { findEarlierOpenRentCharge } from "../lib/finance/chargeOrder";
 import { ChargeReceiptModal } from "../components/ChargeReceiptModal";
 import { ChargeDetailDrawer } from "../components/ChargeDetailDrawer";
 import { CancelarCobrancaDialog } from "../components/CancelarCobrancaDialog";
@@ -272,6 +273,7 @@ export default function CobrancasPage() {
           chargeId={markingPaid.chargeId}
           defaultAmount={markingPaid.defaultAmount || 0}
           charge={markingPaid.charge}
+          earlierOpenCharge={findEarlierOpenRentCharge(markingPaid.charge, charges)}
           onClose={() => modals.close()}
           onSave={async (chargeId, data) => { await markChargePaid(chargeId, data); }}
         />

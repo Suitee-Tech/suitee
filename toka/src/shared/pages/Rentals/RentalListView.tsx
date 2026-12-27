@@ -126,19 +126,19 @@ export function RentalListView({
  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
  <div className="min-w-0 bg-card p-5 rounded-2xl border border-border shadow-sm flex items-center gap-4 hover:border-primary-200 transition-colors">
  <div className="w-12 h-12 shrink-0 rounded-xl bg-muted flex items-center justify-center border border-border"><Calendar className="w-6 h-6 text-muted-foreground" /></div>
- <div className="min-w-0 flex-1"><p className="text-sm font-medium text-muted-foreground mb-1 truncate">Contratos Ativos</p><MetricValue as="h2" value={activeContracts.length} size="xl" className="text-foreground" /></div>
+ <div className="min-w-0 flex-1"><p className="text-sm font-medium leading-tight text-muted-foreground mb-1">Contratos Ativos</p><MetricValue as="h2" value={activeContracts.length} size="xl" className="text-foreground" /></div>
  </div>
  <div className="min-w-0 bg-card p-5 rounded-2xl border border-border shadow-sm flex items-center gap-4 hover:border-primary-200 transition-colors">
  <div className="w-12 h-12 shrink-0 rounded-xl bg-muted flex items-center justify-center border border-border"><DollarSign className="w-6 h-6 text-muted-foreground" /></div>
- <div className="min-w-0 flex-1"><p className="text-sm font-medium text-muted-foreground mb-1 truncate">Aluguel administrado</p><MetricValue as="h2" value={formatCurrency(managedRentTotal)} size="lg" className="text-foreground" /><p className="mt-1 text-caption text-muted-foreground">Valor bruto sob gestão</p></div>
+ <div className="min-w-0 flex-1"><p className="text-sm font-medium leading-tight text-muted-foreground mb-1">Aluguel administrado</p><MetricValue as="h2" value={formatCurrency(managedRentTotal)} size="lg" className="text-foreground" /><p className="mt-1 text-caption text-muted-foreground">Valor bruto sob gestão</p></div>
  </div>
  <div className="min-w-0 bg-card p-5 rounded-2xl border border-border shadow-sm flex items-center gap-4 hover:border-primary-200 transition-colors">
  <div className="w-12 h-12 shrink-0 rounded-xl bg-primary-50 flex items-center justify-center border border-primary-100"><Wallet className="w-6 h-6 text-primary-700" /></div>
- <div className="min-w-0 flex-1"><p className="text-sm font-medium text-muted-foreground mb-1 truncate">Receita de administração</p><MetricValue as="h2" value={formatCurrency(agencyAdminRevenue)} size="lg" className="text-foreground" /><p className="mt-1 text-caption text-muted-foreground">Estimativa mensal da imobiliária</p></div>
+ <div className="min-w-0 flex-1"><p className="text-sm font-medium leading-tight text-muted-foreground mb-1">Receita de administração</p><MetricValue as="h2" value={formatCurrency(agencyAdminRevenue)} size="lg" className="text-foreground" /><p className="mt-1 text-caption text-muted-foreground">Estimativa mensal da imobiliária</p></div>
  </div>
  <div className="min-w-0 bg-card p-5 rounded-2xl border border-border shadow-sm flex items-center gap-4 hover:border-primary-200 transition-colors">
  <div className="w-12 h-12 shrink-0 rounded-xl bg-muted flex items-center justify-center border border-border"><Clock className="w-6 h-6 text-muted-foreground" /></div>
- <div className="min-w-0 flex-1"><p className="text-sm font-medium text-muted-foreground mb-1 truncate">Renovações Próximas</p><MetricValue as="h2" value={upcomingAdjustments} size="xl" className="text-foreground" /></div>
+ <div className="min-w-0 flex-1"><p className="text-sm font-medium leading-tight text-muted-foreground mb-1">Renovações Próximas</p><MetricValue as="h2" value={upcomingAdjustments} size="xl" className="text-foreground" /></div>
  </div>
  </div>
  </motion.div>
@@ -340,16 +340,16 @@ export function RentalListView({
        key: "acoes",
        header: "Ações",
        cell: (contract) => (
-         <div className="flex flex-wrap items-center justify-end gap-1">
+         <div className="flex flex-wrap items-center justify-end gap-1 max-w-[260px] ml-auto">
            {perms.chargesWrite && (
-             <Button variant="ghost" size="sm" onClick={() => openModal('cobrancas', contract)} className="text-muted-foreground hover:text-primary-700 hover:bg-primary-50"><Settings className="w-3.5 h-3.5" /> Plano financeiro</Button>
+             <Button variant="ghost" size="sm" onClick={() => openModal('cobrancas', contract)} className="h-8 px-2 text-xs whitespace-nowrap text-muted-foreground hover:text-primary-700 hover:bg-primary-50"><Settings className="w-3.5 h-3.5" /> Plano</Button>
            )}
            {isRentalContractType(contract.type) &&
             perms.contractsWrite &&
             (contract.status === ContractStatus.SIGNED || contract.status === ContractStatus.ACTIVE) && (
-             <Button variant="ghost" size="sm" onClick={() => openModal('reajuste', contract)} className="text-muted-foreground hover:text-primary-700 hover:bg-primary-50"><TrendingUp className="w-3.5 h-3.5" /> Reajustar</Button>
+             <Button variant="ghost" size="sm" onClick={() => openModal('reajuste', contract)} className="h-8 px-2 text-xs whitespace-nowrap text-muted-foreground hover:text-primary-700 hover:bg-primary-50"><TrendingUp className="w-3.5 h-3.5" /> Reajustar</Button>
            )}
-           <Button variant="ghost" size="sm" onClick={() => viewDetail(contract)} className="text-muted-foreground hover:text-primary-700 hover:bg-primary-50"><Eye className="w-3.5 h-3.5" /> Ver</Button>
+           <Button variant="ghost" size="sm" onClick={() => viewDetail(contract)} className="h-8 px-2 text-xs whitespace-nowrap text-muted-foreground hover:text-primary-700 hover:bg-primary-50"><Eye className="w-3.5 h-3.5" /> Ver</Button>
            {/* Phase 4.6 — direct link to consolidated RentalDetails page when the
                contract is a locação. Falls back gracefully (RentalDetails shows
                a friendly empty state) for legacy contracts that didn't go

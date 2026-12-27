@@ -27,6 +27,7 @@ import { DeferredMediaSection } from "./DeferredMediaSection";
 import { useAgentsContext } from "../context/AgentsContext";
 import { useAuth } from "../context/AuthContext";
 import { useLeadsContext } from "../context/LeadsContext";
+import { usePermissionsContext } from "../context/PermissionsContext";
 import { usePropertiesContext } from "../context/PropertiesContext";
 import {
   captacaoService,
@@ -133,7 +134,7 @@ const captacaoSchema = z
     address_state: z.string().optional(),
     address_state_code: z.string().optional(),
 
-    capturing_brokers: z.array(captadorSchema).min(1, "Adicione ao menos um captador"),
+    capturing_brokers: z.array(captadorSchema),
     images: z.array(mediaImageSchema).optional(),
   })
   .superRefine((data, ctx) => {
@@ -203,9 +204,35 @@ interface CaptacaoWizardProps {
 export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWizardProps) {
   const navigate = useNavigate();
   const { leads, updateLeadStatus } = useLeadsContext();
-  const { agents } = useAgentsContext();
+  const { agents, registeredBrokers, syncBrokers, refreshBrokers } = useAgentsContext();
+  const realBrokers = Array.isArray(registeredBrokers)
+    ? registeredBrokers
+    : Array.isArray(agents)
+      ? agents
+      : [];
   const { user: authUser } = useAuth();
+  const { can, isLoading: permissionsLoading } = usePermissionsContext();
+  const canWriteBrokers = !permissionsLoading && can("brokers:write");
   const { properties, fetchProperties } = usePropertiesContext();
+  const userHasBrokerProfile = useMemo(
+    () => Boolean(authUser?.id) && realBrokers.some((a) => a.id === authUser?.id),
+    [authUser?.id, realBrokers],
+  );
+  const [syncingBrokers, setSyncingBrokers] = useState(false);
+
+  const handleSyncBrokers = async () => {
+    if (!syncBrokers || syncingBrokers) return;
+    setSyncingBrokers(true);
+    try {
+      await syncBrokers();
+      if (refreshBrokers) await refreshBrokers();
+      toast.success("Equipe sincronizada. Confira a lista de corretores.");
+    } catch (err) {
+      notifyApiError(err, { context: "Sincronizar corretores" });
+    } finally {
+      setSyncingBrokers(false);
+    }
+  };
     const handleCepEnrich = async (cep: string) => {
     try {
       const result = await lookupCep(cep);
@@ -237,7 +264,10 @@ const [step, setStep] = useState<Step>(1);
       listing_type: "sale",
       condition: "used",
       value_cents: 0,
-      capturing_brokers: [{ broker_id: authUser?.id ?? "", brokerage_type: "captacao", commission_pct: 100, creci: "" }],
+      capturing_brokers:
+        userHasBrokerProfile && authUser?.id
+          ? [{ broker_id: authUser.id, brokerage_type: "captacao", commission_pct: 100, creci: "" }]
+          : [],
       address_state_code: "",
       images: [],
     },
@@ -257,20 +287,10 @@ const [step, setStep] = useState<Step>(1);
     0,
   );
 
-  const agentOptions = useMemo(() => {
-    const opts = agents.map((a) => ({ value: a.id, label: a.name }));
-    // Garante opção no seletor para captadores referenciados por imóveis,
-    // mesmo se o cache de agentes não os incluir (senão o campo fica em branco).
-    const known = new Set(agents.map((a) => a.id));
-    for (const p of properties) {
-      for (const b of p.capturingBrokers ?? []) {
-        if (!b.id || known.has(b.id)) continue;
-        known.add(b.id);
-        opts.push({ value: b.id, label: `Corretor (${b.id.slice(0, 8)})` });
-      }
-    }
-    return opts;
-  }, [agents, properties]);
+  const agentOptions = useMemo(
+    () => realBrokers.map((a) => ({ value: a.id, label: a.name })),
+    [realBrokers],
+  );
 
   const ownerLeads = useMemo(
     () => leads.filter((l) => l.leadType === "captacao" || l.role === "owner"),
@@ -329,8 +349,9 @@ const [step, setStep] = useState<Step>(1);
     );
   }, [origin, existingPropertyId, properties, form]);
 
+  const wasOpenRef = useRef(false);
   useEffect(() => {
-    if (open) {
+    if (open && !wasOpenRef.current) {
       form.reset({
         origin: "novo",
         owner_lead_id: initialOwnerLeadId ?? "",
@@ -338,13 +359,17 @@ const [step, setStep] = useState<Step>(1);
         listing_type: "sale",
         condition: "used",
         value_cents: 0,
-        capturing_brokers: [{ broker_id: authUser?.id ?? "", brokerage_type: "captacao", commission_pct: 100, creci: "" }],
+        capturing_brokers:
+          userHasBrokerProfile && authUser?.id
+            ? [{ broker_id: authUser.id, brokerage_type: "captacao", commission_pct: 100, creci: "" }]
+            : [],
         address_state_code: "",
         images: [],
       });
       setStep(1);
     }
-  }, [open, initialOwnerLeadId, form, authUser?.id]);
+    wasOpenRef.current = open;
+  }, [open, initialOwnerLeadId, form, authUser?.id, userHasBrokerProfile]);
 
   // On open, fetch owner leads fresh (server-side role filter) so the latest
   // captação leads show even when the in-memory context list is stale or the
@@ -444,17 +469,19 @@ const [step, setStep] = useState<Step>(1);
           owner_type: "person",
           percentage: 100,
         });
-        await Promise.all(
-          capturing_brokers.map((cb) =>
-            propertyService.addCapturingBroker(propId, {
-              broker_id: cb.broker_id,
-              role: cb.role,
-              brokerage_type: cb.brokerage_type,
-              commission_pct: cb.commission_pct,
-              creci: cb.creci,
-            }),
-          ),
-        );
+        if (capturing_brokers.length > 0) {
+          await Promise.all(
+            capturing_brokers.map((cb) =>
+              propertyService.addCapturingBroker(propId, {
+                broker_id: cb.broker_id,
+                role: cb.role,
+                brokerage_type: cb.brokerage_type,
+                commission_pct: cb.commission_pct,
+                creci: cb.creci,
+              }),
+            ),
+          );
+        }
         createdId = propId;
       } else {
         const valueAmount = (values.value_cents ?? 0) / 100;
@@ -505,7 +532,7 @@ const [step, setStep] = useState<Step>(1);
           const results = await Promise.allSettled(pendingFiles.map((f) => propertyService.uploadImage(createdId!, f)));
           const failed = results.filter((r) => r.status === "rejected").length;
           if (failed > 0) {
-            toast.error(`${failed} imagem(ns) não foram enviadas. Tente novamente em PropertyDetails.`);
+            toast.error(`${failed} imagem(ns) não foram enviadas. Tente novamente na página do imóvel.`);
           }
         }
       }
@@ -525,8 +552,7 @@ const [step, setStep] = useState<Step>(1);
         navigate(`/imoveis/${createdId}`);
       }
     } catch (e) {
-      const msg = e instanceof Error ? e.message : "Erro ao registrar captação";
-      toast.error(msg);
+      notifyApiError(e, { context: "Erro ao registrar captação" });
     } finally {
       setSubmitting(false);
     }
@@ -621,8 +647,8 @@ const [step, setStep] = useState<Step>(1);
                           <p className="text-sm font-bold text-foreground">{o === "novo" ? "Imóvel novo" : "Imóvel já cadastrado"}</p>
                           <p className="text-xs text-muted-foreground mt-0.5">
                             {o === "novo"
-                              ? "Cadastrar imóvel + owner + captador num único fluxo."
-                              : "Adicionar owner/captador a uma property existente."}
+                              ? "Cadastrar imóvel, proprietário e captador em um único fluxo."
+                              : "Vincular proprietário e captador a um imóvel existente."}
                           </p>
                         </div>
                       </div>
@@ -635,7 +661,7 @@ const [step, setStep] = useState<Step>(1);
 
           {step === 2 && (
             <section className="space-y-3">
-              <SectionTitle icon={User} title="Proprietário" subtitle="Lead com tipo Captação ou role=owner." />
+              <SectionTitle icon={User} title="Proprietário" subtitle="Lead do tipo Captação (proprietário)." />
               <LeadPicker
                 leads={ownerPickerOptions}
                 value={ownerLeadId}
@@ -668,7 +694,7 @@ const [step, setStep] = useState<Step>(1);
               <SectionTitle
                 icon={Building2}
                 title="Imóvel"
-                subtitle="Dados básicos. Detalhes (fotos, áreas, comodidades) ficam para depois em PropertyDetails."
+                subtitle="Dados básicos. Detalhes (fotos, áreas, comodidades) ficam para depois na página do imóvel."
               />
               <TextField
                 control={form.control}
@@ -711,7 +737,7 @@ const [step, setStep] = useState<Step>(1);
               <SectionTitle
                 icon={MapPin}
                 title="Endereço completo"
-                subtitle="Necessário para captação. Para autocomplete via CEP, edite depois em PropertyDetails."
+                subtitle="Necessário para captação. Outros ajustes de endereço podem ser feitos depois na página do imóvel."
               />
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <CepField control={form.control} name="address_postal_code" label="CEP" onCep={handleCepEnrich} />
@@ -750,7 +776,7 @@ const [step, setStep] = useState<Step>(1);
 
           {step === 5 && origin === "novo" && (
             <section className="space-y-3">
-              <SectionTitle icon={ImageIcon} title="Mídia" subtitle="Fotos do imóvel. Pode pular e adicionar depois em PropertyDetails." />
+              <SectionTitle icon={ImageIcon} title="Mídia" subtitle="Fotos do imóvel. Pode pular e adicionar depois na página do imóvel." />
               <DeferredMediaSection control={form.control} register={form.register} watch={form.watch} setValue={form.setValue} name="images" />
             </section>
           )}
@@ -760,31 +786,49 @@ const [step, setStep] = useState<Step>(1);
               <SectionTitle
                 icon={Users}
                 title="Equipe e comissões"
-                subtitle="A comissão padrão fica 100% no captador. Na captação para o proprietário, o atendente é o próprio captador — use “Adicionar participante” apenas se houver rateio com outras pessoas."
+                subtitle="Opcional. Se ainda não houver corretores cadastrados, você pode registrar a captação agora e vincular depois na página do imóvel."
               />
+              {agentOptions.length === 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-status-warning/35 bg-status-warning-soft/50 px-3 py-2.5 text-xs">
+                  <p className="text-foreground">
+                    Nenhum corretor cadastrado ou ativo nesta imobiliária ainda.
+                  </p>
+                  {canWriteBrokers && typeof syncBrokers === "function" && (
+                    <button
+                      type="button"
+                      onClick={handleSyncBrokers}
+                      disabled={syncingBrokers}
+                      className="inline-flex shrink-0 items-center gap-1.5 font-bold text-primary-600 hover:underline underline-offset-2 disabled:opacity-50"
+                    >
+                      {syncingBrokers && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                      Sincronizar equipe
+                    </button>
+                  )}
+                </div>
+              )}
               {brokerFields.map((field, idx) => {
                 const tipoAtual = (capturingBrokers?.[idx]?.brokerage_type ?? "captacao") as BrokerageType;
                 return (
                   <div key={field.id} className="rounded-xl border border-border p-4 space-y-3 bg-muted/30">
                     <div className="flex items-center justify-between">
                       <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Participante {idx + 1}</p>
-                      {brokerFields.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => removeBroker(idx)}
-                          aria-label={`Remover participante ${idx + 1}`}
-                          className="p-1 text-muted-foreground hover:text-status-critical transition-colors focus:outline-none focus:ring-2 focus:ring-primary-500 rounded"
-                        >
-                          <Trash2 className="w-4 h-4" aria-hidden="true" />
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => removeBroker(idx)}
+                        aria-label={`Remover participante ${idx + 1}`}
+                        className="p-1 text-muted-foreground hover:text-status-critical transition-colors focus:outline-none focus:ring-2 focus:ring-primary-500 rounded"
+                      >
+                        <Trash2 className="w-4 h-4" aria-hidden="true" />
+                      </button>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <SelectField
                         control={form.control}
                         name={`capturing_brokers.${idx}.broker_id`}
                         label="Corretor"
-                        placeholder="Selecione…"
+                        placeholder={
+                          agentOptions.length === 0 ? "Nenhum corretor cadastrado" : "Selecione…"
+                        }
                         options={agentOptions}
                       />
                       <SelectField
@@ -811,6 +855,11 @@ const [step, setStep] = useState<Step>(1);
                   </div>
                 );
               })}
+              {brokerFields.length === 0 && (
+                <p className="rounded-xl border border-dashed border-border bg-muted/30 px-3 py-3 text-xs text-muted-foreground">
+                  Nenhum corretor vinculado. Clique em <strong>Adicionar participante</strong> para incluir um corretor ou conclua agora e vincule depois.
+                </p>
+              )}
               <button
                 type="button"
                 onClick={() =>
@@ -820,22 +869,24 @@ const [step, setStep] = useState<Step>(1);
               >
                 <Plus className="w-4 h-4" aria-hidden="true" /> Adicionar participante
               </button>
-              <div
-                role="status"
-                aria-live="polite"
-                className={clsx(
-                  "rounded-lg border px-3 py-2 flex items-center justify-between text-sm",
-                  Math.abs(totalCommission - 100) < 0.01
-                    ? "border-status-ok/30 bg-status-ok-soft text-status-ok"
-                    : "border-status-warning/30 bg-status-warning-soft text-status-warning",
-                )}
-              >
-                <span className="font-medium">Total de comissão</span>
-                <span className="font-bold">
-                  {totalCommission.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%
-                  {Math.abs(totalCommission - 100) >= 0.01 && <span className="ml-2 font-normal">(recomendado 100%)</span>}
-                </span>
-              </div>
+              {brokerFields.length > 0 && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className={clsx(
+                    "rounded-lg border px-3 py-2 flex items-center justify-between text-sm",
+                    Math.abs(totalCommission - 100) < 0.01
+                      ? "border-status-ok/30 bg-status-ok-soft text-status-ok"
+                      : "border-status-warning/30 bg-status-warning-soft text-status-warning",
+                  )}
+                >
+                  <span className="font-medium">Total de comissão</span>
+                  <span className="font-bold">
+                    {totalCommission.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%
+                    {Math.abs(totalCommission - 100) >= 0.01 && <span className="ml-2 font-normal">(recomendado 100%)</span>}
+                  </span>
+                </div>
+              )}
             </section>
           )}
         </div>

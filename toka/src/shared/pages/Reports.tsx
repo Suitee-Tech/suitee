@@ -254,7 +254,9 @@ export function Reports() {
       const avgCount = salePortfolioValue > 0 ? saleProps.length : rentProps.length;
       const avgPropertyPrice = avgCount > 0 ? portfolioValue / avgCount : 0;
 
-      const activeContracts = contr.filter((c) => c.status === ContractStatus.ACTIVE);
+      const activeContracts = contr.filter(
+        (c) => c.status === ContractStatus.ACTIVE || c.status === ContractStatus.SIGNED,
+      );
       const salesContracts = contr.filter((c) => c.type === "venda");
       const rentalContracts = contr.filter((c) => c.type === "locacao");
       const totalSalesValue = salesContracts.reduce((s, c) => s + (c.value || 0), 0);

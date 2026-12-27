@@ -20,6 +20,7 @@ import { CommissionDetailDrawer, CommissionDrawerAction } from "../../components
 import { MarkPaidCommissionModal } from "../../components/MarkPaidCommissionModal";
 import { CancelarCobrancaDialog } from "../../components/CancelarCobrancaDialog";
 import { Button } from "../../ui/button";
+import { DatePicker } from "../../ui/date-picker";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -328,20 +329,22 @@ export function ComissoesTab() {
           </div>
           <div>
             <label className="block text-xs font-bold text-muted-foreground mb-1">De</label>
-            <input
-              type="date"
+            <DatePicker
+              aria-label="De"
+              clearable
               value={dateFrom}
-              onChange={(e) => setDateFrom(e.target.value)}
-              className="px-3 py-2 rounded-lg border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-primary-500/20 outline-none text-sm"
+              onChange={setDateFrom}
+              className="w-[156px]"
             />
           </div>
           <div>
             <label className="block text-xs font-bold text-muted-foreground mb-1">Até</label>
-            <input
-              type="date"
+            <DatePicker
+              aria-label="Até"
+              clearable
               value={dateTo}
-              onChange={(e) => setDateTo(e.target.value)}
-              className="px-3 py-2 rounded-lg border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-primary-500/20 outline-none text-sm"
+              onChange={setDateTo}
+              className="w-[156px]"
             />
           </div>
         </div>

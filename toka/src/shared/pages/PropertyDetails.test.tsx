@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   listDeals: vi.fn(),
   listCommissionsByProperty: vi.fn(),
   getDocsByEntity: vi.fn(),
+  searchParams: "tab=contracts",
 }));
 
 const sampleProperty: Property = {
@@ -57,7 +58,7 @@ const sampleProperty: Property = {
 vi.mock("react-router", () => ({
   useNavigate: () => mocks.navigate,
   useParams: () => ({ id: sampleProperty.id }),
-  useSearchParams: () => [new URLSearchParams("tab=contracts"), vi.fn()],
+  useSearchParams: () => [new URLSearchParams(mocks.searchParams), vi.fn()],
 }));
 
 vi.mock("../context/PropertiesContext", () => ({
@@ -261,5 +262,27 @@ describe("PropertyDetails integrated resource queries", () => {
     expect(screen.getByRole("tab", { name: /Manutenção & Vistorias \(1\)/i })).toBeTruthy();
     expect(screen.getByRole("tab", { name: /Financeiro & Preços/i })).toBeTruthy();
     expect(screen.getByRole("tab", { name: /Histórico & Envolvidos/i })).toBeTruthy();
+  });
+
+  it("exibe orientações de garantias locatícias na aba Detalhes & Características", async () => {
+    mocks.searchParams = "tab=details";
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <PropertyDetails />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Garantias locatícias aceitas")).toBeTruthy();
+    });
+    expect(
+      screen.getByText(/Herdando todas as modalidades habilitadas na imobiliária/i),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Editar garantias" })).toBeTruthy();
+    mocks.searchParams = "tab=contracts";
   });
 });

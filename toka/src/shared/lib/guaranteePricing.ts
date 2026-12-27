@@ -99,7 +99,7 @@ export const GUARANTEE_CATALOG: GuaranteeCatalogItem[] = [
     defaultBillingChannel: "NONE",
     supportsMonthlyInstallment: false,
     commissionEligible: false,
-    summary: "Exige signatário fiador no contrato e checagem de outorga conjugal (Súmula 332 STJ).",
+    summary: "Exige signatário fiador no contrato e assinatura do cônjuge quando aplicável (Súmula 332 STJ).",
   },
   {
     type: "CARTA_FIANCA_BANCARIA",
@@ -144,7 +144,7 @@ export const GUARANTEE_CATALOG: GuaranteeCatalogItem[] = [
     defaultBillingChannel: "NONE",
     supportsMonthlyInstallment: false,
     commissionEligible: false,
-    summary: "Permite aluguel antecipado até o 6º dia útil e despejo liminar (caução judicial do locador).",
+    summary: "Sem garantia vinculada; permite aluguel antecipado até o 6º dia útil e despejo liminar (caução judicial do locador).",
   },
 ];
 
@@ -152,11 +152,26 @@ export function getGuaranteeCatalogItem(type?: string | null): GuaranteeCatalogI
   return GUARANTEE_CATALOG.find((item) => item.type === type);
 }
 
+const GUARANTEE_DEPOSIT_HINTS: Record<GuaranteeType, string> = {
+  GARANTIA_DIGITAL: "Custo não reembolsável",
+  SEGURO_FIANCA: "Custo não reembolsável",
+  CARTA_FIANCA_BANCARIA: "Custo não reembolsável",
+  TITULO_CAPITALIZACAO: "Resgatável ao fim sem débitos",
+  CAUCAO: "Devolvida ao fim sem débitos",
+  CESSAO_FIDUCIARIA: "Quotas liberadas ao fim",
+  FIADOR: "Sem desembolso inicial",
+  SEM_GARANTIA: "Sem garantia vinculada",
+};
+
+export function getGuaranteeDepositHint(type: GuaranteeType): string {
+  return GUARANTEE_DEPOSIT_HINTS[type];
+}
+
 export const GUARANTEE_SUBTYPE_OPTIONS: Array<{ value: GuaranteeSubtype; label: string }> = [
-  { value: "DINHEIRO", label: "Dinheiro (poupança vinculada — máx. 3× aluguel puro)" },
-  { value: "IMOVEL", label: "Imóvel (averbação na matrícula)" },
-  { value: "MOVEL", label: "Bem móvel (registro em RTD)" },
-  { value: "TITULOS_CDB", label: "Títulos públicos / CDB" },
+  { value: "DINHEIRO", label: "Dinheiro (máx. 3× aluguel)" },
+  { value: "IMOVEL", label: "Imóvel (averbação RI)" },
+  { value: "MOVEL", label: "Bem móvel (RTD)" },
+  { value: "TITULOS_CDB", label: "Títulos / CDB" },
 ];
 
 export const GUARANTEE_BILLING_CHANNEL_OPTIONS: Array<{ value: GuaranteeBillingChannel; label: string }> = [

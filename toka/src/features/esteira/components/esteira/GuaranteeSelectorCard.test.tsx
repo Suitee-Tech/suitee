@@ -129,4 +129,34 @@ describe("GuaranteeSelectorCard", () => {
     });
     expect(sem).toEqual({ advance_payment_art42: true });
   });
+
+  it("hydrates condominium and monthly IPTU when property loads after guarantee view", () => {
+    mockPerms = { "deals:write": true, "deals:approve": true };
+    const view = baseView();
+    mockUseDealGuarantee.mockReturnValue({
+      data: view,
+      isLoading: false,
+      isError: false,
+      refetch: vi.fn(),
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { rerender } = render(
+      <QueryClientProvider client={client}>
+        <TooltipProvider>
+          <GuaranteeSelectorCard dealId="deal-async" baseRentReais={3000} condominiumReais={0} iptuMonthlyReais={0} />
+        </TooltipProvider>
+      </QueryClientProvider>,
+    );
+    expect(screen.getAllByText(/R\$\s*3\.000,00/).length).toBeGreaterThan(0);
+
+    rerender(
+      <QueryClientProvider client={client}>
+        <TooltipProvider>
+          <GuaranteeSelectorCard dealId="deal-async" baseRentReais={3000} condominiumReais={600} iptuMonthlyReais={200} />
+        </TooltipProvider>
+      </QueryClientProvider>,
+    );
+    // Pacote mensal base = 3000 + 600 + 200 = R$ 3.800,00
+    expect(screen.getAllByText(/R\$\s*3\.800,00/).length).toBeGreaterThan(0);
+  });
 });

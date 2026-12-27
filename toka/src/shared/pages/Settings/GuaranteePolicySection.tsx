@@ -52,6 +52,7 @@ export function GuaranteePolicySection({ policy, onChange }: GuaranteePolicySect
                   key={item.type}
                   type="button"
                   aria-pressed={active}
+                  title={`${item.label} — ${item.summary}`}
                   onClick={() => toggleType(item.type)}
                   className={clsx(
                     "rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
@@ -65,6 +66,9 @@ export function GuaranteePolicySection({ policy, onChange }: GuaranteePolicySect
               );
             })}
           </div>
+          <p className="text-caption text-muted-foreground">
+            Cada contrato exige apenas uma garantia ativa (Art. 37). Seguro-incêndio é encargo legal separado (Art. 22, VIII).
+          </p>
         </div>
 
         <FieldRow
@@ -110,6 +114,29 @@ export function GuaranteePolicySection({ policy, onChange }: GuaranteePolicySect
             onChange={(checked) =>
               onChange({ ...policy, require_active_for_keys: checked })
             }
+          />
+        </FieldRow>
+
+        <FieldRow
+          label="Gatilho de repasse garantido (dias de atraso)"
+          description="Define após quantos dias de atraso o fluxo de inadimplência aciona a seguradora/garantidora em garantias com repasse garantido (1 a 90 dias)."
+        >
+          <input
+            type="number"
+            min={1}
+            max={90}
+            step={1}
+            aria-label="Gatilho de repasse garantido (dias de atraso)"
+            value={policy.guaranteed_payout_trigger_days ?? 15}
+            onChange={(e) => {
+              const parsed = Math.round(Number(e.target.value));
+              onChange({
+                ...policy,
+                guaranteed_payout_trigger_days:
+                  Number.isFinite(parsed) && parsed >= 1 ? Math.min(90, parsed) : 15,
+              });
+            }}
+            className="w-24 rounded-xl border border-border bg-card px-3 py-2 text-right text-sm font-semibold text-foreground outline-none focus:ring-2 focus:ring-primary/25"
           />
         </FieldRow>
       </div>

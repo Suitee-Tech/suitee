@@ -11,6 +11,7 @@ import {
 import { clsx } from "clsx";
 
 import { ContractStatus, type Contract } from "../../contracts/types";
+import { isRentalContractType } from "../../contracts/contractSelection";
 import type { ExportConfig } from "../../components/ExportReportModal";
 import { FinanceKpiCard, type FinanceKpiTone } from "../../components/finance/FinanceKpiCard";
 import { ManagedBillsPanel } from "../../components/finance/ManagedBillsPanel";
@@ -103,6 +104,16 @@ export function ContasSection({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [modeTab, setModeTab] = useState<ContasModeTab>("all");
 
+  const activeRentalsCount = useMemo(
+    () =>
+      contracts.filter(
+        (c) =>
+          isRentalContractType(c.type) &&
+          (c.status === ContractStatus.ACTIVE || c.status === ContractStatus.SIGNED),
+      ).length,
+    [contracts],
+  );
+
   // Busca contas de consumo reais — por contrato selecionado ou todos
   useEffect(() => {
     let active = true;
@@ -115,9 +126,11 @@ export function ContasSection({
           const accounts = await utilityAccountService.list(selectedContractId);
           if (active) setAllAccounts(accounts);
         } else {
-          // Busca contas de todos os contratos de locação ativos
+          // Busca contas de todos os contratos de locação ativos ou assinados
           const activeRentals = contracts.filter(
-            c => c.type === 'locacao' && c.status === ContractStatus.ACTIVE
+            (c) =>
+              isRentalContractType(c.type) &&
+              (c.status === ContractStatus.ACTIVE || c.status === ContractStatus.SIGNED),
           );
           const results = await Promise.all(
             activeRentals.map(c => utilityAccountService.list(c.id))
@@ -349,7 +362,9 @@ export function ContasSection({
               icon={Search}
               message={
                 dynamicContas.length === 0
-                  ? "Nenhuma conta configurada. Você não possui contratos de locação ativos."
+                  ? activeRentalsCount === 0
+                    ? "Nenhuma conta configurada. Você não possui contratos de locação ativos."
+                    : `Nenhuma conta de consumo ou encargo vinculada aos ${activeRentalsCount} contrato(s) de locação ativo(s).`
                   : "Nenhuma conta encontrada para os filtros atuais."
               }
               className="border-none bg-transparent"

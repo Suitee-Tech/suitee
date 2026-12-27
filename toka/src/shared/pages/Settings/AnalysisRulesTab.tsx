@@ -185,6 +185,7 @@ export const AnalysisRulesTab = forwardRef<TabRef, AnalysisRulesTabProps>(
               default_income_multiple: guaranteePolicy.default_income_multiple,
               block_signature_without_guarantee: guaranteePolicy.block_signature_without_guarantee,
               require_active_for_keys: guaranteePolicy.require_active_for_keys,
+              guaranteed_payout_trigger_days: guaranteePolicy.guaranteed_payout_trigger_days ?? 15,
             });
             setGuaranteePolicy(savedGuarantee);
             setLoadedGuaranteePolicy(savedGuarantee);

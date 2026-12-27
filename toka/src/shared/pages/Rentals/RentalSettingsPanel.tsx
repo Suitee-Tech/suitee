@@ -21,6 +21,7 @@ import {
 import { clsx } from "clsx";
 import { EmptyState } from "../../ui/EmptyState";
 import { Button } from "../../ui/button";
+import { DatePicker } from "../../ui/date-picker";
 import { Skeleton } from "../../ui/skeleton";
 import { ExpandableSidePanel } from "../../components/ExpandableSidePanel";
 import type { UtilityAccount, UtilityAccountType } from "../../services/utilityAccount.service";
@@ -28,6 +29,7 @@ import type { ReminderRule } from "../../services/reminderRule.service";
 import type { ModalState } from "./presentation";
 import type { RentalChargeConfig } from "../../rentals/types";
 import { parseMoneyBR } from "../../utils/format";
+import { billingMonths } from "../../lib/finance/rentalProration";
 
 type SettingsTab = "plano" | "contas" | "regua";
 
@@ -169,14 +171,30 @@ export function RentalSettingsPanel({
    ? rentalChargeConfig.monthly_amount / 100
    : (parseMoneyBR(chargeConfigForm.monthlyAmount) ?? selectedContract.value ?? 0);
  const configuredAdminFee = parseMoneyBR(chargeConfigForm.adminFeePct);
- const effectiveAdminFeePct = configuredAdminFee && configuredAdminFee > 0
-   ? configuredAdminFee
-   : defaultAdminFeePct;
+ const effectiveAdminFeePct =
+   configuredAdminFee !== null && Number.isFinite(configuredAdminFee) && configuredAdminFee >= 0 && configuredAdminFee <= 100
+     ? configuredAdminFee
+     : defaultAdminFeePct;
  const bundledTotal = (rentalChargeConfig?.bundled_items ?? [])
    .filter((item) => item.enabled)
    .reduce((total, item) => total + item.amount_cents / 100, 0);
  const agencyRevenue = monthlyBase * (effectiveAdminFeePct / 100);
  const ownerBaseEstimate = Math.max(monthlyBase - agencyRevenue, 0);
+ const expectedChargesCount = (() => {
+   if (!rentalChargeConfig) return null;
+   const startISO = rentalChargeConfig.start_date?.slice(0, 10) ?? "";
+   const endISO = rentalChargeConfig.end_date?.slice(0, 10) ?? "";
+   const months = billingMonths(startISO, endISO);
+   if (months <= 0) return null;
+   return rentalChargeConfig.first_charge_type === "next_month_accumulated"
+     ? Math.max(1, months - 1)
+     : months;
+ })();
+ const allScheduledChargesIssued =
+   Boolean(rentalChargeConfig) &&
+   chargesCount > 0 &&
+   expectedChargesCount !== null &&
+   chargesCount >= expectedChargesCount;
  const modeLabel = (account: UtilityAccount) => {
    if (account.billing_mode === 'VARIABLE_SEPARATE') return 'Variável por mês';
    if (account.billing_mode === 'BUNDLED') return 'Inclusa no aluguel';
@@ -213,16 +231,16 @@ export function RentalSettingsPanel({
  </div>
  )}
  >
- <div className="flex-1 overflow-y-auto">
- <div className="p-4 sm:p-6">
- <div role="tablist" aria-label="Etapas do plano financeiro" className="flex flex-wrap sm:flex-nowrap gap-1 p-1 bg-muted rounded-xl mb-5 sm:mb-6">
- <button type="button" role="tab" aria-selected={settingsTab === 'plano'} onClick={() => setSettingsTab('plano')} className={clsx("flex-auto sm:flex-1 px-3 py-2 text-xs sm:text-sm font-medium rounded-lg transition-all flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap", settingsTab === 'plano' ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
+ <div className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden">
+ <div className="p-4 sm:p-6 min-w-0">
+ <div role="tablist" aria-label="Etapas do plano financeiro" className="flex flex-wrap gap-1 p-1 bg-muted rounded-xl mb-5 sm:mb-6">
+ <button type="button" role="tab" aria-selected={settingsTab === 'plano'} onClick={() => setSettingsTab('plano')} className={clsx("flex-auto min-w-[140px] px-3 py-2 text-xs sm:text-sm font-medium rounded-lg transition-all flex items-center justify-center gap-1.5 sm:gap-2", settingsTab === 'plano' ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
  <DollarSign className="w-4 h-4 shrink-0" /> Plano e composição
  </button>
- <button type="button" role="tab" aria-selected={settingsTab === 'contas'} onClick={() => setSettingsTab('contas')} className={clsx("flex-auto sm:flex-1 px-3 py-2 text-xs sm:text-sm font-medium rounded-lg transition-all flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap", settingsTab === 'contas' ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
+ <button type="button" role="tab" aria-selected={settingsTab === 'contas'} onClick={() => setSettingsTab('contas')} className={clsx("flex-auto min-w-[140px] px-3 py-2 text-xs sm:text-sm font-medium rounded-lg transition-all flex items-center justify-center gap-1.5 sm:gap-2", settingsTab === 'contas' ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
  <Settings className="w-4 h-4 shrink-0" /> Contas e pagamentos
  </button>
- <button type="button" role="tab" aria-selected={settingsTab === 'regua'} onClick={() => setSettingsTab('regua')} className={clsx("flex-auto sm:flex-1 px-3 py-2 text-xs sm:text-sm font-medium rounded-lg transition-all flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap", settingsTab === 'regua' ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
+ <button type="button" role="tab" aria-selected={settingsTab === 'regua'} onClick={() => setSettingsTab('regua')} className={clsx("flex-auto min-w-[140px] px-3 py-2 text-xs sm:text-sm font-medium rounded-lg transition-all flex items-center justify-center gap-1.5 sm:gap-2", settingsTab === 'regua' ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
  <Bell className="w-4 h-4 shrink-0" /> Régua de Comunicação
  </button>
  </div>
@@ -316,12 +334,11 @@ export function RentalSettingsPanel({
  </div>
  <div>
  <label className="block text-xs font-medium text-foreground mb-1">Data da primeira cobrança</label>
- <input
- type="date"
+ <DatePicker
  value={chargeConfigForm.firstChargeDate}
- onChange={(e) => setChargeConfigForm((f) => ({ ...f, firstChargeDate: e.target.value }))}
+ onChange={(next) => setChargeConfigForm((f) => ({ ...f, firstChargeDate: next }))}
  disabled={chargeConfigLocked}
- className="w-full px-3 py-2 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all disabled:opacity-60 disabled:cursor-not-allowed"
+ aria-label="Data da primeira cobrança"
  />
  </div>
  <div className="sm:col-span-2">
@@ -424,15 +441,31 @@ export function RentalSettingsPanel({
  {!rentalChargeConfig && <p className="mt-3 text-caption text-status-warning">Salve o plano-base para liberar a composição mensal.</p>}
  </section>
  <div className="flex flex-col-reverse sm:flex-row sm:justify-between sm:items-center pt-4 gap-3">
+ <div className="flex flex-col gap-1">
  <Button
  variant="outline"
  onClick={handleGenerateCharges}
  loading={generateRentalChargesMutation.isPending}
  loadingText="Emitindo…"
- disabled={!rentalChargeConfig}
+ disabled={!rentalChargeConfig || allScheduledChargesIssued}
+ title={
+   allScheduledChargesIssued
+     ? `Todas as ${chargesCount} cobranças previstas já foram emitidas.`
+     : undefined
+ }
  >
- <Receipt className="w-4 h-4" /> Emitir cobranças previstas
+ {allScheduledChargesIssued ? (
+   <><CheckCircle2 className="w-4 h-4 text-status-ok" /> Cobranças já emitidas</>
+ ) : (
+   <><Receipt className="w-4 h-4" /> Emitir cobranças previstas</>
+ )}
  </Button>
+ {allScheduledChargesIssued && (
+   <p className="text-caption text-muted-foreground">
+     Todas as {chargesCount} cobranças previstas pelo plano já foram emitidas.
+   </p>
+ )}
+ </div>
  <Button
  onClick={handleSaveChargeConfig}
  loading={createRentalChargeConfigMutation.isPending || updateRentalChargeConfigMutation.isPending}

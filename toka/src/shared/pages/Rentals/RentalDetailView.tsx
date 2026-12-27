@@ -51,7 +51,7 @@ import { ContractStatus } from "../../contracts/types";
 import { SignatureStatusBadge } from "../../components/signature/SignatureStatusBadge";
 import { DocumentsTab } from "../../components/DocumentsTab";
 import type { UtilityAccount, UtilityAccountType } from "../../services/utilityAccount.service";
-import { formatISODateBR } from "../../utils/format";
+import { formatCompactAxisTick, formatISODateBR } from "../../utils/format";
 import { formatPropertyAddress } from "../../data";
 import {
  DETAIL_TABS,
@@ -388,7 +388,7 @@ export function RentalDetailView({
  <BarChart data={financialHistory} barGap={4}>
  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
  <XAxis dataKey="month" tick={{ fontSize: 12, fill: '#94a3b8' }} />
- <YAxis tick={{ fontSize: 12, fill: '#94a3b8' }} tickFormatter={(v) => `${(v / 1000).toFixed(0)}k`} />
+ <YAxis tick={{ fontSize: 12, fill: '#94a3b8' }} tickFormatter={formatCompactAxisTick} />
  <Tooltip formatter={(value) => formatCurrency(Number(value))} contentStyle={{ borderRadius: 12, border: '1px solid #e2e8f0', fontSize: 13 }} />
  <Legend wrapperStyle={{ fontSize: 12 }} />
  <Bar dataKey="receita" name="Recebimentos brutos" fill="#6366f1" radius={[4, 4, 0, 0]} />

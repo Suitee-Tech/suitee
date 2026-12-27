@@ -3,6 +3,7 @@ import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
 import { Filter, X, User, Building2, CalendarRange, ChevronDown, RotateCcw } from "lucide-react";
 import { Button } from "../../ui/button";
+import { DatePicker } from "../../ui/date-picker";
 
 export interface ReportFilterState {
   agentIds: string[];
@@ -223,33 +224,29 @@ export function ReportFilters({ agents, propertyTypes, filters, onChange, onRese
               <div className="flex items-end gap-2">
                 <div>
                   <label className="block text-caption font-bold text-muted-foreground uppercase tracking-wider mb-1.5">De</label>
-                  <div className="relative">
-                    <CalendarRange className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
-                    <input
-                      type="date"
-                      value={filters.dateFrom}
-                      onChange={(e) => onChange({ ...filters, dateFrom: e.target.value })}
-                      className={clsx(
-                        "pl-8 pr-3 py-2 border rounded-lg text-sm w-[150px] transition-colors",
-                        filters.dateFrom ? "border-primary-300 bg-primary-50/50 text-primary-700" : "border-border text-foreground hover:border-border",
-                      )}
-                    />
-                  </div>
+                  <DatePicker
+                    aria-label="Data inicial"
+                    value={filters.dateFrom}
+                    onChange={(next) => onChange({ ...filters, dateFrom: next })}
+                    clearable
+                    className={clsx(
+                      "w-[160px]",
+                      filters.dateFrom && "border-primary-300 bg-primary-50/50 text-primary-700",
+                    )}
+                  />
                 </div>
                 <div>
                   <label className="block text-caption font-bold text-muted-foreground uppercase tracking-wider mb-1.5">Ate</label>
-                  <div className="relative">
-                    <CalendarRange className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
-                    <input
-                      type="date"
-                      value={filters.dateTo}
-                      onChange={(e) => onChange({ ...filters, dateTo: e.target.value })}
-                      className={clsx(
-                        "pl-8 pr-3 py-2 border rounded-lg text-sm w-[150px] transition-colors",
-                        filters.dateTo ? "border-primary-300 bg-primary-50/50 text-primary-700" : "border-border text-foreground hover:border-border",
-                      )}
-                    />
-                  </div>
+                  <DatePicker
+                    aria-label="Data final"
+                    value={filters.dateTo}
+                    onChange={(next) => onChange({ ...filters, dateTo: next })}
+                    clearable
+                    className={clsx(
+                      "w-[160px]",
+                      filters.dateTo && "border-primary-300 bg-primary-50/50 text-primary-700",
+                    )}
+                  />
                 </div>
               </div>
 

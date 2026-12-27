@@ -59,7 +59,7 @@ func NewCaptacaoHandler(svc service.PropertyService, eventBus events.EventBus) *
 type CaptacaoRequest struct {
 	Property         CreatePropertyRequest       `json:"property" binding:"required"`
 	Owners           []AddOwnerRequest           `json:"owners" binding:"required,min=1,dive"`
-	CapturingBrokers []AddCapturingBrokerRequest `json:"capturing_brokers" binding:"required,min=1,dive"`
+	CapturingBrokers []AddCapturingBrokerRequest `json:"capturing_brokers" binding:"omitempty,dive"`
 }
 
 // Capturar godoc

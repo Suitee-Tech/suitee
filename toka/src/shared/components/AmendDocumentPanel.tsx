@@ -28,6 +28,7 @@ import {
 import { useContractVariableData } from "../hooks/useContractVariableData";
 import { useOptionalAuthUser } from "../context/AuthUserContext";
 import { PreviewVariableForm } from "./contract-editor/PreviewVariableForm";
+import { DatePicker } from "../ui/date-picker";
 import {
   ensureSuperDocTheme,
   localizeSuperDocUi,
@@ -450,24 +451,22 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", p
                       <label htmlFor="amend-start-date" className="mb-1 block text-xs font-medium text-muted-foreground">
                         Nova data de início
                       </label>
-                      <input
+                      <DatePicker
                         id="amend-start-date"
-                        type="date"
                         value={newStartDate}
-                        onChange={(event) => setNewStartDate(event.target.value)}
-                        className="w-full rounded-lg border border-border bg-card px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-primary-500"
+                        onChange={setNewStartDate}
+                        clearable
                       />
                     </div>
                     <div>
                       <label htmlFor="amend-end-date" className="mb-1 block text-xs font-medium text-muted-foreground">
                         Nova data de término
                       </label>
-                      <input
+                      <DatePicker
                         id="amend-end-date"
-                        type="date"
                         value={newEndDate}
-                        onChange={(event) => setNewEndDate(event.target.value)}
-                        className="w-full rounded-lg border border-border bg-card px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-primary-500"
+                        onChange={setNewEndDate}
+                        clearable
                       />
                     </div>
                     <div>
@@ -573,12 +572,12 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", p
                   <label htmlFor="amend-end-date" className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-foreground">
                     Nova data de término <span className="font-normal text-muted-foreground normal-case">(opcional — renovação)</span>
                   </label>
-                  <input
+                  <DatePicker
                     id="amend-end-date"
-                    type="date"
                     value={newEndDate}
-                    onChange={(event) => setNewEndDate(event.target.value)}
-                    className="w-full rounded-lg border border-border bg-card px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-primary-500 sm:max-w-xs"
+                    onChange={setNewEndDate}
+                    clearable
+                    className="sm:max-w-xs"
                   />
                 </div>
               )}

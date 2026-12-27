@@ -9,6 +9,7 @@ import {
   DialogTitle,
 } from "./ui/dialog";
 import { Button } from "./ui/button";
+import { DatePicker } from "../../shared/ui/date-picker";
 import { formatDateISOBRT, formatMonthISOBRT, formatMoneyBR, parseMoneyBR } from "../utils/format";
 import { utilityChargeService } from "../services/utilityCharge.service";
 import { UtilityAccount } from "../services/utilityAccount.service";
@@ -109,13 +110,11 @@ export function UtilityChargeModal({ account, onClose, onSubmitted }: UtilityCha
           </div>
           <div>
             <label htmlFor={`${fieldId}-due`} className="block text-xs font-medium mb-1">Data de vencimento *</label>
-            <input
+            <DatePicker
               id={`${fieldId}-due`}
-              type="date"
               required
               value={dueDate}
-              onChange={(e) => setDueDate(e.target.value)}
-              className="w-full px-3 py-2 bg-card border border-border rounded-xl text-sm"
+              onChange={setDueDate}
             />
           </div>
           <div>

@@ -123,7 +123,7 @@ describe("RentalSettingsPanel", () => {
     render(<RentalSettingsPanel {...buildProps({ setSettingsTab })} />);
 
     const tablist = screen.getByRole("tablist", { name: /Etapas do plano financeiro/i });
-    expect(tablist).toHaveClass("flex-wrap", "sm:flex-nowrap");
+    expect(tablist).toHaveClass("flex-wrap");
 
     const planoTab = screen.getByRole("tab", { name: /Plano e composição/i });
     const contasTab = screen.getByRole("tab", { name: /Contas e pagamentos/i });
@@ -131,7 +131,7 @@ describe("RentalSettingsPanel", () => {
 
     expect(planoTab).toHaveAttribute("aria-selected", "true");
     expect(contasTab).toHaveAttribute("aria-selected", "false");
-    expect(contasTab).toHaveClass("whitespace-nowrap", "flex-auto", "sm:flex-1");
+    expect(contasTab).toHaveClass("flex-auto");
 
     await user.click(contasTab);
     expect(setSettingsTab).toHaveBeenCalledWith("contas");
@@ -215,5 +215,94 @@ describe("RentalSettingsPanel", () => {
       "sm:border-t-0",
       "sm:border-l",
     );
+  });
+
+  it("desabilita Emitir cobranças previstas quando todas as cobranças do plano já foram emitidas", () => {
+    render(
+      <RentalSettingsPanel
+        {...buildProps({
+          settingsTab: "plano",
+          chargesCount: 31,
+          rentalChargeConfig: {
+            id: "cfg-1",
+            tenant_id: "tenant-1",
+            contract_id: "contract-1",
+            property_id: "prop-1",
+            tenant_party_id: "party-1",
+            owner_id: "owner-1",
+            start_date: "2026-12-01",
+            end_date: "2029-06-01",
+            first_charge_date: "2026-12-10",
+            first_charge_type: "same_month_pro_rata",
+            default_due_day: 10,
+            monthly_amount: 300_000,
+            first_charge_paid: false,
+            monthly_product_revision: 1,
+            created_at: "2026-12-01T00:00:00Z",
+            updated_at: "2026-12-01T00:00:00Z",
+          },
+        })}
+      />,
+    );
+
+    const btn = screen.getByRole("button", { name: /Cobranças já emitidas/i });
+    expect(btn).toBeDisabled();
+    expect(
+      screen.getByText(/Todas as 31 cobranças previstas pelo plano já foram emitidas\./i),
+    ).toBeInTheDocument();
+  });
+
+  it("mantém Emitir cobranças previstas ativo enquanto faltarem cobranças do plano", () => {
+    render(
+      <RentalSettingsPanel
+        {...buildProps({
+          settingsTab: "plano",
+          chargesCount: 12,
+          rentalChargeConfig: {
+            id: "cfg-1",
+            tenant_id: "tenant-1",
+            contract_id: "contract-1",
+            property_id: "prop-1",
+            tenant_party_id: "party-1",
+            owner_id: "owner-1",
+            start_date: "2026-12-01",
+            end_date: "2029-06-01",
+            first_charge_date: "2026-12-10",
+            first_charge_type: "same_month_pro_rata",
+            default_due_day: 10,
+            monthly_amount: 300_000,
+            first_charge_paid: false,
+            monthly_product_revision: 1,
+            created_at: "2026-12-01T00:00:00Z",
+            updated_at: "2026-12-01T00:00:00Z",
+          },
+        })}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: /Emitir cobranças previstas/i })).toBeEnabled();
+  });
+
+  it("respeita taxa de administração 0% no resumo sem cair no default da imobiliária", () => {
+    render(
+      <RentalSettingsPanel
+        {...buildProps({
+          settingsTab: "plano",
+          defaultAdminFeePct: 10,
+          chargeConfigForm: {
+            monthlyAmount: "3500",
+            defaultDueDay: "10",
+            firstChargeDate: "2027-01-10",
+            firstChargeType: "same_month_pro_rata",
+            adminFeePct: "0",
+            lateFeePct: "2",
+            monthlyInterestPct: "1",
+          },
+        })}
+      />,
+    );
+
+    expect(screen.getAllByText(/R\$ 0\.00/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/R\$ 3500\.00/).length).toBeGreaterThan(0);
   });
 });

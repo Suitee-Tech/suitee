@@ -159,6 +159,8 @@ func TestJournalPositionSQLUsesAppendOnlyAccountBalances(t *testing.T) {
 		"royalty_payable",
 		"tax_withheld",
 		"withdrawal_payable",
+		"deposit_payable",
+		"insurer_payable",
 		"journal_entry.tenant_id = $1",
 	} {
 		if !strings.Contains(sql, want) {

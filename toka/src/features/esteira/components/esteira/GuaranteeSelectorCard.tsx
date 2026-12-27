@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
@@ -112,11 +112,15 @@ export function GuaranteeSelectorCard({
   const [statusNote, setStatusNote] = useState("");
   const [bureauDoc, setBureauDoc] = useState("");
   const [initializedForDeal, setInitializedForDeal] = useState<string>("");
+  const condoTouchedRef = useRef(false);
+  const iptuTouchedRef = useRef(false);
 
   useEffect(() => {
     const key = `${dealId}:${active?.id ?? "none"}:${active?.version ?? 0}`;
     if (!view || initializedForDeal === key) return;
     setInitializedForDeal(key);
+    condoTouchedRef.current = false;
+    iptuTouchedRef.current = false;
     if (active) {
       setSelectedType(active.type);
       setSubtype(active.subtype ?? "DINHEIRO");
@@ -167,6 +171,19 @@ export function GuaranteeSelectorCard({
       setBureauDoc("");
     }
   }, [acceptedTypes, active, condominiumReais, dealId, initializedForDeal, iptuMonthlyReais, view]);
+
+  // O imóvel carrega de forma assíncrona no ContractTab; se a garantia inicializar
+  // antes dele, hidrata condomínio e IPTU assim que os valores chegarem (sem
+  // sobrescrever edição manual do operador nem valores já persistidos na garantia).
+  useEffect(() => {
+    if (!view) return;
+    if (!active?.condominium_cents && !condoTouchedRef.current && condominiumReais > 0) {
+      setCondominium((prev) => (prev && prev > 0 ? prev : condominiumReais));
+    }
+    if (!active?.iptu_monthly_cents && !iptuTouchedRef.current && iptuMonthlyReais > 0) {
+      setIptuMonthly((prev) => (prev && prev > 0 ? prev : iptuMonthlyReais));
+    }
+  }, [active?.condominium_cents, active?.iptu_monthly_cents, condominiumReais, iptuMonthlyReais, view]);
 
   const baseRentCents = toCents(baseRentReais);
   const condoCents = toCents(condominium);
@@ -534,9 +551,15 @@ export function GuaranteeSelectorCard({
           showPackageInputs={showPackageInputs}
           onTogglePackageInputs={() => setShowPackageInputs((v) => !v)}
           condominium={condominium}
-          onChangeCondominium={setCondominium}
+          onChangeCondominium={(value) => {
+            condoTouchedRef.current = true;
+            setCondominium(value);
+          }}
           iptuMonthly={iptuMonthly}
-          onChangeIptuMonthly={setIptuMonthly}
+          onChangeIptuMonthly={(value) => {
+            iptuTouchedRef.current = true;
+            setIptuMonthly(value);
+          }}
           fireInsurance={fireInsurance}
           onChangeFireInsurance={setFireInsurance}
         />

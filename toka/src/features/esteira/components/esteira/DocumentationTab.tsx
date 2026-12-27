@@ -61,8 +61,7 @@ import {
   type DocStatusFilter,
   type PendingReviewFilter,
 } from "./documentation/documentationUtils";
-
-type EsteiraTabId = "proposta" | "partes" | "documentacao" | "analise" | "contrato" | "financeiro";
+import type { NavigateEsteiraTab } from "./tabs";
 
 /** Aba de Documentação e conferência de documentos na Esteira Digital. */
 export function DocumentationTab({
@@ -72,7 +71,7 @@ export function DocumentationTab({
 }: {
   dealDetails: DealDTO | null;
   latestContract?: Contract | null;
-  onGoToTab?: (tab: EsteiraTabId) => void;
+  onGoToTab?: NavigateEsteiraTab;
 }) {
   const {
     dealChecklists,

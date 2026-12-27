@@ -11,7 +11,7 @@ export type ErrorDiagnostic = {
   release: string;
 };
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
-const categories = new Set(["appointments", "calendar", "contracts", "deals", "leads", "portal", "financial", "charges", "bills", "auth", "properties", "tickets", "channels"]);
+const categories = new Set(["appointments", "brokers", "calendar", "contracts", "deals", "leads", "portal", "financial", "charges", "bills", "auth", "properties", "tickets", "channels"]);
 const codes = new WeakMap<object, string>();
 let sentAt: number[] = [];
 

@@ -168,7 +168,7 @@ export function ExpandableSidePanel({
               exatamente o caso do painel de Novo Lead, que por isso também
               passou a usar `flex-1 min-h-0` na raiz.
             */}
-            <div className="flex min-h-0 flex-1 flex-col">{children}</div>
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
           </motion.div>
         </Dialog.Content>
       </Dialog.Portal>

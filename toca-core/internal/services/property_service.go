@@ -24,6 +24,8 @@ import (
 // property with an EXCLUSIVE capture as shared in the partnership portfolio.
 // The two states are mutually exclusive (see plan Phase 1).
 var ErrExclusiveCaptureNotShareable = errors.New("property with exclusive capture cannot be shared in the partnership portfolio")
+var ErrInvalidCapturingBroker = errors.New("invalid capturing broker for tenant")
+var ErrInvalidOwnerLead = errors.New("invalid owner lead for tenant")
 
 // AmenitiesValidationError marca lista de comodidades fora dos tetos. É erro
 // de entrada (400), não de servidor, e a mensagem já vem pronta para o
@@ -228,7 +230,7 @@ func (s *propertyService) validateBrokerInTenant(ctx context.Context, tenantID, 
 		return fmt.Errorf("validating capturing broker: %w", err)
 	}
 	if !ok {
-		return fmt.Errorf("invalid capturing broker for tenant: broker %s not found", brokerID)
+		return fmt.Errorf("%w: broker %s not found", ErrInvalidCapturingBroker, brokerID)
 	}
 	return nil
 }
@@ -243,7 +245,7 @@ func (s *propertyService) validateLeadInTenant(ctx context.Context, tenantID, le
 		return fmt.Errorf("validating owner lead: %w", err)
 	}
 	if !ok {
-		return fmt.Errorf("invalid owner for tenant: lead %s not found", leadID)
+		return fmt.Errorf("%w: lead %s not found", ErrInvalidOwnerLead, leadID)
 	}
 	return nil
 }

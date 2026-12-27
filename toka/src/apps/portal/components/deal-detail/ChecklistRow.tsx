@@ -3,6 +3,7 @@ import { clsx } from "clsx";
 import { AlertTriangle, CheckCircle2, Clock, FileText, Pencil, XCircle } from "lucide-react";
 import { Badge } from "../../../../shared/ui/badge";
 import { Button } from "../../../../shared/ui/button";
+import { DatePicker } from "../../../../shared/ui/date-picker";
 import { DocumentViewerDialog } from "../../../../shared/components/DocumentViewerDialog";
 import { FileDropzone } from "../FileDropzone";
 import { DocumentInput } from "../../../../shared/ui/document-input";
@@ -255,12 +256,13 @@ export function ChecklistRow({
               <label htmlFor={`checklist-${item.id}-birth-date`} className="text-xs font-bold text-foreground">
                 Data de nascimento<RequiredMark on={requiresField(birthField)} />
               </label>
-              <input
+              <DatePicker
                 id={`checklist-${item.id}-birth-date`}
-                type="date"
                 value={birthDate}
-                onChange={(e) => setBirthDate(e.target.value)}
-                className={inputClass(!!fieldErrors.birth_date)}
+                onChange={setBirthDate}
+                startYear={1900}
+                clearable
+                aria-invalid={Boolean(fieldErrors.birth_date)}
               />
               {fieldErrors.birth_date && (
                 <p className="text-xs text-status-critical font-medium">{fieldErrors.birth_date}</p>

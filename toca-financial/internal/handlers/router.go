@@ -295,7 +295,8 @@ func SetupRouter(
 	rentalConfigService.SetTenantSettings(tenantSettingsService)
 	chargeService.SetPaymentAllocationResolver(
 		service.NewEconomicAllocationService(tenantSettingsService).
-			WithRentalIntermediation(rentalIntermediationService),
+			WithRentalIntermediation(rentalIntermediationService).
+			WithRentalConfigLookup(rentalConfigRepo),
 	)
 
 	// FASE D — TransferChargeHook: cada charge marcada paga dispara
@@ -304,7 +305,8 @@ func SetupRouter(
 	// end-to-end sem depender do webhook do gateway. tenantSettings
 	// é o source-of-truth do AdminFeePct (default 10%).
 	transferChargeHook := service.NewTransferChargeHook(transferService, tenantSettingsService).
-		WithManagedBillService(managedBillService)
+		WithManagedBillService(managedBillService).
+		WithRentalConfigLookup(rentalConfigRepo)
 	rentalConfigService.SetDB(pgDB)
 	rentalConfigService.SetTransferHook(transferChargeHook)
 	chargeService.SetTransferHook(transferChargeHook)

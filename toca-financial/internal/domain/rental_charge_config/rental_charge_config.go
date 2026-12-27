@@ -179,8 +179,12 @@ type RentalChargeConfig struct {
 	// aluguel (ex.: 8 → 8%). Congelada na config para reproduzibilidade; ao
 	// gerar as cobranças, o aluguel é dividido em [repasse ao proprietário]
 	// + [taxa admin da imobiliária (revenue)] — mesma fatia que o repasse
-	// desconta. Sem item fixo `admin_fee` no bundle. 0 = sem taxa (legado).
+	// desconta. Sem item fixo `admin_fee` no bundle. 0 sem
+	// AdminFeeConfigured = legado (usa default do tenant).
 	AdminFeePercent float64 `json:"admin_fee_percent,omitempty"`
+	// AdminFeeConfigured distingue taxa explicitamente congelada em 0%
+	// (contrato isento) de configs legadas gravadas sem o campo.
+	AdminFeeConfigured bool `json:"admin_fee_configured,omitempty"`
 	// IntermediationPlan freezes the one-time first-rent fee and tracks how
 	// monthly receipts fund it. Nil means the contract predates this policy or
 	// has no intermediation commission.

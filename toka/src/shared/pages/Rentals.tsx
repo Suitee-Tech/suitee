@@ -18,6 +18,7 @@ import { Contract, ContractStatus } from "../contracts/types";
 import { isRentalContractType } from "../contracts/contractSelection";
 import { NovaCobrancaModal } from "../components/RentalCreateModals";
 import { MarkPaidModal } from "../components/MarkPaidModal";
+import { findEarlierOpenRentCharge } from "../lib/finance/chargeOrder";
 import { ProcessRepasseModal } from "../components/ProcessRepasseModal";
 import { ChargeReceiptModal } from "../components/ChargeReceiptModal";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -543,7 +544,6 @@ export function Rentals() {
    () => utilityAccounts.find((account) => account.id === utilityChargeAccountId) ?? null,
    [utilityAccounts, utilityChargeAccountId],
  );
- const selectedAdminFeePct = selectedContract?.commission_pct ?? defaultAdminFeePct;
  // Régua de Comunicação — rules are tenant-wide so the query has no
  // dependency on the selected contract.
  const {
@@ -793,6 +793,11 @@ export function Rentals() {
    data: rentalChargeConfig,
    isLoading: rentalChargeConfigLoading,
  } = useRentalChargeConfigQuery(selectedContract?.id);
+ const selectedAdminFeePct =
+   rentalChargeConfig &&
+   (rentalChargeConfig.admin_fee_configured || (rentalChargeConfig.admin_fee_percent ?? 0) > 0)
+     ? rentalChargeConfig.admin_fee_percent!
+     : defaultAdminFeePct;
  const createRentalChargeConfigMutation = useCreateRentalChargeConfigMutation();
  const updateRentalChargeConfigMutation = useUpdateRentalChargeConfigMutation(selectedContract?.id);
  const generateRentalChargesMutation = useGenerateRentalChargesMutation(selectedContract?.id);
@@ -816,7 +821,13 @@ export function Rentals() {
 
  useEffect(() => {
    if (activeModal !== 'cobrancas' || !selectedContract) return;
-   const adminFee = selectedContract.commission_pct ?? "";
+   const hasFrozenAdminFee = Boolean(
+     rentalChargeConfig &&
+       (rentalChargeConfig.admin_fee_configured || (rentalChargeConfig.admin_fee_percent ?? 0) > 0),
+   );
+   const adminFee = hasFrozenAdminFee
+     ? String(rentalChargeConfig!.admin_fee_percent)
+     : String(defaultAdminFeePct);
    const lateFee = selectedContract.late_fee_pct ?? "";
    const interest = selectedContract.monthly_interest_pct ?? "";
    if (rentalChargeConfig) {
@@ -825,7 +836,7 @@ export function Rentals() {
        defaultDueDay: String(rentalChargeConfig.default_due_day),
        firstChargeDate: rentalChargeConfig.first_charge_date?.split('T')[0] ?? "",
        firstChargeType: rentalChargeConfig.first_charge_type ?? "same_month_pro_rata",
-       adminFeePct: adminFee === "" ? "" : String(adminFee),
+       adminFeePct: adminFee,
        lateFeePct: lateFee === "" ? "" : String(lateFee),
        monthlyInterestPct: interest === "" ? "" : String(interest),
      });
@@ -837,18 +848,19 @@ export function Rentals() {
        defaultDueDay: String(defaultDueDay),
        firstChargeDate: nextMonth.toISOString().slice(0, 10),
        firstChargeType: "same_month_pro_rata",
-       adminFeePct: adminFee === "" ? "" : String(adminFee),
+       adminFeePct: adminFee,
        lateFeePct: lateFee === "" ? "" : String(lateFee),
        monthlyInterestPct: interest === "" ? "" : String(interest),
      });
    }
- }, [activeModal, selectedContract, rentalChargeConfig, defaultDueDay]);
+ }, [activeModal, selectedContract, rentalChargeConfig, defaultDueDay, defaultAdminFeePct]);
 
- // The financial rates form is independent of the rental charge config — it
- // edits the underlying Contract. We persist via PUT /contracts/:id reusing
- // the existing contract update mutation infrastructure.
+ // Multa e juros vivem no Contrato (`PUT /contracts/:id`). A taxa de
+ // administração mensal vive congelada no `rental_charge_config` (nunca deve
+ // sobrescrever `commission_pct`, que representa a comissão de intermediação
+ // do 1º aluguel).
  const updateContractRatesMutation = useMutation({
-   mutationFn: ({ id, data }: { id: string; data: { commission_pct?: number; late_fee_pct?: number; monthly_interest_pct?: number } }) =>
+   mutationFn: ({ id, data }: { id: string; data: { late_fee_pct?: number; monthly_interest_pct?: number } }) =>
      contractService.update(id, data as any),
    onSuccess: (updated) => {
      queryClient.setQueryData<Contract[]>(contractsKeys.list(tenantId), (current = []) =>
@@ -864,18 +876,49 @@ export function Rentals() {
 
  const handleSaveContractRates = () => {
    if (!selectedContract) return;
-   const admin = parseMoneyBR(chargeConfigForm.adminFeePct);
-   const late = parseMoneyBR(chargeConfigForm.lateFeePct);
-   const interest = parseMoneyBR(chargeConfigForm.monthlyInterestPct);
-   const payload: { commission_pct?: number; late_fee_pct?: number; monthly_interest_pct?: number } = {};
-   if (admin !== null && admin > 0) payload.commission_pct = admin;
-   if (late !== null && late > 0) payload.late_fee_pct = late;
-   if (interest !== null && interest > 0) payload.monthly_interest_pct = interest;
-   if (Object.keys(payload).length === 0) {
+   const adminRaw = chargeConfigForm.adminFeePct.trim();
+   const admin = adminRaw === "" ? null : parseMoneyBR(adminRaw);
+   const late = chargeConfigForm.lateFeePct.trim() === "" ? null : parseMoneyBR(chargeConfigForm.lateFeePct);
+   const interest = chargeConfigForm.monthlyInterestPct.trim() === "" ? null : parseMoneyBR(chargeConfigForm.monthlyInterestPct);
+   if (admin !== null && (!Number.isFinite(admin) || admin < 0 || admin > 100)) {
+     toast.error("Taxa de administração inválida (0% a 100%)");
+     return;
+   }
+   const payload: { late_fee_pct?: number; monthly_interest_pct?: number } = {};
+   if (late !== null && Number.isFinite(late) && late >= 0 && late <= 100) payload.late_fee_pct = late;
+   if (interest !== null && Number.isFinite(interest) && interest >= 0 && interest <= 100) payload.monthly_interest_pct = interest;
+
+   const canUpdateAdminInConfig =
+     admin !== null && Boolean(rentalChargeConfig) && !rentalChargeConfig!.first_charge_paid;
+   if (Object.keys(payload).length === 0 && !canUpdateAdminInConfig) {
+     if (admin !== null && !rentalChargeConfig) {
+       toast.message("Salve o plano-base abaixo para congelar a taxa de administração.");
+       return;
+     }
+     if (admin !== null && rentalChargeConfig?.first_charge_paid) {
+       toast.error("A taxa de administração não pode ser alterada após o pagamento da primeira cobrança.");
+       return;
+     }
      toast.error("Informe ao menos uma taxa válida");
      return;
    }
-   updateContractRatesMutation.mutate({ id: selectedContract.id, data: payload });
+   if (Object.keys(payload).length > 0) {
+     updateContractRatesMutation.mutate({ id: selectedContract.id, data: payload });
+   }
+   if (canUpdateAdminInConfig && rentalChargeConfig) {
+     const dueDay = parseInt(chargeConfigForm.defaultDueDay, 10) || rentalChargeConfig.default_due_day;
+     const firstDate = chargeConfigForm.firstChargeDate || rentalChargeConfig.first_charge_date?.split("T")[0];
+     if (firstDate) {
+       updateRentalChargeConfigMutation.mutate({
+         id: rentalChargeConfig.id,
+         data: {
+           first_charge_date: new Date(`${firstDate}T00:00:00Z`).toISOString(),
+           default_due_day: dueDay,
+           admin_fee_percent: admin!,
+         },
+       });
+     }
+   }
  };
 
  const handleSaveChargeConfig = async () => {
@@ -893,6 +936,12 @@ export function Rentals() {
      toast.error("Informe a data da primeira cobrança");
      return;
    }
+   const adminRaw = chargeConfigForm.adminFeePct.trim();
+   const adminFee = adminRaw === "" ? null : parseMoneyBR(adminRaw);
+   if (adminFee !== null && (!Number.isFinite(adminFee) || adminFee < 0 || adminFee > 100)) {
+     toast.error("Taxa de administração inválida (0% a 100%)");
+     return;
+   }
 
    if (rentalChargeConfig) {
      updateRentalChargeConfigMutation.mutate({
@@ -904,6 +953,7 @@ export function Rentals() {
          // UTC ISO, matching ContractTab's create flow.
          first_charge_date: new Date(`${chargeConfigForm.firstChargeDate}T00:00:00Z`).toISOString(),
          default_due_day: dueDay,
+         ...(adminFee !== null ? { admin_fee_percent: adminFee } : {}),
        },
      });
      return;
@@ -963,6 +1013,7 @@ export function Rentals() {
      first_charge_type: chargeConfigForm.firstChargeType,
      default_due_day: dueDay,
      monthly_amount: monthly,
+     ...(adminFee !== null ? { admin_fee_percent: adminFee } : {}),
    });
  };
 
@@ -1418,6 +1469,7 @@ export function Rentals() {
  chargeId={markingPaidCharge.id}
  defaultAmount={chargeReceivableAmounts(markingPaidCharge).pending + chargeReceivableAmounts(markingPaidCharge).overdue}
  charge={markingPaidCharge}
+ earlierOpenCharge={findEarlierOpenRentCharge(markingPaidCharge, realCharges)}
  onClose={() => setMarkingPaidChargeId(null)}
  onSave={async (chargeId, data) => {
    await markChargePaidMutation.mutateAsync({ chargeId, data });
@@ -1482,6 +1534,16 @@ export function Rentals() {
  contractId={selectedContract.id}
  contractType="RENT"
  defaultMonthlyAmount={rentalChargeConfig ? rentalChargeConfig.monthly_amount / 100 : (selectedContract.value ?? 0)}
+ defaultCondominiumCents={
+   selectedContract.guarantee?.condominium_cents && selectedContract.guarantee.condominium_cents > 0
+     ? selectedContract.guarantee.condominium_cents
+     : Math.round((propertyForContract?.condominiumFee ?? 0) * 100)
+ }
+ defaultIptuMonthlyCents={
+   selectedContract.guarantee?.iptu_monthly_cents && selectedContract.guarantee.iptu_monthly_cents > 0
+     ? selectedContract.guarantee.iptu_monthly_cents
+     : Math.round(((propertyForContract?.propertyTax ?? 0) / 12) * 100)
+ }
  onClose={() => setShowRentalComposition(false)}
  onSaved={() => {
  queryClient.invalidateQueries({ queryKey: ["contracts", tenantId ?? "no-tenant", selectedContract.id, "rental-charge-config"] });

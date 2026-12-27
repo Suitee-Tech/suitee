@@ -3,9 +3,32 @@ import { Trash2 } from "lucide-react";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
 import { Button } from "../ui/button";
 import { Input, inputClassNames } from "../ui/input";
+import { DatePicker } from "../ui/date-picker";
 import { Label } from "../ui/label";
+import { NativeSelect } from "../ui/native-select";
 import { PhoneInput } from "../ui/phone-input";
 import { DocumentInput } from "../ui/document-input";
+
+const MARITAL_STATUS_OPTIONS = [
+  { value: "", label: "Não informado" },
+  { value: "single", label: "Solteiro(a)" },
+  { value: "married", label: "Casado(a)" },
+  { value: "stable_union", label: "União estável" },
+  { value: "divorced", label: "Divorciado(a)" },
+  { value: "widowed", label: "Viúvo(a)" },
+  { value: "separated", label: "Separado(a)" },
+] as const;
+
+const MARITAL_REGIME_OPTIONS = [
+  { value: "", label: "Não informado" },
+  { value: "Comunhão parcial de bens", label: "Comunhão parcial de bens" },
+  { value: "Comunhão universal de bens", label: "Comunhão universal de bens" },
+  { value: "Separação convencional de bens", label: "Separação convencional de bens" },
+  { value: "Separação obrigatória de bens", label: "Separação obrigatória de bens" },
+  { value: "Participação final nos aquestos", label: "Participação final nos aquestos" },
+] as const;
+
+const DEDICATED_CUSTOM_KEYS = new Set(["marital_status", "marital_regime"]);
 import type { PartyDTO, UpdatePartyDTO } from "../services/deal.service";
 import { parsePhoneBR, parseCpfCnpj, isValidCpfCnpj, toDateInputValue } from "../utils/masks";
 import { FieldProvenanceBadge } from "../ui/FieldWithProvenance";
@@ -80,6 +103,48 @@ export function EditPartyDialog({
     }
   };
 
+  const maritalStatus = customFields.marital_status ?? "";
+  const maritalRegime = customFields.marital_regime ?? "";
+  const requiresRegime = maritalStatus === "married" || maritalStatus === "stable_union";
+  const maritalStatusChanged = (party?.custom_fields?.marital_status ?? "") !== maritalStatus;
+  const maritalRegimeChanged = (party?.custom_fields?.marital_regime ?? "") !== maritalRegime;
+
+  const setDedicatedCustomField = (key: "marital_status" | "marital_regime", value: string) => {
+    setCustomFields((prev) => {
+      const next = { ...prev };
+      if (!value) {
+        delete next[key];
+      } else {
+        next[key] = value;
+      }
+      if (key === "marital_status" && value !== "married" && value !== "stable_union") {
+        delete next.marital_regime;
+      }
+      return next;
+    });
+    setRemovedCustomFields((prev) => {
+      let next = prev.filter((removed) => removed !== key);
+      if (!value && party?.custom_fields && key in party.custom_fields) {
+        next = [...next, key];
+      }
+      if (
+        key === "marital_status" &&
+        value !== "married" &&
+        value !== "stable_union" &&
+        party?.custom_fields &&
+        "marital_regime" in party.custom_fields &&
+        !next.includes("marital_regime")
+      ) {
+        next = [...next, "marital_regime"];
+      }
+      return next;
+    });
+  };
+
+  const extraCustomEntries = Object.entries(customFields).filter(
+    ([key]) => !DEDICATED_CUSTOM_KEYS.has(key),
+  );
+
   const documentValid = !docValue || isValidCpfCnpj(docValue);
   const isCompany =
     party?.kind === "company" || docValue.replace(/\D/g, "").length === 14;
@@ -139,12 +204,12 @@ export function EditPartyDialog({
               <Label htmlFor="party-edit-birth">Data de nascimento</Label>
               {origin(birthChanged, party?.field_provenance?.birth_date)}
             </div>
-            <Input
+            <DatePicker
               id="party-edit-birth"
-              type="date"
               value={birthDate}
-              onChange={(e) => setBirthDate(e.target.value)}
-              className={inputClassNames}
+              onChange={setBirthDate}
+              startYear={1900}
+              clearable
             />
             <p className="text-xs text-muted-foreground">
               Opcional. Usada na qualificação das partes e no contrato.
@@ -165,6 +230,55 @@ export function EditPartyDialog({
           />
           {docValue && !documentValid && <p className="text-xs text-status-critical mt-1">CPF/CNPJ inválido.</p>}
         </div>
+        {!isCompany && (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-1">
+              <div className="flex items-center gap-1.5">
+                <Label htmlFor="party-edit-marital-status">Estado civil</Label>
+                {origin(maritalStatusChanged, party?.field_provenance?.marital_status)}
+              </div>
+              <NativeSelect
+                id="party-edit-marital-status"
+                aria-label="Estado civil"
+                value={maritalStatus}
+                onChange={(e) => setDedicatedCustomField("marital_status", e.target.value)}
+                className={inputClassNames}
+              >
+                {MARITAL_STATUS_OPTIONS.map((opt) => (
+                  <option key={opt.value || "empty"} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
+            {requiresRegime && (
+              <div className="space-y-1">
+                <div className="flex items-center gap-1.5">
+                  <Label htmlFor="party-edit-marital-regime">Regime de bens</Label>
+                  {origin(maritalRegimeChanged, party?.field_provenance?.marital_regime)}
+                </div>
+                <NativeSelect
+                  id="party-edit-marital-regime"
+                  aria-label="Regime de bens"
+                  value={maritalRegime}
+                  onChange={(e) => setDedicatedCustomField("marital_regime", e.target.value)}
+                  className={inputClassNames}
+                >
+                  {MARITAL_REGIME_OPTIONS.map((opt) => (
+                    <option key={opt.value || "empty"} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </div>
+            )}
+            {party?.role === "guarantor" && (
+              <p className="sm:col-span-2 text-xs text-muted-foreground">
+                Súmula 332 STJ: fiador(a) casado(a) ou em união estável exige outorga conjugal — apenas separação convencional dispensa.
+              </p>
+            )}
+          </div>
+        )}
         <div className="space-y-2 rounded-xl border border-border bg-muted/20 p-3">
           <div className="flex items-center gap-1.5">
             <Label>Outros dados da parte</Label>
@@ -172,13 +286,13 @@ export function EditPartyDialog({
               editável · com origem
             </span>
           </div>
-          {Object.keys(customFields).length === 0 ? (
+          {extraCustomEntries.length === 0 ? (
             <p className="text-xs text-muted-foreground">
               Nenhum campo adicional. Adicione um campo abaixo (ex.: profissão, endereço).
             </p>
           ) : (
             <div className="grid gap-3 sm:grid-cols-2">
-              {Object.entries(customFields).map(([key, value]) => {
+              {extraCustomEntries.map(([key, value]) => {
                 const changed = (party?.custom_fields?.[key] ?? "") !== value;
                 const fieldId = `party-custom-field-${key}`;
                 return (

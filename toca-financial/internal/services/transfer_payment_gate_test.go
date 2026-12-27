@@ -883,9 +883,17 @@ func TestTransferServiceExplainsIncludedAdministrationFromGeneratedRentalCharge(
 			assert.Equal(t, int64(32000)+retainedIntermediationCents, created.EconomicBreakdown.AgencyRetainedCents)
 			assert.Equal(t, fundedCents, created.EconomicBreakdown.CommissionFundedCents)
 			assert.Equal(t, int64(32000)+fundedCents+retainedIntermediationCents, created.EconomicBreakdown.AgencyRevenueCents)
-			assert.Equal(t, int64(380800)-fundedCents-retainedIntermediationCents, created.OwnerBalance.TotalCents)
-			assert.Equal(t, int64(92800), created.OwnerBalance.ReservedCents)
+			// seguro_fianca (9800) routes to insurer_payable (2.1.09), outside OwnerBalance.
+			assert.Equal(t, int64(371000)-fundedCents-retainedIntermediationCents, created.OwnerBalance.TotalCents)
+			assert.Equal(t, int64(83000), created.OwnerBalance.ReservedCents)
 			assert.Equal(t, int64(288000)-fundedCents-retainedIntermediationCents, created.OwnerBalance.AvailableCents())
+			var insurerPayableCents int64
+			for _, a := range c.Payments[0].Allocations {
+				if a.AllocationType == charge.AllocationTypeInsurerPayable {
+					insurerPayableCents += a.AmountCents
+				}
+			}
+			assert.Equal(t, int64(9800), insurerPayableCents)
 			retry, wasCreated, err := svc.EnsureMonthlyForChargePaid(context.Background(), c, 10)
 			require.NoError(t, err)
 			assert.False(t, wasCreated)

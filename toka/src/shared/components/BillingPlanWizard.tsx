@@ -10,6 +10,7 @@ import {
   SheetTitle,
 } from "../ui/sheet";
 import { Button } from "../ui/button";
+import { DatePicker } from "../ui/date-picker";
 import { formatDateISOBRT, formatMoneyBR, parseMoneyBR } from "../utils/format";
 import { MoneyInput } from "../ui/money-input";
 import { FinancialFlowSummary } from "./finance/FinancialFlowSummary";
@@ -36,6 +37,8 @@ interface BillingPlanWizardProps {
   contractType: ContractType;
   defaultMonthlyAmount?: number;
   defaultTotalAmount?: number;
+  defaultCondominiumCents?: number;
+  defaultIptuMonthlyCents?: number;
   onClose: () => void;
   onSaved: () => void;
   // Optional draft-mode props. When mode='draft' the wizard:
@@ -86,6 +89,8 @@ export function BillingPlanWizard({
   contractType,
   defaultMonthlyAmount,
   defaultTotalAmount,
+  defaultCondominiumCents = 0,
+  defaultIptuMonthlyCents = 0,
   onClose,
   onSaved,
   mode = "commit",
@@ -173,12 +178,18 @@ export function BillingPlanWizard({
   const enableSlot = (key: string, label: string) => {
     setBundledItems((prev) => {
       if (prev.find((p) => p.key === key)) return prev;
+      const defaultCents =
+        key === "condominio"
+          ? Math.max(0, Math.round(defaultCondominiumCents))
+          : key === "iptu"
+            ? Math.max(0, Math.round(defaultIptuMonthlyCents))
+            : 0;
       return [
         ...prev,
         {
           key,
           description: label,
-          amount_cents: 0,
+          amount_cents: defaultCents,
           enabled: true,
           apply_pro_rata: defaultApplyProRataForKey(key),
         },
@@ -626,13 +637,11 @@ export function BillingPlanWizard({
             )}
             <div>
               <label htmlFor={`${fieldId}-first-due`} className="block text-sm font-bold mb-1">Primeira cobrança <span aria-hidden="true" className="text-status-critical">*</span></label>
-              <input
+              <DatePicker
                 id={`${fieldId}-first-due`}
-                aria-required="true"
-                type="date"
+                required
                 value={firstDueDate}
-                onChange={(e) => setFirstDueDate(e.target.value)}
-                className="w-full rounded-md border border-border bg-background px-3 py-2"
+                onChange={setFirstDueDate}
               />
             </div>
 
@@ -704,13 +713,12 @@ export function BillingPlanWizard({
                   <>
                     <div className="flex items-center gap-2">
                       <label htmlFor={`${fieldId}-saldo-due`} className="w-32 text-sm">Vencimento do saldo <span aria-hidden="true" className="text-status-critical">*</span></label>
-                      <input
+                      <DatePicker
                         id={`${fieldId}-saldo-due`}
-                        aria-required="true"
-                        type="date"
+                        required
+                        compact
                         value={saldoDueDate}
-                        onChange={(e) => setSaldoDueDate(e.target.value)}
-                        className="w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm"
+                        onChange={setSaldoDueDate}
                       />
                     </div>
                     <input

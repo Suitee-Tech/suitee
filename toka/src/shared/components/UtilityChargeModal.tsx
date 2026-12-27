@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, CalendarDays, Droplet, Receipt } from "lucide-react";
+import { AlertCircle, Droplet, Receipt } from "lucide-react";
 import { toast } from "sonner";
 import type { Contract } from "../contracts/types";
 import type { UtilityAccount } from "../services/utilityAccount.service";
@@ -10,6 +10,7 @@ import { useOptionalAuth } from "../context/AuthContext";
 import { utilityAccountsKey } from "../hooks/useContracts";
 import { formatDateISOBRT, formatMonthISOBRT, formatMoneyBR, parseMoneyBR, formatCompetencia } from "../utils/format";
 import { Button } from "../ui/button";
+import { DatePicker } from "../ui/date-picker";
 import { MoneyInput } from "../ui/money-input";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
 
@@ -160,17 +161,13 @@ export function UtilityChargeModal({ contract, account, accountLabel, onClose }:
             </div>
             <div>
               <label htmlFor={`${fieldId}-due-date`} className="mb-1 block text-xs font-medium text-foreground">Vencimento <span aria-hidden="true" className="text-status-critical">*</span></label>
-              <div className="relative">
-                <input
-                  id={`${fieldId}-due-date`}
-                  type="date"
-                  aria-required="true"
-                  value={dueDate}
-                  onChange={(event) => setDueDate(event.target.value)}
-                  className="h-11 w-full rounded-xl border border-border bg-card px-3 pr-10 text-sm outline-none focus:border-primary-600 focus:ring-2 focus:ring-primary-600/20"
-                />
-                <CalendarDays className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-              </div>
+              <DatePicker
+                id={`${fieldId}-due-date`}
+                required
+                value={dueDate}
+                onChange={setDueDate}
+                className="h-11 rounded-xl border-border bg-card"
+              />
             </div>
             <div className="sm:col-span-2">
               <label htmlFor={`${fieldId}-amount`} className="mb-1 block text-xs font-medium text-foreground">Valor efetivo <span aria-hidden="true" className="text-status-critical">*</span></label>

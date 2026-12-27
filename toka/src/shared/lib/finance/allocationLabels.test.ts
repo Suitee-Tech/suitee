@@ -9,6 +9,7 @@ describe("allocationTypeLabel", () => {
     expect(ALLOCATION_TYPE_LABEL.revenue).toBe("Receita da imobiliária");
     expect(ALLOCATION_TYPE_LABEL.partner_payable).toBe("Repasse ao parceiro");
     expect(ALLOCATION_TYPE_LABEL.royalty_payable).toBe("Royalty a pagar");
+    expect(ALLOCATION_TYPE_LABEL.insurer_payable).toBe("Seguradora / garantidora a pagar");
     expect(ALLOCATION_TYPE_LABEL.tax_withheld).toBe("Tributo retido");
   });
 

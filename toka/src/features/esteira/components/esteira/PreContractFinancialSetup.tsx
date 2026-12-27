@@ -1,12 +1,18 @@
+import { useId, useState } from "react";
 import {
   AlertCircle,
+  ArrowRight,
   CalendarDays,
   CheckCircle2,
+  ChevronDown,
   CreditCard,
+  ExternalLink,
   Landmark,
   ListTree,
   Lock,
+  Percent,
   ReceiptText,
+  RotateCcw,
   ShieldAlert,
   WalletCards,
 } from "lucide-react";
@@ -15,6 +21,9 @@ import type { DealDTO, Proposal } from "../../../../shared/services/deal.service
 import type { SaleBillingPlanDraft } from "../../../../shared/services/saleBillingPlan.service";
 import type { FirstChargeType } from "../../../../shared/rentals/types";
 import { Button } from "../../../../shared/ui/button";
+import { DatePicker } from "../../../../shared/ui/date-picker";
+import { Input, inputClassNames } from "../../../../shared/ui/input";
+import { PercentInput } from "../../../../shared/ui/percent-input";
 import { formatISODateBR, formatMoneyBR } from "../../../../shared/utils/format";
 import { allocationTypeLabel } from "../../../../shared/lib/finance/allocationLabels";
 import {
@@ -40,12 +49,17 @@ export interface RentalPreContractPlan {
   firstChargeDate: string;
   defaultDueDay: number;
   adminFeePct?: number;
+  defaultAdminFeePct?: number;
+  adminFeeOverridden?: boolean;
+  defaultCommissionPctRent?: number;
   onStartDateChange: (value: string) => void;
   onEndDateChange: (value: string) => void;
   onTermMonthsChange: (value: number) => void;
   onFirstChargeTypeChange: (value: FirstChargeType) => void;
   onFirstChargeDateChange: (value: string) => void;
   onDefaultDueDayChange: (value: number) => void;
+  onAdminFeePctChange?: (value: number | undefined) => void;
+  onResetAdminFeePct?: () => void;
 }
 
 interface PreContractFinancialSetupProps {
@@ -57,6 +71,7 @@ interface PreContractFinancialSetupProps {
   ready: boolean;
   onConfigureSale: () => void;
   onOpenFinancialPreview: () => void;
+  onGoToCommission?: () => void;
 }
 
 type AccountPreview = {
@@ -134,6 +149,12 @@ export function isRentalPreContractPlanReady(plan: RentalPreContractPlan): boole
   ) {
     return false;
   }
+  if (
+    plan.adminFeePct !== undefined &&
+    (!Number.isFinite(plan.adminFeePct) || plan.adminFeePct < 0 || plan.adminFeePct > 100)
+  ) {
+    return false;
+  }
   const start = Date.parse(`${plan.startDate}T00:00:00Z`);
   const end = Date.parse(`${plan.endDate}T00:00:00Z`);
   const firstCharge = Date.parse(`${plan.firstChargeDate}T00:00:00Z`);
@@ -195,16 +216,21 @@ export function PreContractFinancialSetup({
   ready,
   onConfigureSale,
   onOpenFinancialPreview,
+  onGoToCommission,
 }: PreContractFinancialSetupProps) {
   const isSale = deal.type === "SALE";
   const accounts = isSale ? SALE_ACCOUNTS : RENT_ACCOUNTS;
+  const accountGroups = Array.from(new Set(accounts.map((account) => account.group))).join(" · ");
+  const [accountsOpen, setAccountsOpen] = useState(false);
+  const accountsPanelId = useId();
   const amount = formatMoneyBR(deal.value || 0);
-  const adminFee = rentalPlan?.adminFeePct ?? 0;
+  const hasAdminFee = rentalPlan?.adminFeePct !== undefined && Number.isFinite(rentalPlan.adminFeePct);
+  const adminFee = hasAdminFee ? Math.min(100, Math.max(0, rentalPlan!.adminFeePct!)) : 0;
   const estimatedAdminRevenue = (deal.value || 0) * (adminFee / 100);
   const estimatedOwnerBase = Math.max(0, (deal.value || 0) - estimatedAdminRevenue);
 
   return (
-    <section className="mb-5 overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+    <section className="@container mb-5 overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
       <div className="flex flex-col gap-3 border-b border-border bg-muted/30 px-5 py-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex items-start gap-3">
           <div className="rounded-xl bg-primary/10 p-2.5 text-primary">
@@ -238,54 +264,81 @@ export function PreContractFinancialSetup({
         )}
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.15fr)_minmax(320px,0.85fr)]">
-        <div className="space-y-5 p-5 xl:border-r xl:border-border">
-          {isSale ? (
-            <SalePlanSummary
-              amount={amount}
-              latestProposal={latestProposal}
-              draft={saleDraft}
-              draftCurrent={saleDraftCurrent}
-              onConfigure={onConfigureSale}
+      <div className="space-y-5 p-5">
+        {isSale ? (
+          <SalePlanSummary
+            amount={amount}
+            latestProposal={latestProposal}
+            draft={saleDraft}
+            draftCurrent={saleDraftCurrent}
+            onConfigure={onConfigureSale}
+          />
+        ) : rentalPlan ? (
+          <RentalPlanForm
+            deal={deal}
+            plan={rentalPlan}
+            hasAdminFee={hasAdminFee}
+            estimatedAdminRevenue={estimatedAdminRevenue}
+            estimatedOwnerBase={estimatedOwnerBase}
+            onGoToCommission={onGoToCommission}
+          />
+        ) : null}
+      </div>
+
+      <div className="border-t border-border bg-muted/20">
+        <button
+          type="button"
+          aria-expanded={accountsOpen}
+          aria-controls={accountsPanelId}
+          onClick={() => setAccountsOpen((prev) => !prev)}
+          className="flex w-full items-center justify-between gap-3 px-5 py-3 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50"
+        >
+          <span className="flex min-w-0 flex-wrap items-center gap-2">
+            <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-border bg-card text-muted-foreground">
+              <ListTree className="size-3.5" aria-hidden="true" />
+            </span>
+            <span className="text-sm font-bold text-foreground">Mapa de lançamentos e contas</span>
+            <span className="rounded-full border border-border bg-card px-2 py-0.5 text-micro font-semibold text-muted-foreground">
+              {accounts.length} contas
+            </span>
+            <span className="hidden truncate text-xs text-muted-foreground sm:inline">
+              {accountGroups}
+            </span>
+          </span>
+          <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+            <span>{accountsOpen ? "Ocultar" : "Ver detalhes"}</span>
+            <ChevronDown
+              className={clsx("size-4 transition-transform", accountsOpen && "rotate-180")}
+              aria-hidden="true"
             />
-          ) : rentalPlan ? (
-            <RentalPlanForm deal={deal} plan={rentalPlan} estimatedAdminRevenue={estimatedAdminRevenue} estimatedOwnerBase={estimatedOwnerBase} />
-          ) : null}
-        </div>
+          </span>
+        </button>
 
-        <div className="bg-muted/15 p-5">
-          <div className="mb-4 flex items-start gap-3">
-            <div className="rounded-lg border border-border bg-card p-2 text-muted-foreground">
-              <ListTree className="size-4" />
-            </div>
-            <div>
-              <h5 className="text-sm font-bold text-foreground">Mapa de lançamentos e contas</h5>
-              <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-                Classificação gerencial automática aplicada quando o fato financeiro for materializado.
-              </p>
-            </div>
-          </div>
-
-          <div className="space-y-2.5">
-            {accounts.map((account) => (
-              <div key={account.code} className="rounded-xl border border-border bg-card p-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-xs font-bold text-foreground">{account.label}</p>
-                  <span className="rounded-full bg-muted px-2 py-0.5 text-caption font-semibold text-muted-foreground">
-                    {account.group}
-                  </span>
+        {accountsOpen && (
+          <div id={accountsPanelId} className="border-t border-border/70 px-5 py-4">
+            <p className="mb-3 text-xs leading-relaxed text-muted-foreground">
+              Classificação gerencial automática aplicada quando o fato financeiro for materializado.
+            </p>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 @[960px]:grid-cols-4">
+              {accounts.map((account) => (
+                <div key={account.code} className="rounded-xl border border-border bg-card p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-bold text-foreground">{account.label}</p>
+                    <span className="rounded-full bg-muted px-2 py-0.5 text-caption font-semibold text-muted-foreground">
+                      {account.group}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-caption leading-relaxed text-muted-foreground">{account.description}</p>
+                  <code className="mt-2 block text-caption font-semibold text-primary-700">{allocationTypeLabel(account.code)}</code>
                 </div>
-                <p className="mt-1 text-caption leading-relaxed text-muted-foreground">{account.description}</p>
-                <code className="mt-2 block text-caption font-semibold text-primary-700">{allocationTypeLabel(account.code)}</code>
-              </div>
-            ))}
+              ))}
+            </div>
+            <p className="mt-3 text-caption leading-relaxed text-muted-foreground">
+              O código da conta não altera o valor contratual. Ele preserva a origem econômica para conciliação,
+              auditoria e eventual reclassificação contábil posterior.
+            </p>
           </div>
-
-          <p className="mt-4 text-caption leading-relaxed text-muted-foreground">
-            O código da conta não altera o valor contratual. Ele preserva a origem econômica para conciliação,
-            auditoria e eventual reclassificação contábil posterior.
-          </p>
-        </div>
+        )}
       </div>
     </section>
   );
@@ -349,15 +402,30 @@ function SalePlanSummary({
 function RentalPlanForm({
   deal,
   plan,
+  hasAdminFee,
   estimatedAdminRevenue,
   estimatedOwnerBase,
+  onGoToCommission,
 }: {
   deal: DealDTO;
   plan: RentalPreContractPlan;
+  hasAdminFee: boolean;
   estimatedAdminRevenue: number;
   estimatedOwnerBase: number;
+  onGoToCommission?: () => void;
 }) {
   const ready = isRentalPreContractPlanReady(plan);
+  const adminFeeInvalid =
+    plan.adminFeePct !== undefined &&
+    (!Number.isFinite(plan.adminFeePct) || plan.adminFeePct < 0 || plan.adminFeePct > 100);
+  const dealCommissionPct = deal.commission > 0 ? deal.commission : undefined;
+  const effectiveCommissionPct = dealCommissionPct ?? plan.defaultCommissionPctRent ?? 100;
+  const estimatedCommissionAmount = (deal.value || 0) * (effectiveCommissionPct / 100);
+  const commissionFromDeal = dealCommissionPct !== undefined;
+  const showAdminReset =
+    Boolean(plan.adminFeeOverridden) &&
+    plan.defaultAdminFeePct !== undefined &&
+    Boolean(plan.onResetAdminFeePct);
 
   return (
     <div className="space-y-5">
@@ -370,35 +438,39 @@ function RentalPlanForm({
         </p>
       </div>
 
-      <div className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-3">
-        <Field label="Início do contrato" hint="Define a primeira competência e o cálculo proporcional.">
-          <input
-            type="date"
+      <div className="grid grid-cols-1 gap-x-4 gap-y-3 @[540px]:grid-cols-3 @[540px]:grid-rows-[auto_auto_auto] @[540px]:gap-y-0">
+        <Field
+          htmlFor="rental-start-date"
+          label="Início do contrato"
+          hint="Define a primeira competência e o cálculo proporcional."
+        >
+          <DatePicker
+            id="rental-start-date"
             value={plan.startDate}
-            onChange={(event) => plan.onStartDateChange(event.target.value)}
-            className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-sm outline-none transition-all focus:border-primary focus:ring-2 focus:ring-primary/20"
+            onChange={plan.onStartDateChange}
           />
         </Field>
         <Field
+          htmlFor="rental-term-months"
           label="Prazo do contrato (meses)"
           hint={`Padrão de ${DEFAULT_LEASE_TERM_MONTHS} meses. O término é calculado a partir do início.`}
         >
-          <input
+          <Input
+            id="rental-term-months"
             type="number"
             min={MIN_LEASE_TERM_MONTHS}
             max={MAX_LEASE_TERM_MONTHS}
             inputMode="numeric"
             value={plan.termMonths}
             onChange={(event) => plan.onTermMonthsChange(Number(event.target.value))}
-            className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-sm outline-none transition-all focus:border-primary focus:ring-2 focus:ring-primary/20"
+            className="tabular-nums"
           />
         </Field>
-        <Field label="Término do contrato" hint={endDateHint(plan)}>
-          <input
-            type="date"
+        <Field htmlFor="rental-end-date" label="Término do contrato" hint={endDateHint(plan)}>
+          <DatePicker
+            id="rental-end-date"
             value={plan.endDate}
-            onChange={(event) => plan.onEndDateChange(event.target.value)}
-            className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-sm outline-none transition-all focus:border-primary focus:ring-2 focus:ring-primary/20"
+            onChange={plan.onEndDateChange}
           />
         </Field>
       </div>
@@ -423,45 +495,185 @@ function RentalPlanForm({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
-        <Field label="Primeiro vencimento" hint="Nunca pode ser anterior ao início da locação.">
-          <input
-            type="date"
+      <div className="grid grid-cols-1 gap-x-4 gap-y-3 @[540px]:grid-cols-2 @[540px]:grid-rows-[auto_auto_auto] @[540px]:gap-y-0">
+        <Field
+          htmlFor="rental-first-charge-date"
+          label="Primeiro vencimento"
+          hint="Nunca pode ser anterior ao início da locação."
+        >
+          <DatePicker
+            id="rental-first-charge-date"
             value={plan.firstChargeDate}
-            onChange={(event) => plan.onFirstChargeDateChange(event.target.value)}
-            className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-sm outline-none transition-all focus:border-primary focus:ring-2 focus:ring-primary/20"
+            onChange={plan.onFirstChargeDateChange}
           />
         </Field>
-        <Field label="Dia padrão dos próximos vencimentos" hint="Use de 1 a 28 para existir em todos os meses.">
-          <input
+        <Field
+          htmlFor="rental-default-due-day"
+          label="Dia padrão dos próximos vencimentos"
+          hint="Use de 1 a 28 para existir em todos os meses."
+        >
+          <Input
+            id="rental-default-due-day"
             type="number"
             min={1}
             max={28}
             value={plan.defaultDueDay}
             onChange={(event) => plan.onDefaultDueDayChange(Number(event.target.value))}
-            className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-sm outline-none transition-all focus:border-primary focus:ring-2 focus:ring-primary/20"
+            className="tabular-nums"
           />
         </Field>
+      </div>
+
+      <div className="rounded-2xl border border-border bg-muted/20 p-4">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
+              Remuneração da imobiliária e intermediação
+            </p>
+            <p className="mt-0.5 text-caption leading-relaxed text-muted-foreground">
+              Valores pré-preenchidos com os parâmetros padrão da imobiliária; o que ficar definido aqui é congelado no contrato.
+            </p>
+          </div>
+          <a
+            href="/configuracoes/financeiro"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-caption font-semibold text-primary transition-colors hover:bg-primary/10 hover:text-primary"
+          >
+            Alterar padrões
+            <ExternalLink className="size-3" aria-hidden="true" />
+          </a>
+        </div>
+
+        <div className="mt-3 grid grid-cols-1 gap-3 @[540px]:grid-cols-2">
+          <div className="flex flex-col justify-between rounded-xl border border-border bg-card p-3.5">
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="flex items-center gap-1.5 text-xs font-bold text-foreground">
+                  <Percent className="size-3.5 text-primary" aria-hidden="true" />
+                  Comissão de intermediação
+                </p>
+                <span
+                  className={clsx(
+                    "inline-flex items-center rounded-full border px-2 py-0.5 text-micro font-semibold",
+                    commissionFromDeal
+                      ? "border-primary/25 bg-primary/10 text-primary"
+                      : "border-border bg-muted text-muted-foreground",
+                  )}
+                >
+                  {commissionFromDeal ? "Definida no negócio" : "Padrão da imobiliária"}
+                </span>
+              </div>
+              <p className="mt-2 text-base font-bold tabular-nums text-foreground">
+                {effectiveCommissionPct.toLocaleString("pt-BR")}%{" "}
+                <span className="text-sm font-semibold text-muted-foreground">
+                  · {formatMoneyBR(estimatedCommissionAmount)}
+                </span>
+              </p>
+              <p className="mt-1 text-caption leading-relaxed text-muted-foreground">
+                Corretor · referência sobre o 1º aluguel cheio. Financiada pelo primeiro aluguel (e pelos seguintes se o pró-rata for insuficiente).
+              </p>
+            </div>
+            {onGoToCommission && (
+              <div className="mt-3">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={onGoToCommission}
+                  className="h-8 gap-1.5 text-xs font-semibold"
+                >
+                  Ajustar comissão e rateio
+                  <ArrowRight className="size-3.5" aria-hidden="true" />
+                </Button>
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-col justify-between rounded-xl border border-border bg-card p-3.5">
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label htmlFor="rental-admin-fee-pct" className="flex items-center gap-1.5 text-xs font-bold text-foreground">
+                  <Landmark className="size-3.5 text-primary" aria-hidden="true" />
+                  Taxa de administração mensal
+                </label>
+                {plan.adminFeeOverridden ? (
+                  <span className="inline-flex items-center rounded-full border border-status-warning/30 bg-status-warning-soft px-2 py-0.5 text-micro font-semibold text-status-warning">
+                    Personalizada neste contrato
+                  </span>
+                ) : plan.defaultAdminFeePct !== undefined ? (
+                  <span className="inline-flex items-center rounded-full border border-border bg-muted px-2 py-0.5 text-micro font-semibold text-muted-foreground">
+                    Padrão da imobiliária
+                  </span>
+                ) : null}
+              </div>
+
+              <div className="relative mt-2">
+                <PercentInput
+                  id="rental-admin-fee-pct"
+                  value={plan.adminFeePct}
+                  onChange={(value) => plan.onAdminFeePctChange?.(value)}
+                  readOnly={!plan.onAdminFeePctChange}
+                  fractionDigits={2}
+                  placeholder={plan.defaultAdminFeePct !== undefined ? plan.defaultAdminFeePct.toLocaleString("pt-BR") : "10"}
+                  aria-invalid={adminFeeInvalid}
+                  className={clsx(inputClassNames, "pr-8 tabular-nums")}
+                />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs font-semibold text-muted-foreground"
+                >
+                  %
+                </span>
+              </div>
+
+              {adminFeeInvalid ? (
+                <p className="mt-1 text-caption font-semibold text-status-critical">
+                  Informe um percentual entre 0% e 100%.
+                </p>
+              ) : (
+                <p className="mt-1 text-caption leading-relaxed text-muted-foreground">
+                  Imobiliária · retida mensalmente sobre o aluguel bruto
+                  {hasAdminFee ? ` (${formatMoneyBR(estimatedAdminRevenue)}/mês).` : "."}
+                </p>
+              )}
+            </div>
+
+            {showAdminReset && (
+              <div className="mt-2.5">
+                <button
+                  type="button"
+                  onClick={plan.onResetAdminFeePct}
+                  className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-caption font-semibold text-primary transition-colors hover:bg-primary/10"
+                >
+                  <RotateCcw className="size-3" aria-hidden="true" />
+                  Usar padrão ({plan.defaultAdminFeePct!.toLocaleString("pt-BR")}%)
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <Metric label="Aluguel-base mensal" value={formatMoneyBR(deal.value || 0)} icon={CalendarDays} />
         <Metric
-          label={`Receita adm. estimada${plan.adminFeePct ? ` (${plan.adminFeePct.toLocaleString("pt-BR")}%)` : ""}`}
-          value={plan.adminFeePct ? formatMoneyBR(estimatedAdminRevenue) : "Conforme parâmetros"}
+          label={hasAdminFee ? `Receita adm. mensal (${plan.adminFeePct!.toLocaleString("pt-BR")}%)` : "Receita adm. mensal"}
+          value={hasAdminFee ? formatMoneyBR(estimatedAdminRevenue) : "Conforme parâmetros"}
           icon={Landmark}
         />
         <Metric
           label="Base mensal do proprietário"
-          value={plan.adminFeePct ? formatMoneyBR(estimatedOwnerBase) : "Apurada na liquidação"}
+          value={hasAdminFee ? formatMoneyBR(estimatedOwnerBase) : "Apurada na liquidação"}
           icon={WalletCards}
         />
       </div>
 
       {!ready && (
-        <InlineNotice tone="critical" title="Revise as datas do plano-base">
+        <InlineNotice tone="critical" title="Revise o plano-base da locação">
           A vigência deve ser válida, o prazo precisa ficar entre {MIN_LEASE_TERM_MONTHS} e {MAX_LEASE_TERM_MONTHS} meses,
-          o primeiro vencimento não pode anteceder o início e o dia padrão deve ficar entre 1 e 28.
+          o primeiro vencimento não pode anteceder o início, o dia padrão deve ficar entre 1 e 28 e a taxa de administração
+          deve ficar entre 0% e 100%.
         </InlineNotice>
       )}
     </div>
@@ -572,11 +784,32 @@ function fromCents(cents: number): number {
   return (cents || 0) / 100;
 }
 
-function Field({ label, hint, children }: { label: string; hint: string; children: React.ReactNode }) {
+function Field({
+  htmlFor,
+  label,
+  hint,
+  children,
+}: {
+  htmlFor?: string;
+  label: string;
+  hint: string;
+  children: React.ReactNode;
+}) {
+  if (htmlFor) {
+    return (
+      <div className="min-w-0 @[540px]:row-span-3 @[540px]:grid @[540px]:grid-rows-subgrid @[540px]:gap-y-0">
+        <label htmlFor={htmlFor} className="mb-1.5 block self-end text-xs font-bold leading-4 text-foreground">
+          {label}
+        </label>
+        <div className="min-w-0">{children}</div>
+        <span className="mt-1 block min-h-8 text-caption leading-4 text-muted-foreground">{hint}</span>
+      </div>
+    );
+  }
   return (
-    <label className="block">
-      <span className="mb-1.5 block text-xs font-bold text-foreground">{label}</span>
-      {children}
+    <label className="block min-w-0 @[540px]:row-span-3 @[540px]:grid @[540px]:grid-rows-subgrid @[540px]:gap-y-0">
+      <span className="mb-1.5 block self-end text-xs font-bold leading-4 text-foreground">{label}</span>
+      <span className="block min-w-0">{children}</span>
       <span className="mt-1 block min-h-8 text-caption leading-4 text-muted-foreground">{hint}</span>
     </label>
   );

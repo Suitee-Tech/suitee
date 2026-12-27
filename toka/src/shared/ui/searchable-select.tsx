@@ -132,7 +132,7 @@ export function SearchableSelect({
           style={{ maxHeight: `${Math.max(200, visibleHeight - 16)}px` }}
         >
           <DialogTitle className="sr-only">{placeholder}</DialogTitle>
-          <Command className="min-h-0 flex-1">
+          <Command className="min-h-0 flex-1 bg-card opacity-100">
             {/* Sem `autoFocus` (a11y): o foco vai programático para o campo de
                 busca quando o diálogo de telas pequenas abre. */}
             <CommandInput
@@ -155,9 +155,9 @@ export function SearchableSelect({
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
       <PopoverContent
         align="start"
-        className="w-[var(--radix-popover-trigger-width)] max-w-[calc(100vw-2rem)] overflow-hidden p-0"
+        className="w-[var(--radix-popover-trigger-width)] max-w-[calc(100vw-2rem)] overflow-hidden border-border bg-card p-0 opacity-100 shadow-xl"
       >
-        <Command>
+        <Command className="bg-card opacity-100">
           <CommandInput placeholder={searchPlaceholder} />
           <CommandList className="max-h-72">{optionsContent}</CommandList>
         </Command>

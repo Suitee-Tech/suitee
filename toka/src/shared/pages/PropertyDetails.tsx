@@ -18,6 +18,7 @@ import {
   MapPin,
   Pencil,
   Share2,
+  ShieldCheck,
   Square,
 } from "lucide-react";
 import { clsx } from "clsx";
@@ -77,6 +78,7 @@ import {
   propertyNeedsHydration,
   resolvePropertyDetailSnapshot,
 } from "../lib/properties/detailState";
+import { getGuaranteeCatalogItem } from "../lib/guaranteePricing";
 import { Skeleton } from "../ui/skeleton";
 
 const PROPERTY_STATUSES: PropertyStatus[] = [
@@ -874,29 +876,29 @@ export function PropertyDetails() {
           <PropertyWebPerformanceCard propertyId={property.id} publicationStatus={property.publicationStatus} propertyStatus={property.status} />
 
           <Tabs value={activeTab} onValueChange={setActiveTab}>
-            <TabsList className="flex flex-wrap items-center gap-1 w-full h-auto min-h-9 p-1">
-              <TabsTrigger value="details" className="flex-auto px-3 py-1.5">
+            <TabsList className="flex w-full h-auto min-h-9 items-center justify-start gap-1 overflow-x-auto p-1 pr-20 lg:pr-1">
+              <TabsTrigger value="details" className="shrink-0 whitespace-nowrap px-3 py-1.5">
                 Detalhes & Características
               </TabsTrigger>
-              <TabsTrigger value="contracts" className="flex-auto px-3 py-1.5">
+              <TabsTrigger value="contracts" className="shrink-0 whitespace-nowrap px-3 py-1.5">
                 Contratos & Negócios
                 {(contractsQuery.data?.length || 0) + (dealsQuery.data?.length || 0) > 0
                   ? ` (${(contractsQuery.data?.length || 0) + (dealsQuery.data?.length || 0)})`
                   : ""}
               </TabsTrigger>
-              <TabsTrigger value="maintenance" className="flex-auto px-3 py-1.5">
+              <TabsTrigger value="maintenance" className="shrink-0 whitespace-nowrap px-3 py-1.5">
                 Manutenção & Vistorias
                 {(maintenancesQuery.data?.length || 0) + (inspectionsQuery.data?.length || 0) > 0
                   ? ` (${(maintenancesQuery.data?.length || 0) + (inspectionsQuery.data?.length || 0)})`
                   : ""}
               </TabsTrigger>
-              <TabsTrigger value="finance" className="flex-auto px-3 py-1.5">
+              <TabsTrigger value="finance" className="shrink-0 whitespace-nowrap px-3 py-1.5">
                 Financeiro & Preços
               </TabsTrigger>
-              <TabsTrigger value="docs" className="flex-auto px-3 py-1.5">
+              <TabsTrigger value="docs" className="shrink-0 whitespace-nowrap px-3 py-1.5">
                 Documentação{propertyDocs.length > 0 ? ` (${propertyDocs.length})` : ""}
               </TabsTrigger>
-              <TabsTrigger value="history" className="flex-auto px-3 py-1.5">
+              <TabsTrigger value="history" className="shrink-0 whitespace-nowrap px-3 py-1.5">
                 Histórico & Envolvidos
               </TabsTrigger>
             </TabsList>
@@ -961,6 +963,59 @@ export function PropertyDetails() {
                     </Button>
                   ) : null}
                 </div>
+                {((property.availableFor || []).includes("rent") ||
+                  property.listingType === "rent" ||
+                  (property.acceptedGuarantees?.length ?? 0) > 0 ||
+                  Boolean(property.guaranteeNotes?.trim())) && (
+                  <div className="rounded-2xl border border-border bg-card p-5 lg:col-span-2 flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+                    <div className="min-w-0 flex-1 space-y-2">
+                      <p className="flex items-center gap-1.5 text-xs font-bold text-muted-foreground uppercase tracking-wider">
+                        <ShieldCheck className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
+                        Garantias locatícias aceitas
+                      </p>
+                      {property.acceptedGuarantees && property.acceptedGuarantees.length > 0 ? (
+                        <div className="flex flex-wrap gap-2">
+                          {property.acceptedGuarantees.map((code) => {
+                            const item = getGuaranteeCatalogItem(code);
+                            return (
+                              <span
+                                key={code}
+                                title={item?.summary}
+                                className="px-2.5 py-1 rounded-full border border-primary/30 bg-primary/10 text-xs font-semibold text-primary"
+                              >
+                                {item?.label ?? code}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <p className="text-sm text-muted-foreground">
+                          Herdando todas as modalidades habilitadas na imobiliária (Configurações → Locação).
+                        </p>
+                      )}
+                      {property.guaranteeNotes?.trim() ? (
+                        <p className="text-xs text-muted-foreground whitespace-pre-wrap">
+                          <span className="font-semibold text-foreground">Observações:</span>{" "}
+                          {property.guaranteeNotes.trim()}
+                        </p>
+                      ) : null}
+                      <p className="text-caption text-muted-foreground">
+                        Cada contrato exige apenas uma garantia ativa (Art. 37). Seguro-incêndio (Art. 22, VIII) é encargo separado.
+                      </p>
+                    </div>
+                    {canWrite ? (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => navigate(`/imoveis/${property.id}?edit=1`)}
+                        className="shrink-0"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        Editar garantias
+                      </Button>
+                    ) : null}
+                  </div>
+                )}
               </div>
             </TabsContent>
 

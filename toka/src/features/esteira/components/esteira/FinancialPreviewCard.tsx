@@ -64,21 +64,31 @@ export function FinancialPreviewCard({ dealId, contractId }: FinancialPreviewCar
  const [showAllCharges, setShowAllCharges] = useState(false);
  const { isRecovering } = useSessionRecovery();
  const queryClient = useQueryClient();
- // Antes de existir contrato, as datas vêm do rascunho do plano pré-contrato
- // (início/prazo configurados na aba Assinatura). Sem elas o backend assumiria
- // o prazo padrão e a projeção mostraria outro calendário — com o residual do
- // último mês calculado sobre uma data que o operador não escolheu.
- const plannedDates = useMemo(() => {
+ // Antes de existir contrato, as datas e eventual override de taxa de
+ // administração vêm do rascunho do plano pré-contrato (configurado na aba
+ // Condições). Sem eles o backend assumiria o prazo e a taxa padrão da
+ // imobiliária, divergindo do que o operador acabou de ajustar.
+ const plannedOverrides = useMemo(() => {
    if (contractId || !dealId) return undefined;
    const cached = queryClient.getQueryData<CachedRentalPreContractPlan>(rentalPlanCacheKey(dealId, tenantId));
-   if (!cached?.startDate || !cached?.endDate) return undefined;
-   return { startDate: cached.startDate, endDate: cached.endDate };
+   if (!cached) return undefined;
+   const hasDates = Boolean(cached.startDate && cached.endDate);
+   const hasAdminFee =
+     cached.adminFeePct !== undefined &&
+     Number.isFinite(cached.adminFeePct) &&
+     cached.adminFeePct >= 0 &&
+     cached.adminFeePct <= 100;
+   if (!hasDates && !hasAdminFee) return undefined;
+   return {
+     ...(hasDates ? { startDate: cached.startDate, endDate: cached.endDate } : {}),
+     ...(hasAdminFee ? { adminFeePct: cached.adminFeePct } : {}),
+   };
  }, [contractId, dealId, queryClient, tenantId]);
  const { data, isLoading, isError, error, isFetching, refetch } = useQuery<FinancialPreview>({
- queryKey: ["financial-preview", tenantId, contractId ? { contractId } : { dealId, ...plannedDates }],
+ queryKey: ["financial-preview", tenantId, contractId ? { contractId } : { dealId, ...plannedOverrides }],
  queryFn: () => (contractId
  ? financialPreviewService.getByContract(contractId)
- : financialPreviewService.getByDeal(dealId, plannedDates)),
+ : financialPreviewService.getByDeal(dealId, plannedOverrides)),
  staleTime: 30_000,
  // Don't retry a gateway timeout/overload — surface the error fast instead
  // of leaving "Calculando…" spinning while we re-hammer a slow backend.

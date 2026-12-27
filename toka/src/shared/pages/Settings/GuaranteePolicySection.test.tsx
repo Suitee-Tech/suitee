@@ -49,4 +49,22 @@ describe("GuaranteePolicySection", () => {
       expect.objectContaining({ default_income_multiple: 3 }),
     );
   });
+
+  it("clamps guaranteed_payout_trigger_days between 1 and 90", () => {
+    const onChange = vi.fn();
+    render(<GuaranteePolicySection policy={makePolicy()} onChange={onChange} />);
+
+    const input = screen.getByLabelText("Gatilho de repasse garantido (dias de atraso)");
+    expect(input).toHaveValue(15);
+
+    fireEvent.change(input, { target: { value: "120" } });
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ guaranteed_payout_trigger_days: 90 }),
+    );
+
+    fireEvent.change(input, { target: { value: "30" } });
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ guaranteed_payout_trigger_days: 30 }),
+    );
+  });
 });

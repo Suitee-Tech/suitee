@@ -38,6 +38,10 @@ vi.mock("../../../shared/context/LeadsContext", () => ({
   useLeadsContext: () => ({ leads: [] }),
 }));
 
+vi.mock("../../../shared/context/AgentsContext", () => ({
+  useAgentsContext: () => ({ agents: [] }),
+}));
+
 vi.mock("../../../shared/context/DealsContext", () => ({
   useDealsContext: () => ({
     deals: [],

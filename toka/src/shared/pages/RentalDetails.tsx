@@ -60,6 +60,7 @@ import { useOptionalAuth } from "../context/AuthContext";
 import { UtilityAccountModal } from "../components/UtilityAccountModal";
 import { ReminderRuleModal } from "../components/ReminderRuleModal";
 import { MarkPaidModal } from "../components/MarkPaidModal";
+import { findEarlierOpenRentCharge } from "../lib/finance/chargeOrder";
 import { ProcessRepasseModal } from "../components/ProcessRepasseModal";
 import { ChargeReceiptModal } from "../components/ChargeReceiptModal";
 import { EmptyState } from "../ui/EmptyState";
@@ -821,6 +822,7 @@ export function RentalDetails() {
             chargeReceivableAmounts(markingPaidCharge).overdue
           }
           charge={markingPaidCharge}
+          earlierOpenCharge={findEarlierOpenRentCharge(markingPaidCharge, charges)}
           onClose={() => setMarkingPaidChargeId(null)}
           onSave={async (chargeId, data) => {
             await markChargePaid.mutateAsync({ chargeId, data });

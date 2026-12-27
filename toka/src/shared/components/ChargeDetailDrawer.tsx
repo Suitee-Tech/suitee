@@ -35,6 +35,7 @@ import { useRepairRentalAllocationsEligibilityQuery, useRepairRentalAllocationsM
 import { CancelarCobrancaDialog } from "./CancelarCobrancaDialog";
 import { getChargeComposition } from "../utils/chargeComposition";
 import { getChargeContextLabels } from "../lib/finance/chargeLabels";
+import { ALLOCATION_TYPE_LABEL } from "../lib/finance/allocationLabels";
 
 export interface ChargeDetailContractInfo {
   id?: string;
@@ -86,16 +87,6 @@ const SETTLEMENT_MODE_LABEL: Record<string, string> = {
   liquidacao_direta: "Liquidação direta",
   reembolso: "Reembolso",
   compensacao: "Compensação",
-};
-
-const ALLOCATION_TYPE_LABEL: Record<string, string> = {
-  accounts_receivable: "Contas a receber",
-  revenue: "Receita da imobiliária",
-  owner_payable: "Repasse ao proprietário",
-  commission_payable: "Comissão a pagar",
-  partner_payable: "Repasse ao parceiro",
-  royalty_payable: "Royalty a pagar",
-  tax_withheld: "Tributo retido",
 };
 
 const partyLabel = (partyId: string | undefined, charge: Charge, ownerLabel?: string) => {

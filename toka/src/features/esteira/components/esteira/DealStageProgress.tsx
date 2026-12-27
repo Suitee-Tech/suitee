@@ -84,6 +84,7 @@ export function DealStageProgress({
   compact = false,
   variant = "bar",
   onSelectTab,
+  onSelectCommission,
   commissionSummary,
   formatCurrency,
   className,
@@ -95,6 +96,7 @@ export function DealStageProgress({
   /** `bar`: barra compacta (Kanban/Dashboard/lista). `stepper`: stepper horizontal completo (drawer de detalhes). */
   variant?: "bar" | "stepper";
   onSelectTab?: (tab: DealStepTab) => void;
+  onSelectCommission?: () => void;
   commissionSummary?: DealCommissionBreakdown | null;
   formatCurrency?: (val: number) => string;
   className?: string;
@@ -267,24 +269,48 @@ export function DealStageProgress({
               </div>
             )}
             {commissionSummary && formatCurrency && (
-              <div
-                aria-label="Resumo de comissão"
-                className="flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-lg border border-border/80 bg-card px-2.5 py-1 text-micro text-muted-foreground tabular-nums sm:shrink-0"
-              >
-                <span className="font-semibold text-foreground">
-                  Comissão ({commissionSummary.commissionPct}%): {formatCurrency(commissionSummary.totalAmount)}
-                </span>
-                {commissionSummary.hasSplit &&
-                  commissionSummary.agencyAmount !== null &&
-                  commissionSummary.brokersAmount !== null && (
-                    <>
-                      <span aria-hidden="true">→</span>
-                      <span>Imob. {formatCurrency(commissionSummary.agencyAmount)}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>Corretor(es) {formatCurrency(commissionSummary.brokersAmount)}</span>
-                    </>
-                  )}
-              </div>
+              onSelectCommission ? (
+                <button
+                  type="button"
+                  onClick={onSelectCommission}
+                  title="Abrir comissão e rateio na aba Condições"
+                  aria-label="Resumo de comissão"
+                  className="flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-lg border border-border/80 bg-card px-2.5 py-1 text-micro text-muted-foreground tabular-nums transition-colors hover:border-primary/40 hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:shrink-0"
+                >
+                  <span className="font-semibold text-foreground">
+                    Comissão ({commissionSummary.commissionPct}%): {formatCurrency(commissionSummary.totalAmount)}
+                  </span>
+                  {commissionSummary.hasSplit &&
+                    commissionSummary.agencyAmount !== null &&
+                    commissionSummary.brokersAmount !== null && (
+                      <>
+                        <span aria-hidden="true">→</span>
+                        <span>Imob. {formatCurrency(commissionSummary.agencyAmount)}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>Corretor(es) {formatCurrency(commissionSummary.brokersAmount)}</span>
+                      </>
+                    )}
+                </button>
+              ) : (
+                <div
+                  aria-label="Resumo de comissão"
+                  className="flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-lg border border-border/80 bg-card px-2.5 py-1 text-micro text-muted-foreground tabular-nums sm:shrink-0"
+                >
+                  <span className="font-semibold text-foreground">
+                    Comissão ({commissionSummary.commissionPct}%): {formatCurrency(commissionSummary.totalAmount)}
+                  </span>
+                  {commissionSummary.hasSplit &&
+                    commissionSummary.agencyAmount !== null &&
+                    commissionSummary.brokersAmount !== null && (
+                      <>
+                        <span aria-hidden="true">→</span>
+                        <span>Imob. {formatCurrency(commissionSummary.agencyAmount)}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>Corretor(es) {formatCurrency(commissionSummary.brokersAmount)}</span>
+                      </>
+                    )}
+                </div>
+              )
             )}
           </div>
         )}

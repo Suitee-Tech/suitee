@@ -31,6 +31,16 @@ interface GuaranteeWorkflowPanelProps {
   onBureauCheck: () => void;
 }
 
+function formatInactivatedReason(reason?: string): string {
+  if (!reason) return "";
+  const normalized = reason.trim();
+  if (normalized.startsWith("replaced_by_")) {
+    const nextType = normalized.slice("replaced_by_".length);
+    return `Substituída por ${formatGuaranteeTypeLabel(nextType)}`;
+  }
+  return normalized.replace(/_/g, " ");
+}
+
 export function GuaranteeWorkflowPanel({
   active,
   history,
@@ -170,7 +180,7 @@ export function GuaranteeWorkflowPanel({
                 </span>
                 <span className="text-muted-foreground">
                   {formatGuaranteeStatusLabel(item.workflow_status)}
-                  {item.inactivated_reason ? ` · motivo: ${item.inactivated_reason}` : ""}
+                  {item.inactivated_reason ? ` · ${formatInactivatedReason(item.inactivated_reason)}` : ""}
                 </span>
               </li>
             ))}
