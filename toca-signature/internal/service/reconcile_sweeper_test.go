@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/oginoino/toca/toca-signature/internal/clicksign"
+	"github.com/oginoino/toca/toca-signature/internal/documenso"
 	"github.com/oginoino/toca/toca-signature/internal/domain/envelope"
 	service "github.com/oginoino/toca/toca-signature/internal/service"
 )
@@ -121,5 +122,38 @@ func TestReconcileSweepIntervalFromEnv(t *testing.T) {
 	t.Setenv("SIGNATURE_RECONCILE_INTERVAL_MINUTES", "abc")
 	if got := service.ReconcileSweepIntervalFromEnv(); got != service.DefaultReconcileSweepInterval {
 		t.Errorf("inválido = %s, want padrão", got)
+	}
+}
+
+type notFoundFakeCS struct {
+	*fakeClicksign
+	calls atomic.Int32
+}
+
+func (f *notFoundFakeCS) GetEnvelope(_ context.Context, _, id string) (*clicksign.EnvelopeResource, error) {
+	f.calls.Add(1)
+	return nil, &documenso.APIError{Method: "GET", URL: "/api/v2/envelope/" + id, Status: 404, Message: "Envelope could not be found"}
+}
+
+func TestReconcileSweeper_BackoffOnRemoteNotFound(t *testing.T) {
+	repo := newFakeRepo()
+	env := staleEnvelope("env-404", "ext-404")
+	repo.byID[env.ID] = env
+	repo.staleActive = []*envelope.SignatureEnvelope{env}
+
+	cs := &notFoundFakeCS{fakeClicksign: &fakeClicksign{}}
+	svc := service.NewEnvelopeService(
+		repo, cs, &stubCreds{}, &fakeDeal{contract: sampleContract()}, &stubPDF{}, &captureBus{},
+	)
+	sweeper := service.NewReconcileSweeper(svc, repo, time.Hour)
+
+	if synced := sweeper.Run(context.Background()); synced != 0 {
+		t.Fatalf("run 1 synced = %d, want 0", synced)
+	}
+	if synced := sweeper.Run(context.Background()); synced != 0 {
+		t.Fatalf("run 2 synced = %d, want 0", synced)
+	}
+	if got := cs.calls.Load(); got != 1 {
+		t.Fatalf("GetEnvelope calls = %d, want 1 (segunda varredura deve respeitar backoff de 404)", got)
 	}
 }

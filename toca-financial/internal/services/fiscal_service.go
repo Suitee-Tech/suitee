@@ -248,6 +248,10 @@ func (s *FiscalService) IssueNfseWithOptions(ctx context.Context, tenantID strin
 		nfse.ISSQNApplicable = &issqn
 	}
 
+	if cfgCheck, ok := s.nfseProvider.(interface{ IsConfigured() bool }); ok && !cfgCheck.IsConfigured() {
+		return nil, providers.ErrNfseProviderNotConfigured
+	}
+
 	if s.nfseProvider == nil {
 		// Legado: sem provedor a nota nasce emitida localmente (mesma
 		// semântica de antes do P1-05 — um único write, sem SaveNfse).

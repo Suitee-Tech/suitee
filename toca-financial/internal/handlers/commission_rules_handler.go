@@ -12,8 +12,8 @@ import (
 )
 
 // CommissionRulesHandler expõe GET/PUT /commission-rules.
-//   - GET (finance:read): devolve sempre as 4 roles (overrides + defaults).
-//   - PUT (finance:write): replace-all do conjunto.
+//   - GET (finance:read | commissions:write): devolve as 6 roles do deal_type (SALE default ou RENT).
+//   - PUT (finance:write): replace-all do conjunto para o deal_type informado.
 type CommissionRulesHandler struct {
 	service *service.CommissionRulesService
 }
@@ -28,7 +28,8 @@ type RuleDTO struct {
 }
 
 type UpdateCommissionRulesRequest struct {
-	Rules []RuleDTO `json:"rules" binding:"required"`
+	DealType string    `json:"deal_type,omitempty"`
+	Rules    []RuleDTO `json:"rules" binding:"required"`
 }
 
 // Get godoc
@@ -36,6 +37,7 @@ type UpdateCommissionRulesRequest struct {
 // @Tags         commission-rules
 // @Produce      json
 // @Security     BearerAuth
+// @Param        deal_type query string false "SALE (default) or RENT"
 // @Success      200 {object} response.Response{data=[]commission.Rule}
 // @Failure      403 {object} response.Response
 // @Failure      500 {object} response.Response
@@ -47,7 +49,8 @@ func (h *CommissionRulesHandler) Get(c *gin.Context) {
 		response.Forbidden(c, "tenant context required")
 		return
 	}
-	rules, err := h.service.Get(ctx, tenantID)
+	dealType := c.Query("deal_type")
+	rules, err := h.service.GetForDealType(ctx, tenantID, dealType)
 	if err != nil {
 		respondInternalError(c, err)
 		return
@@ -61,6 +64,7 @@ func (h *CommissionRulesHandler) Get(c *gin.Context) {
 // @Accept       json
 // @Produce      json
 // @Security     BearerAuth
+// @Param        deal_type query string false "SALE (default) or RENT"
 // @Param        request body handlers.UpdateCommissionRulesRequest true "Update Request"
 // @Success      200 {object} response.Response{data=[]commission.Rule}
 // @Failure      400 {object} response.Response
@@ -78,6 +82,10 @@ func (h *CommissionRulesHandler) Update(c *gin.Context) {
 	if !validation.BindJSON(c, &req) {
 		return
 	}
+	dealType := strings.TrimSpace(req.DealType)
+	if dealType == "" {
+		dealType = c.Query("deal_type")
+	}
 	rules := make([]commission.Rule, 0, len(req.Rules))
 	for _, r := range req.Rules {
 		rules = append(rules, commission.Rule{
@@ -86,7 +94,7 @@ func (h *CommissionRulesHandler) Update(c *gin.Context) {
 			DefaultPercentage: r.DefaultPercentage,
 		})
 	}
-	updated, err := h.service.Update(ctx, tenantID, rules)
+	updated, err := h.service.UpdateForDealType(ctx, tenantID, dealType, rules)
 	if err != nil {
 		response.ValidationError(c, err.Error())
 		return

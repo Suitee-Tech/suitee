@@ -29,6 +29,10 @@ var (
 	// ErrNfseProviderUnavailable marca falha de infraestrutura do provedor
 	// (rede/timeout/5xx). A NFS-e fica em ERROR e a emissão é retryable.
 	ErrNfseProviderUnavailable = errors.New("nfse provider unavailable")
+	// ErrNfseProviderNotConfigured marca ausência de provedor fiscal real
+	// (ex.: release sem NFSE_PROVIDER configurado). Nenhum recibo simulado é
+	// emitido e a nota não deve ser persistida como ISSUED.
+	ErrNfseProviderNotConfigured = errors.New("nfse provider not configured")
 )
 
 // NfseIssueInput é o contrato de entrada da emissão de NFS-e.
@@ -98,4 +102,42 @@ func (p *SandboxNfseProvider) IssueNfse(ctx context.Context, in NfseIssueInput) 
 		XMLURL:          "https://sandbox.nfse.suitee.com.br/xml/" + digest,
 		IssuedAt:        time.Now().UTC(),
 	}, nil
+}
+
+// UnconfiguredNfseProvider falha fechado quando nenhum provedor fiscal real
+// está configurado (padrão em release). Evita emitir recibos SBX-* falsos ou
+// marcar notas como ISSUED localmente sem envio à prefeitura/provedor.
+type UnconfiguredNfseProvider struct{}
+
+func NewUnconfiguredNfseProvider() *UnconfiguredNfseProvider { return &UnconfiguredNfseProvider{} }
+
+func (p *UnconfiguredNfseProvider) IsConfigured() bool { return false }
+
+func (p *UnconfiguredNfseProvider) IssueNfse(_ context.Context, _ NfseIssueInput) (*NfseReceipt, error) {
+	return nil, ErrNfseProviderNotConfigured
+}
+
+// ResolveNfseProvider escolhe o provedor de NFS-e conforme ambiente e
+// configuração explícita (NFSE_PROVIDER e NFSE_ALLOW_SANDBOX).
+//   - Fora de release: default "sandbox" para desenvolvimento/E2E.
+//   - Em release: default fail-closed (UnconfiguredNfseProvider). Sandbox em
+//     release exige NFSE_PROVIDER=sandbox E NFSE_ALLOW_SANDBOX=true explícitos.
+func ResolveNfseProvider(isRelease bool, mode string, allowSandbox bool) (NfseProvider, string) {
+	normalized := strings.ToLower(strings.TrimSpace(mode))
+	switch normalized {
+	case "":
+		if isRelease {
+			return NewUnconfiguredNfseProvider(), "unconfigured"
+		}
+		return NewSandboxNfseProvider(), "sandbox"
+	case "sandbox":
+		if isRelease && !allowSandbox {
+			return NewUnconfiguredNfseProvider(), "unconfigured_sandbox_blocked_in_release"
+		}
+		return NewSandboxNfseProvider(), "sandbox"
+	case "none", "disabled":
+		return NewUnconfiguredNfseProvider(), "disabled"
+	default:
+		return NewUnconfiguredNfseProvider(), "unconfigured_unknown_provider"
+	}
 }

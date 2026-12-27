@@ -64,15 +64,6 @@ export interface BuiltDealParticipations {
   warning?: string;
 }
 
-const ROLES: DealParticipationRole[] = [
-  "captador",
-  "co_captador",
-  "visitador",
-  "atendente",
-  "fechamento",
-  "imobiliaria",
-];
-
 /** Papéis que só existem com corretor identificado (a imobiliária é retenção). */
 const BROKER_ROLES: DealParticipationRole[] = [
   "captador",
@@ -87,10 +78,17 @@ const TOLERANCE = 0.02;
 /** Retenção integral: usada quando não há como distribuir com segurança. */
 const AGENCY_ONLY: DealBrokerParticipation = { broker_id: "", role: "imobiliaria", percentage: 100 };
 
-const cleanId = (value?: string | null): string => (value ?? "").trim();
+/** Padrão de locação quando o tenant ainda não personalizou regras (100% fechamento). */
+const DEFAULT_RENT_RULES: Partial<Record<DealParticipationRole, number>> = {
+  captador: 0,
+  co_captador: 0,
+  visitador: 0,
+  atendente: 0,
+  fechamento: 100,
+  imobiliaria: 0,
+};
 
-const isRole = (value?: string | null): value is DealParticipationRole =>
-  !!value && (ROLES as string[]).includes(value);
+const cleanId = (value?: string | null): string => (value ?? "").trim();
 
 const roundToCents = (value: number): number => Math.round(value * 100) / 100;
 
@@ -102,19 +100,11 @@ export function buildDealBrokerParticipations(
 ): BuiltDealParticipations {
   const capturingBrokers = (input.capturingBrokers ?? []).filter((broker) => cleanId(broker.id));
 
-  if (input.dealType === "RENT") {
-    const participations = buildRentalParticipations(capturingBrokers);
-    if (participations.length > 0) return { participations };
-    // Locação sem captador cadastrado: a comissão fica retida na imobiliária em
-    // vez de o negócio nascer sem rateio.
-    return {
-      participations: [AGENCY_ONLY],
-      warning:
-        "Nenhum corretor de captação vinculado ao imóvel: a comissão ficou retida na imobiliária. Ajuste a captação ou o rateio do negócio antes de assinar.",
-    };
-  }
-
-  const rules = input.rolePercentages ?? {};
+  const rawRules = input.rolePercentages ?? {};
+  const rules =
+    input.dealType === "RENT" && Object.keys(rawRules).length === 0
+      ? DEFAULT_RENT_RULES
+      : rawRules;
   const hasBrokerRule = BROKER_ROLES.some((role) => positive(rules[role]) > 0);
   if (!hasBrokerRule) {
     // Configuração indisponível (leitura falhou ou papéis todos zerados): a
@@ -123,7 +113,9 @@ export function buildDealBrokerParticipations(
     return {
       participations: [AGENCY_ONLY],
       warning:
-        "Não foi possível carregar a distribuição de comissão de Configurações › Comissões: a comissão ficou retida na imobiliária. Revise o rateio do negócio antes de assinar.",
+        input.dealType === "RENT"
+          ? "Nenhuma distribuição por papel configurada para locação: a comissão ficou retida na imobiliária. Revise o rateio do negócio antes de assinar."
+          : "Não foi possível carregar a distribuição de comissão de Configurações › Comissões: a comissão ficou retida na imobiliária. Revise o rateio do negócio antes de assinar.",
     };
   }
 
@@ -167,24 +159,15 @@ export function buildDealBrokerParticipations(
     rows.push({ broker_id: "", role: "imobiliaria", percentage: agencyPct });
   }
 
-  return { participations: normalizeParticipationSum(rows) };
-}
-
-function buildRentalParticipations(capturingBrokers: CapturingBrokerLike[]): DealBrokerParticipation[] {
-  if (capturingBrokers.length === 0) return [];
-  const informedTotal = capturingBrokers.reduce(
-    (sum, broker) => sum + Math.max(0, broker.commissionPct ?? 0),
-    0,
-  );
-  const rows = capturingBrokers.map<DealBrokerParticipation>((broker) => ({
-    broker_id: cleanId(broker.id),
-    role: isRole(broker.role) ? broker.role : "captador",
-    percentage:
-      informedTotal > 0
-        ? (Math.max(0, broker.commissionPct ?? 0) * 100) / informedTotal
-        : 100 / capturingBrokers.length,
-  }));
-  return normalizeParticipationSum(rows);
+  const normalized = normalizeParticipationSum(rows);
+  if (input.dealType === "RENT" && normalized.length === 1 && normalized[0].role === "imobiliaria" && closingPct > 0 && !closingBrokerId) {
+    return {
+      participations: normalized,
+      warning:
+        "Nenhum corretor de fechamento/responsável vinculado ao negócio de locação: a comissão ficou retida na imobiliária. Ajuste o rateio do negócio antes de assinar.",
+    };
+  }
+  return { participations: normalized };
 }
 
 /**

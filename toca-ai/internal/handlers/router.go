@@ -33,6 +33,7 @@ func SetupRouter(cfg config.BaseConfig, chatHandler *ChatHandler, convHandler *C
 	_ = validation.InitGin()
 
 	r := gin.New()
+	pkgmw.ApplyTrustedProxies(r)
 	r.Use(pkgmw.RequestID())
 	r.Use(tracing.Middleware("toca-ai"))
 	r.Use(gin.Recovery())

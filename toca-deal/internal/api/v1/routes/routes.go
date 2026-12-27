@@ -67,6 +67,7 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 
 	r := gin.New()
 	r.MaxMultipartMemory = 8 << 20 // 8 MB
+	pkgmw.ApplyTrustedProxies(r)
 	// RequestID FIRST so trace_id/span_id/request_id are stamped before
 	// tracing/logging and BEFORE routes register so Gin attaches them to
 	// every handler chain. Keep RequestTimeout below axios 20s ceiling.

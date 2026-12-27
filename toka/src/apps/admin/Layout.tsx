@@ -417,6 +417,7 @@ export function Layout() {
                         <NavLink
                           key={item.to}
                           to={item.to}
+                          end={item.to === "/financeiro"}
                           onClick={() => setSidebarOpen(false)}
                           className={({ isActive }) =>
                             clsx(
@@ -819,8 +820,8 @@ export function Layout() {
                     className={clsx(
                       "ai-blob-shape fixed right-4 sm:right-6 z-40 group flex h-14 w-14 sm:h-16 sm:w-16 items-center justify-center overflow-visible bg-transparent border-0 shadow-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
                       showMobileBottomNav
-                        ? "bottom-[calc(5.25rem+env(safe-area-inset-bottom))] sm:bottom-6"
-                        : "bottom-5 sm:bottom-6",
+                        ? "bottom-[calc(6.25rem+env(safe-area-inset-bottom))] md:bottom-6"
+                        : "bottom-5 md:bottom-6",
                       "transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
                       isAIPanelOpen
                         ? "pointer-events-none scale-75 opacity-0"

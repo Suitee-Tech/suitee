@@ -293,7 +293,7 @@ export default function CobrancasPage() {
           charge={detailCharge}
           contract={(() => {
             const c = contracts.find((x) => x.id === detailCharge.contract_id);
-            return c ? { id: c.id, property_title: c.property_title, client: c.client } : undefined;
+            return c ? { id: c.id, status: c.status, property_title: c.property_title, client: c.client } : undefined;
           })()}
           propertyLabel={(() => {
             const p = properties.find((x) => x.id === detailCharge.property_id);

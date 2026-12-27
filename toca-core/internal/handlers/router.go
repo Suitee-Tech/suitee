@@ -54,6 +54,7 @@ func SetupRouter(
 
 	r := gin.New()
 	r.MaxMultipartMemory = 12 << 20 // 12 MB
+	pkgmw.ApplyTrustedProxies(r)
 
 	// Base middleware stack (request id, structured logger, request
 	// timeout, panic recovery) consolidated in pkg/middleware. CORS is

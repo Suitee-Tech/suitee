@@ -50,6 +50,7 @@ func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *databas
 	_ = validation.InitGin()
 
 	r := gin.New()
+	pkgmw.ApplyTrustedProxies(r)
 	// Base middleware stack (request id, structured logger, request
 	// timeout, panic recovery) consolidated in pkg/middleware. CORS is
 	// intentionally NOT applied here — the gateway terminates CORS for

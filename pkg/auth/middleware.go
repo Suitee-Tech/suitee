@@ -17,6 +17,7 @@ import (
 	"github.com/MicahParks/keyfunc/v2"
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/oginoino/toca/pkg/config"
 	appCtx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/response"
@@ -203,11 +204,10 @@ func Middleware(cfg Config) gin.HandlerFunc {
 				}
 			}
 
-			// TODO: mover JWT do querystring para header Authorization (risco de log exposure)
-			// Legacy fallback: token in the URL query. Kept for backwards
-			// compatibility with existing clients but logged so we can track
-			// migration progress and eventually remove it.
-			if tokenString == "" {
+			// Legacy fallback: token in the URL query. Rejected in release
+			// environments to prevent JWT leakage into proxy/access logs; kept
+			// only in non-release dev environments for ad-hoc local tooling.
+			if tokenString == "" && !config.IsReleaseEnv(os.Getenv("APP_ENV"), os.Getenv("APP_MODE")) {
 				tokenString = c.Query("token")
 				if tokenString != "" {
 					redacted := tokenString

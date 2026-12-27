@@ -31,6 +31,7 @@ import { clsx } from "clsx";
 import { toast } from "sonner";
 import type { Contract } from "../contracts/types";
 import { chargeService, type Charge } from "../services/charge.service";
+import { fetchContractCharges } from "../contracts/queries";
 import {
   utilityAccountService,
   type UtilityAccount,
@@ -157,16 +158,14 @@ export function ContractRentalTab({ contract }: ContractRentalTabProps) {
     setLoading(true);
     try {
       const [chargesRes, utils, insps, maints] = await Promise.allSettled([
-        chargeService.getAll(
-          contract.deal_id ? { deal_id: contract.deal_id, limit: 200 } : { contract_id: contract.id, limit: 200 },
-        ),
+        fetchContractCharges(contract.id, contract.deal_id),
         utilityAccountService.list(contract.id),
         inspectionService.getAll({ contract_id: contract.id, limit: 50 }),
         contract.property_id
           ? maintenanceService.getAll({ propertyId: contract.property_id })
           : Promise.resolve({ data: [] as MaintenanceTicket[], meta: {} }),
       ]);
-      setCharges(chargesRes.status === "fulfilled" ? (((chargesRes.value as any)?.data || []) as Charge[]) : []);
+      setCharges(chargesRes.status === "fulfilled" ? chargesRes.value : []);
       setUtilityAccounts(utils.status === "fulfilled" ? utils.value : []);
       setInspections(insps.status === "fulfilled" ? ((insps.value as any)?.data || []) : []);
       setMaintenance(

@@ -211,6 +211,7 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
   const hasPendingDocs = pendingDocs > 0 || uploadedDocs > 0 || rejectedDocs > 0;
   const hasPendingSigners = requiredSignersCount > 0 && signedRequiredCount < requiredSignersCount;
   const liveStage = dealDetails?.status ? getStageMeta(dealDetails.status).label : contract.stage;
+  const proposalAccepted = (dealDetails?.proposals ?? []).some((p) => p.status === "ACCEPTED");
   const allSignersSignedEffective =
     contractFullySigned ||
     (signersCount > 0 &&
@@ -381,6 +382,7 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
             variant="stepper"
             stage={liveStage}
             allSignersSigned={allSignersSignedEffective}
+            proposalAccepted={proposalAccepted}
             onSelectTab={(tab) => navigateTab(tab)}
             onSelectCommission={() => navigateTab("condicoes", "comissao")}
             commissionSummary={commissionSummary}

@@ -47,6 +47,7 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 
 	r := gin.New()
 	r.MaxMultipartMemory = 8 << 20 // 8 MB
+	pkgmw.ApplyTrustedProxies(r)
 
 	// Base middleware stack (request id, structured logger, request
 	// timeout, panic recovery) consolidated in pkg/middleware. CORS is

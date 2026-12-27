@@ -45,7 +45,7 @@ describe("GeneralTab (P2/M12)", () => {
 
     expect(screen.queryByText(/2FA ativado/i)).toBeNull();
     expect(screen.queryByText(/autenticacao de dois fatores no proximo login/i)).toBeNull();
-    expect(screen.getByText(/Ainda não disponível nesta versão/i)).toBeInTheDocument();
+    expect(screen.getByText(/Gerenciada por conta em Meu Perfil/i)).toBeInTheDocument();
 
     // A linha de 2FA não pode ter NENHUM controle interativo: era o papel do
     // toggle mentir. A FieldRow renderiza dois filhos — o bloco do rótulo e o
@@ -55,7 +55,7 @@ describe("GeneralTab (P2/M12)", () => {
     const rowRoot = labelBox.parentElement!;
     const controlSlot = rowRoot.lastElementChild!;
     expect(controlSlot.querySelectorAll("button, input, select")).toHaveLength(0);
-    expect(controlSlot.textContent).toContain("Não disponível");
+    expect(controlSlot.textContent).toContain("Por conta / equipe");
     void container;
   });
 });

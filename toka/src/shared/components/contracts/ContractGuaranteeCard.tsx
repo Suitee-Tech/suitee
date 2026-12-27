@@ -47,18 +47,23 @@ const BILLING_CHANNEL_LABELS: Record<string, string> = {
   BANK_DIRECT: "Pago à parte (banco)",
 };
 
+function humanizeEnumFallback(value: string): string {
+  const cleaned = value.trim().replace(/_/g, " ").toLowerCase();
+  return cleaned ? cleaned.charAt(0).toUpperCase() + cleaned.slice(1) : "Não informado";
+}
+
 export function formatGuaranteeTypeLabel(type?: string, subtype?: string): string {
   if (!type) return "Não registrada (legado)";
-  const base = TYPE_LABELS[type] ?? type;
+  const base = TYPE_LABELS[type] ?? humanizeEnumFallback(type);
   if (type === "CAUCAO" && subtype) {
-    return `${base} ${SUBTYPE_LABELS[subtype] ?? subtype}`;
+    return `${base} ${SUBTYPE_LABELS[subtype] ?? humanizeEnumFallback(subtype).toLowerCase()}`;
   }
   return base;
 }
 
 export function formatGuaranteeStatusLabel(status?: string): string {
   if (!status) return "Não informada";
-  return STATUS_LABELS[status] ?? status;
+  return STATUS_LABELS[status] ?? humanizeEnumFallback(status);
 }
 
 export function formatGuaranteePayoutLabel(payoutMode?: string): string {

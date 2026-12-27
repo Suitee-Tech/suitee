@@ -72,7 +72,7 @@ func (s *FinancialPreviewService) ResolvePlanForDeal(ctx context.Context, tenant
 			return nil, errors.New("assine o contrato e confira a composição financeira da parceria antes de registrar este recebimento")
 		}
 	}
-	rules, settings, err := s.loadResolutionInputs(ctx, tenantID)
+	rules, settings, err := s.loadResolutionInputs(ctx, tenantID, d.Type)
 	if err != nil {
 		return nil, err
 	}
@@ -104,7 +104,7 @@ func (s *FinancialPreviewService) ResolvePlanForDeal(ctx context.Context, tenant
 	return &plan, nil
 }
 
-func (s *FinancialPreviewService) loadResolutionInputs(ctx context.Context, tenantID string) ([]commission.Rule, *tenant_financial_settings.Settings, error) {
+func (s *FinancialPreviewService) loadResolutionInputs(ctx context.Context, tenantID, dealType string) ([]commission.Rule, *tenant_financial_settings.Settings, error) {
 	var rules []commission.Rule
 	var settings *tenant_financial_settings.Settings
 	if s.tenantSettings != nil {
@@ -115,7 +115,7 @@ func (s *FinancialPreviewService) loadResolutionInputs(ctx context.Context, tena
 		settings = ts
 	}
 	if s.commissionRulesService != nil {
-		r, err := s.commissionRulesService.Get(ctx, tenantID)
+		r, err := s.commissionRulesService.GetForDealType(ctx, tenantID, dealType)
 		if err != nil {
 			return nil, nil, fmt.Errorf("load commission rules: %w", err)
 		}
@@ -365,7 +365,7 @@ func (s *FinancialPreviewService) previewFromDealWithOptions(ctx context.Context
 		}
 	}
 	if s.commissionRulesService != nil {
-		r, err := s.commissionRulesService.Get(ctx, tenantID)
+		r, err := s.commissionRulesService.GetForDealType(ctx, tenantID, d.Type)
 		if err != nil {
 			return nil, fmt.Errorf("load commission rules: %w", err)
 		}

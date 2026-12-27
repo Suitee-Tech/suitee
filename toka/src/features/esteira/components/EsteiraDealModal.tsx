@@ -183,29 +183,30 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
  const lastAutoValueRef = useRef<number>(0);
  const userPickedTypeRef = useRef<boolean>(false);
 
- // Regras de comissão por papel do tenant: definem o rateio inicial de uma
- // VENDA (captador / fechamento / imobiliária). Sem elas, o negócio nasce sem
- // rateio e o pipeline financeiro adia a materialização, em vez de dar 100% da
- // comissão ao captador — o defeito que originou este fluxo.
- const [rolePercentages, setRolePercentages] = useState<Record<string, number>>({});
+ // Regras de comissão por papel do tenant: definem o rateio inicial de VENDA
+ // (captador / fechamento / imobiliária) e de LOCAÇÃO (padrão 100% fechamento
+ // quando não personalizado pela imobiliária).
+ const [rolePercentagesByType, setRolePercentagesByType] = useState<{
+  SALE: Record<string, number>;
+  RENT: Record<string, number>;
+ }>({ SALE: {}, RENT: {} });
  useEffect(() => {
   if (!open || dealToEdit) return;
   let cancelled = false;
-  commissionRulesService
-   .get()
-   .then((rules) => {
-    if (cancelled) return;
+  Promise.all([
+   commissionRulesService.get("SALE").catch(() => []),
+   commissionRulesService.get("RENT").catch(() => []),
+  ]).then(([saleRules, rentRules]) => {
+   if (cancelled) return;
+   const toMap = (rules: Array<{ role: string; default_percentage: number }>) => {
     const map: Record<string, number> = {};
     (rules || []).forEach((rule) => {
      map[rule.role] = rule.default_percentage;
     });
-    setRolePercentages(map);
-   })
-   .catch(() => {
-    // Leitura que falhou não vira percentual inventado: o negócio é criado sem
-    // rateio e o operador é avisado para configurá-lo antes de assinar.
-    if (!cancelled) setRolePercentages({});
-   });
+    return map;
+   };
+   setRolePercentagesByType({ SALE: toMap(saleRules), RENT: toMap(rentRules) });
+  });
   return () => {
    cancelled = true;
   };
@@ -497,13 +498,14 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
     rawClosingBrokerId && validBrokerIds.has(rawClosingBrokerId) ? rawClosingBrokerId : undefined;
    const responsibleBrokerId =
     userId && validBrokerIds.has(userId) ? userId : undefined;
+   const targetDealType = data.type === "Venda" ? "SALE" : "RENT";
    const { participations: brokerParticipations, warning: participationWarning } =
     buildDealBrokerParticipations({
-     dealType: data.type === "Venda" ? "SALE" : "RENT",
+     dealType: targetDealType,
      capturingBrokers: property.capturingBrokers,
      closingBrokerId,
      responsibleBrokerId,
-     rolePercentages,
+     rolePercentages: rolePercentagesByType[targetDealType],
     });
    const dto: CreateDealDTO = {
     type: data.type === "Venda" ? "SALE" : "RENT",

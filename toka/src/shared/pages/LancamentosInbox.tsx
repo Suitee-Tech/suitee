@@ -569,6 +569,7 @@ export function LancamentosInbox() {
     const property = properties.find((p) => p.id === contract?.property_id);
     return {
       id: contract?.id,
+      status: contract?.status,
       property_title: property?.title,
       client: contract?.client,
     };

@@ -3224,6 +3224,7 @@ func (w *sseSessionCaptureWriter) Unwrap() http.ResponseWriter {
 func newRouter(sseServer *server.SSEServer, permissionProvider pkgAuth.PermissionProvider) *gin.Engine {
 	gin.SetMode(gin.ReleaseMode)
 	router := gin.New()
+	pkgmw.ApplyTrustedProxies(router)
 	router.Use(gin.Recovery())
 	router.Use(tracing.Middleware("toca-mcp"))
 	router.Use(metrics.GinMiddleware("toca-mcp"))

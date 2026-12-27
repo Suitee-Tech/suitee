@@ -37,7 +37,8 @@ func SetupRouter(
 	delinquencyService *service.DelinquencyService,
 	planMaterializer *service.SalePlanMaterializationService,
 ) *gin.Engine {
-	if config.IsReleaseEnv(os.Getenv("APP_ENV"), cfg.AppMode) {
+	isRelease := config.IsReleaseEnv(os.Getenv("APP_ENV"), cfg.AppMode)
+	if isRelease {
 		gin.SetMode(gin.ReleaseMode)
 	}
 
@@ -174,6 +175,18 @@ func SetupRouter(
 	// partir dos repasses, as operações de locação do TXT da DIMOB (#418)
 	// e os totais anuais por proprietário dos informes (#419);
 	// WithCrmClient resolve o nome do proprietário.
+	allowSandboxNfse := strings.EqualFold(strings.TrimSpace(os.Getenv("NFSE_ALLOW_SANDBOX")), "true") ||
+		strings.TrimSpace(os.Getenv("NFSE_ALLOW_SANDBOX")) == "1"
+	nfseProvider, nfseMode := providers.ResolveNfseProvider(isRelease, os.Getenv("NFSE_PROVIDER"), allowSandboxNfse)
+	if isRelease {
+		switch nfseMode {
+		case "sandbox":
+			logger.Warn("nfse.sandbox_enabled_in_release", map[string]interface{}{"provider": nfseMode})
+		default:
+			logger.Warn("nfse.provider_unconfigured", map[string]interface{}{"mode": nfseMode, "configured": strings.TrimSpace(os.Getenv("NFSE_PROVIDER"))})
+		}
+	}
+
 	fiscalService := service.NewFiscalService(fiscalRepo).
 		WithTransferLister(transferRepo).
 		WithChargeReader(chargeRepo).
@@ -181,7 +194,7 @@ func SetupRouter(
 		WithDealClient(clients.NewDealClient()).
 		WithPropertyClient(clients.NewPropertyClient()).
 		WithAuthClient(clients.NewAuthClient()).
-		WithNfseProvider(providers.NewSandboxNfseProvider())
+		WithNfseProvider(nfseProvider)
 	fiscalHandler := NewFiscalHandler(fiscalService)
 
 	// WithEventBus habilita publicação de transfer.processed (#461) —

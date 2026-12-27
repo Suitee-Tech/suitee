@@ -27,6 +27,7 @@ export const mapDealToEsteiraDeal = (deal: DealDTO, properties: Property[], lead
     .reverse()
     .find((p) => p.status === "COUNTER_OFFER");
   const hasCounterOffer = !!latestCounter;
+  const proposalAccepted = proposals.some((p) => p.status === "ACCEPTED");
   const signers = Array.isArray(deal.signers) ? deal.signers : [];
   const requiredSigners = signers.filter((s) => s.is_required !== false);
   const allSignersSigned =
@@ -59,6 +60,7 @@ export const mapDealToEsteiraDeal = (deal: DealDTO, properties: Property[], lead
     alerts: [],
     brokerId: deal.broker_id,
     allSignersSigned,
+    proposalAccepted,
     hasCounterOffer,
     latestCounterValue: latestCounter?.counter_value,
     latestCounterProposalId: latestCounter?.id,

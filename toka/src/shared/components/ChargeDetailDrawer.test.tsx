@@ -387,4 +387,20 @@ describe("ChargeDetailDrawer", () => {
     expect(screen.getByText("Seguradora / garantidora a pagar")).toBeInTheDocument();
     expect(screen.queryByText("insurer_payable")).not.toBeInTheDocument();
   });
+
+  it("links Ver locação to the contract rental tab when the contract is still DRAFT", async () => {
+    render(
+      <MemoryRouter initialEntries={["/financeiro/cobrancas"]}>
+        <ChargeDetailDrawer
+          charge={caseGuideCharge}
+          contract={{ id: caseGuideCharge.contract_id, status: "DRAFT" }}
+          onClose={vi.fn()}
+          onAction={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+    await screen.findByRole("dialog");
+    const linkBtn = screen.getByRole("button", { name: /Ver locação/i });
+    expect(linkBtn).toHaveAttribute("title", "Abrir aba de locação do contrato");
+  });
 });

@@ -450,6 +450,7 @@ function EsteiraBoard() {
              <DealStageProgress
                stage={deal.stage}
                allSignersSigned={deal.allSignersSigned}
+               proposalAccepted={deal.proposalAccepted}
                className="w-full"
              />
              <div className="flex items-center gap-1 text-micro text-muted-foreground font-medium">
@@ -603,6 +604,7 @@ function EsteiraBoard() {
            <DealStageProgress
              stage={deal.stage}
              allSignersSigned={deal.allSignersSigned}
+             proposalAccepted={deal.proposalAccepted}
              className="w-full"
            />
          </div>
@@ -996,6 +998,7 @@ function DraggableCard({ deal, formatCurrency, isMoving, onClick, onEdit, onDele
  <DealStageProgress
    stage={deal.stage}
    allSignersSigned={deal.allSignersSigned}
+   proposalAccepted={deal.proposalAccepted}
    compact
    className="mt-3"
  />

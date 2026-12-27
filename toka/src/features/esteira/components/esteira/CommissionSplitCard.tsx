@@ -101,8 +101,9 @@ export function CommissionSplitCard({ deal, dealValue, locked, onUpdated }: Comm
     let cancelled = false;
     (async () => {
       try {
+        const dealType = deal.type === "RENT" ? "RENT" : "SALE";
         const [rules, settings] = await Promise.all([
-          commissionRulesService.get().catch(() => []),
+          commissionRulesService.get(dealType).catch(() => []),
           tenantFinancialSettingsService.get().catch(() => null),
         ]);
         if (cancelled) return;
@@ -123,7 +124,7 @@ export function CommissionSplitCard({ deal, dealValue, locked, onUpdated }: Comm
       }
     })();
     return () => { cancelled = true; };
-  }, []);
+  }, [deal.type]);
 
   const [autofillParticipants, setAutofillParticipants] = useState<{
     value: CommissionSplitAutofillParticipant[];

@@ -3,6 +3,7 @@ import { usePermissionsContext } from "../context/PermissionsContext";
 import type { Property } from "../data";
 import { useCommissionSettings } from "../hooks/useCommissionSettings";
 import {
+  commissionBasisForListing,
   formatCommissionPercentage,
   formatCommissionSplit,
   resolvePropertyCommissionSummary,
@@ -34,8 +35,10 @@ export function PropertyCommissionCard({ listingType, availableFor }: PropertyCo
   const { can, isLoading: isLoadingPermissions } = usePermissionsContext();
   const canReadCommission = can("finance:read") || can("commissions:write");
 
+  const basis = commissionBasisForListing(listingType, availableFor);
   const { settings, rules, loading, error, fetching, refetch } = useCommissionSettings({
     enabled: canReadCommission,
+    dealType: basis === "rent" ? "RENT" : "SALE",
   });
 
   if (isLoadingPermissions) {

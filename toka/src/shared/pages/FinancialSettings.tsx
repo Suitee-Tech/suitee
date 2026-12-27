@@ -9,7 +9,12 @@ import { Button } from '../ui/button';
 import { ChartOfAccountsSection } from '../components/finance/ChartOfAccountsSection';
 import { FinancialFlowSummary } from '../components/finance/FinancialFlowSummary';
 import { tenantFinancialSettingsService, type TenantFinancialSettings } from '../services/tenantFinancialSettings.service';
-import { commissionRulesService, type CommissionRole, type CommissionRule } from '../services/commissionRules.service';
+import {
+  commissionRulesService,
+  type CommissionDealType,
+  type CommissionRole,
+  type CommissionRule,
+} from '../services/commissionRules.service';
 import {
   buildCommissionRulesPayload,
   calculateCommissionDistribution,
@@ -70,7 +75,9 @@ export default function FinancialSettings() {
     return params;
   });
   const [settings, setSettings] = useState<TenantFinancialSettings | null>(null);
-  const [rules, setRules] = useState<CommissionRule[]>([]);
+  const [ruleDealType, setRuleDealType] = useState<CommissionDealType>('SALE');
+  const [rulesByType, setRulesByType] = useState<Record<CommissionDealType, CommissionRule[]>>({ SALE: [], RENT: [] });
+  const [dirtyRuleTypes, setDirtyRuleTypes] = useState<Record<CommissionDealType, boolean>>({ SALE: false, RENT: false });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -83,13 +90,15 @@ export default function FinancialSettings() {
     setLoadFailed(false);
     (async () => {
       try {
-        const [s, r] = await Promise.all([
+        const [s, saleRules, rentRules] = await Promise.all([
           tenantFinancialSettingsService.get(),
-          commissionRulesService.get(),
+          commissionRulesService.get('SALE'),
+          commissionRulesService.get('RENT'),
         ]);
         if (!active) return;
         setSettings(s);
-        setRules(r);
+        setRulesByType({ SALE: saleRules, RENT: rentRules });
+        setDirtyRuleTypes({ SALE: false, RENT: false });
       } catch (err) {
         if (!active) return;
         setLoadFailed(true);
@@ -115,13 +124,15 @@ export default function FinancialSettings() {
     : [];
 
   const updateRule = (role: CommissionRole, pct: number) => {
-    setRules((prev) => {
-      const exists = prev.find((r) => r.role === role);
-      if (exists) {
-        return prev.map((r) => (r.role === role ? { ...r, default_percentage: pct } : r));
-      }
-      return [...prev, { tenant_id: settings?.tenant_id || '', role, default_percentage: pct }];
+    setRulesByType((prev) => {
+      const current = prev[ruleDealType];
+      const exists = current.find((r) => r.role === role);
+      const updated = exists
+        ? current.map((r) => (r.role === role ? { ...r, default_percentage: pct } : r))
+        : [...current, { tenant_id: settings?.tenant_id || '', deal_type: ruleDealType, role, default_percentage: pct }];
+      return { ...prev, [ruleDealType]: updated };
     });
+    setDirtyRuleTypes((prev) => ({ ...prev, [ruleDealType]: true }));
   };
 
   const handleSave = async () => {
@@ -133,14 +144,33 @@ export default function FinancialSettings() {
     setSaving(true);
     try {
       if (tab === 'rules') {
-        const distribution = calculateCommissionDistribution(rules);
-        if (distribution.overallocated) {
-          throw new Error('A soma dos papéis, sem a imobiliária, não pode passar de 100%.');
+        const saleDist = calculateCommissionDistribution(rulesByType.SALE);
+        const rentDist = calculateCommissionDistribution(rulesByType.RENT);
+        if (saleDist.overallocated) {
+          throw new Error('Venda: a soma dos papéis, sem a imobiliária, não pode passar de 100%.');
         }
-        const updated = await commissionRulesService.update({
-          rules: buildCommissionRulesPayload(rules),
+        if (rentDist.overallocated) {
+          throw new Error('Locação: a soma dos papéis, sem a imobiliária, não pode passar de 100%.');
+        }
+        const typesToSave: CommissionDealType[] = [];
+        if (dirtyRuleTypes.SALE) typesToSave.push('SALE');
+        if (dirtyRuleTypes.RENT) typesToSave.push('RENT');
+        if (typesToSave.length === 0) typesToSave.push(ruleDealType);
+        const results = await Promise.all(
+          typesToSave.map(async (dealType) => {
+            const updated = await commissionRulesService.update({
+              deal_type: dealType,
+              rules: buildCommissionRulesPayload(rulesByType[dealType]),
+            });
+            return [dealType, updated] as const;
+          }),
+        );
+        setRulesByType((prev) => {
+          const next = { ...prev };
+          for (const [dealType, updated] of results) next[dealType] = updated;
+          return next;
         });
-        setRules(updated);
+        setDirtyRuleTypes({ SALE: false, RENT: false });
         toast.success('Regras de comissão atualizadas');
       } else {
         const updated = await tenantFinancialSettingsService.update({
@@ -167,7 +197,11 @@ export default function FinancialSettings() {
     }
   };
 
+  const rules = rulesByType[ruleDealType];
   const distribution = calculateCommissionDistribution(rules);
+  const anyRuleOverallocated =
+    calculateCommissionDistribution(rulesByType.SALE).overallocated ||
+    calculateCommissionDistribution(rulesByType.RENT).overallocated;
 
   return (
     <div className="p-6 max-w-4xl mx-auto space-y-6">
@@ -298,12 +332,35 @@ export default function FinancialSettings() {
 
       {tab === 'rules' && !loading && settings && (
         <Card className="p-6 space-y-4">
-          <div>
-            <p className="text-sm font-semibold mb-2">Divisão da comissão por papel do corretor</p>
-            <p className="text-xs text-muted-foreground">
-              O restante é atribuído à imobiliária. Papéis com 0% não participam.
-              A assinatura provisiona a comissão, e sua liberação depende da cobertura pelos recebimentos.
-            </p>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p className="text-sm font-semibold mb-2">Divisão da comissão por papel do corretor</p>
+              <p className="text-xs text-muted-foreground">
+                {ruleDealType === 'RENT'
+                  ? 'Sobre os 100% do primeiro aluguel (intermediação). Quando não configurado pela imobiliária, o padrão é 100% para Fechamento. O restante vai para a imobiliária.'
+                  : 'O restante é atribuído à imobiliária. Papéis com 0% não participam. A assinatura provisiona a comissão, e sua liberação depende da cobertura pelos recebimentos.'}
+              </p>
+            </div>
+            <div className="inline-flex rounded-xl border border-border bg-muted p-1" role="group" aria-label="Tipo de negócio da distribuição">
+              {([
+                { id: 'SALE', label: 'Venda' },
+                { id: 'RENT', label: 'Locação' },
+              ] as const).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  aria-pressed={ruleDealType === opt.id}
+                  onClick={() => setRuleDealType(opt.id)}
+                  className={`px-3 py-1 text-xs font-semibold rounded-lg transition-colors ${
+                    ruleDealType === opt.id
+                      ? 'bg-card text-foreground shadow-sm'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
           </div>
           <div className="space-y-3">
             {COMMISSION_ROLES.map((role) => {
@@ -405,7 +462,7 @@ export default function FinancialSettings() {
       {tab !== 'accounts' && tab !== 'payment-gateway' && !loading && settings && !loadFailed && <div className="flex justify-end">
         <Button
           onClick={handleSave}
-          disabled={saving || invalidRetentions.length > 0 || (tab === 'rules' && distribution.overallocated)}
+          disabled={saving || invalidRetentions.length > 0 || (tab === 'rules' && anyRuleOverallocated)}
         >
           {saving ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Save className="w-4 h-4 mr-2" />}
           Salvar alterações

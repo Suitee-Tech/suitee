@@ -39,9 +39,18 @@ import { ALLOCATION_TYPE_LABEL } from "../lib/finance/allocationLabels";
 
 export interface ChargeDetailContractInfo {
   id?: string;
+  status?: string;
   property_title?: string;
   client?: string;
 }
+
+const CONSOLIDATED_RENTAL_CONTRACT_STATUSES = new Set([
+  "SIGNED",
+  "ACTIVE",
+  "SUPERSEDED",
+  "ENDED",
+  "TERMINATED",
+]);
 
 interface ChargeDetailDrawerProps {
   charge: Charge | null;
@@ -88,6 +97,9 @@ const SETTLEMENT_MODE_LABEL: Record<string, string> = {
   reembolso: "Reembolso",
   compensacao: "Compensação",
 };
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const shortRef = (value: string) => (UUID_RE.test(value) ? `#${value.slice(0, 8)}` : value);
 
 const partyLabel = (partyId: string | undefined, charge: Charge, ownerLabel?: string) => {
   if (!partyId) return "Não informado";
@@ -436,11 +448,23 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
                   <Button variant="outline" size="sm" onClick={() => { onClose(); navigate(`/contratos/${charge.contract_id}`); }}>
                     <FileText className="w-4 h-4" /> Ver contrato
                   </Button>
-                  {charge.type !== "SALE" && (
-                    <Button variant="outline" size="sm" onClick={() => { onClose(); navigate(`/locacao/${charge.contract_id}`); }}>
-                      <Home className="w-4 h-4" /> Ver locação
-                    </Button>
-                  )}
+                  {charge.type !== "SALE" && (() => {
+                    const hasConsolidatedRental =
+                      !contract?.status || CONSOLIDATED_RENTAL_CONTRACT_STATUSES.has(contract.status);
+                    const target = hasConsolidatedRental
+                      ? `/locacao/${charge.contract_id}`
+                      : `/contratos/${charge.contract_id}?aba=locacao`;
+                    return (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        title={hasConsolidatedRental ? "Visão consolidada da locação" : "Abrir aba de locação do contrato"}
+                        onClick={() => { onClose(); navigate(target); }}
+                      >
+                        <Home className="w-4 h-4" /> Ver locação
+                      </Button>
+                    );
+                  })()}
                 </div>
               )}
 
@@ -531,9 +555,9 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
                             text={[li.id && `Item ${li.id}`, li.rule_version_id && `Regra ${li.rule_version_id}`].filter(Boolean).join(" · ")}
                             className="mt-2 block truncate font-mono text-caption text-muted-foreground"
                           >
-                            {li.id && `Item ${li.id}`}
+                            {li.id && `Item ${shortRef(li.id)}`}
                             {li.id && li.rule_version_id && " · "}
-                            {li.rule_version_id && `Regra ${li.rule_version_id}`}
+                            {li.rule_version_id && `Regra ${shortRef(li.rule_version_id)}`}
                           </TooltipText>
                         )}
                       </div>
@@ -586,7 +610,7 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
                                           text={allocation.rule_version_id}
                                           className="block truncate font-mono text-caption text-muted-foreground"
                                         >
-                                          Regra {allocation.rule_version_id}
+                                          Regra {shortRef(allocation.rule_version_id)}
                                         </TooltipText>
                                       )}
                                     </div>
@@ -638,11 +662,11 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
               </Section>
             </div>
 
-            <div className="px-6 py-4 border-t border-border bg-muted/30 flex items-center justify-between flex-wrap gap-2">
-              <Button variant="ghost" onClick={onClose}>
+            <div className="px-6 py-4 border-t border-border bg-muted/30 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2">
+              <Button variant="ghost" size="sm" onClick={onClose} className="shrink-0 self-start sm:self-auto">
                 Fechar
               </Button>
-              <div className="flex items-center gap-2 flex-wrap justify-end">
+              <div className="flex items-center gap-2 flex-wrap justify-start sm:justify-end">
                 {canRepairIntermediation && (
                   <Button variant="outline" size="sm" onClick={() => setRepairOpen(true)}>
                     <Wrench className="w-4 h-4" /> Reparar alocações

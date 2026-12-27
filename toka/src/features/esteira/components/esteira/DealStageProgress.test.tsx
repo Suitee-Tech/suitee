@@ -54,6 +54,12 @@ describe("DealStageProgress", () => {
     expect(screen.getByText("Contrato assinado — pronto para concluir")).toBeTruthy();
   });
 
+  it("shows accepted-proposal next step instead of waiting for acceptance", () => {
+    render(<DealStageProgress stage="Proposta" proposalAccepted />);
+    expect(screen.getByText("Proposta aceita — avançar para análise")).toBeTruthy();
+    expect(screen.queryByText("Aguardando aceite das partes")).toBeNull();
+  });
+
   it("shows zero progress for cancelled deals", () => {
     render(<DealStageProgress stage="Perdido" />);
     expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("0");

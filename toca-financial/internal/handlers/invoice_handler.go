@@ -206,7 +206,7 @@ func (h *InvoiceHandler) List(c *gin.Context) {
 	invoices, total, err := h.service.Search(ctx, tenantID, filter)
 	if err != nil {
 		log.Error("failed to list invoices", "error", err)
-		response.InternalServerError(c, "failed to list invoices")
+		respondInternalError(c, err)
 		return
 	}
 
