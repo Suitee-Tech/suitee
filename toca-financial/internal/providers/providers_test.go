@@ -53,6 +53,49 @@ func TestSandboxNfseProvider_ConfiguredFailure(t *testing.T) {
 	}
 }
 
+func TestUnconfiguredNfseProvider_FailsClosed(t *testing.T) {
+	p := NewUnconfiguredNfseProvider()
+	if p.IsConfigured() {
+		t.Fatal("IsConfigured() = true, want false")
+	}
+	_, err := p.IssueNfse(context.Background(), NfseIssueInput{TenantID: "t"})
+	if !errors.Is(err, ErrNfseProviderNotConfigured) {
+		t.Fatalf("err = %v, want ErrNfseProviderNotConfigured", err)
+	}
+}
+
+func TestResolveNfseProvider(t *testing.T) {
+	cases := []struct {
+		name         string
+		isRelease    bool
+		mode         string
+		allowSandbox bool
+		wantMode     string
+		wantSandbox  bool
+	}{
+		{"dev default uses sandbox", false, "", false, "sandbox", true},
+		{"dev explicit sandbox", false, "sandbox", false, "sandbox", true},
+		{"dev disabled", false, "disabled", false, "disabled", false},
+		{"release default fails closed", true, "", false, "unconfigured", false},
+		{"release blocks sandbox without flag", true, "sandbox", false, "unconfigured_sandbox_blocked_in_release", false},
+		{"release allows sandbox with flag", true, "sandbox", true, "sandbox", true},
+		{"release unknown provider fails closed", true, "plugnotas", false, "unconfigured_unknown_provider", false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			prov, gotMode := ResolveNfseProvider(tc.isRelease, tc.mode, tc.allowSandbox)
+			if gotMode != tc.wantMode {
+				t.Fatalf("mode = %q, want %q", gotMode, tc.wantMode)
+			}
+			_, isSandbox := prov.(*SandboxNfseProvider)
+			if isSandbox != tc.wantSandbox {
+				t.Fatalf("isSandbox = %v, want %v", isSandbox, tc.wantSandbox)
+			}
+		})
+	}
+}
+
 func TestSandboxPaymentProvider_DeterministicLink(t *testing.T) {
 	p := NewSandboxPaymentProvider()
 	in := PaymentLinkInput{TenantID: "tenant-1", ChargeID: "charge-1", AmountCents: 10000, CustomerEmail: "a@b.com"}

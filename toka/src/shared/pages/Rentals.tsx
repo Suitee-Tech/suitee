@@ -2,8 +2,9 @@ import { useConfirmAction } from "../hooks/useConfirmAction";
 import React, { useState, useMemo, useEffect, useDeferredValue, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { toast } from "sonner";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { contractService } from "../services/contract.service";
+import { rentalChargeConfigService } from "../services/rentalChargeConfig.service";
 import { transferService } from "../services/transfer.service";
 import { propertyService, type PropertyDTO } from "../services/property.service";
 import { unwrapApiData } from "../services/api";
@@ -206,12 +207,27 @@ export function Rentals() {
    [activeContracts]
  );
 
+ const activeRentalConfigQueries = useQueries({
+   queries: activeContracts.map((contract) => ({
+     queryKey: rentalChargeConfigKey(contract.id, tenantId),
+     queryFn: () => rentalChargeConfigService.getByContractId(contract.id),
+     enabled: Boolean(contract.id),
+     staleTime: 60_000,
+     retry: false,
+   })),
+ });
+
  const agencyAdminRevenue = useMemo(
-   () => activeContracts.reduce(
-     (acc, contract) => acc + (contract.value || 0) * ((contract.commission_pct ?? defaultAdminFeePct) / 100),
-     0,
-   ),
-   [activeContracts, defaultAdminFeePct],
+   () => activeContracts.reduce((acc, contract, idx) => {
+     const cfg = activeRentalConfigQueries[idx]?.data;
+     const configuredPct =
+       cfg && typeof cfg.admin_fee_percent === "number" && Number.isFinite(cfg.admin_fee_percent)
+         ? (cfg.admin_fee_configured !== false || cfg.admin_fee_percent > 0 ? cfg.admin_fee_percent : null)
+         : null;
+     const feePct = configuredPct ?? contract.commission_pct ?? defaultAdminFeePct;
+     return acc + (contract.value || 0) * (feePct / 100);
+   }, 0),
+   [activeContracts, activeRentalConfigQueries, defaultAdminFeePct],
  );
 
  const upcomingAdjustments = useMemo(() => {

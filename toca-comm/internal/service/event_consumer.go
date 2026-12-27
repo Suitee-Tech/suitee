@@ -2421,7 +2421,10 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		topic := topic // capture
 		err = c.eventBus.SubscribeWithQueue(queue, topic, func(ctx context.Context, evt events.Event) error {
 			var payload map[string]interface{}
-			b, _ := json.Marshal(evt.Payload())
+			b, err := json.Marshal(evt.Payload())
+			if err != nil {
+				return fmt.Errorf("marshal %s payload: %w", topic, err)
+			}
 			if err := json.Unmarshal(b, &payload); err != nil {
 				return err
 			}
@@ -2464,7 +2467,10 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 				ValidUntil     string `json:"valid_until"`
 				DaysRemaining  int    `json:"days_remaining"`
 			}
-			b, _ := json.Marshal(evt.Payload())
+			b, err := json.Marshal(evt.Payload())
+			if err != nil {
+				return fmt.Errorf("marshal %s payload: %w", topic, err)
+			}
 			if err := json.Unmarshal(b, &payload); err != nil {
 				return err
 			}

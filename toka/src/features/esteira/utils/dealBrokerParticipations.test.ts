@@ -111,44 +111,47 @@ describe("buildDealBrokerParticipations", () => {
     expect(warning).toMatch(/passa de 100%/);
   });
 
-  it("mantém o rateio da LOCAÇÃO entre os captadores do imóvel (sem imobiliária)", () => {
-    const { participations } = buildDealBrokerParticipations({
+  it("na locação sem regras personalizadas, atribui 100% ao corretor do fechamento", () => {
+    const { participations, warning } = buildDealBrokerParticipations({
       dealType: "RENT",
-      capturingBrokers: [{ id: JAQUELINE, role: "captador", commissionPct: 0 }],
-      rolePercentages: TENANT_RULES,
+      capturingBrokers: [{ id: "captador-1", role: "captador", commissionPct: 0 }],
+      closingBrokerId: JAQUELINE,
+      rolePercentages: {},
     });
 
-    expect(participations).toEqual([{ broker_id: JAQUELINE, role: "captador", percentage: 100 }]);
+    expect(warning).toBeUndefined();
+    expect(participations).toEqual([{ broker_id: JAQUELINE, role: "fechamento", percentage: 100 }]);
   });
 
-  it("na locação com vários captadores, rateia proporcionalmente ao percentual informado", () => {
-    const { participations } = buildDealBrokerParticipations({
+  it("na locação com regras personalizadas por papel, distribui igual à venda", () => {
+    const { participations, warning } = buildDealBrokerParticipations({
       dealType: "RENT",
-      capturingBrokers: [
-        { id: "a", role: "captador", commissionPct: 30 },
-        { id: "b", role: "captador", commissionPct: 10 },
-      ],
+      capturingBrokers: [{ id: "captador-1", role: "captador" }],
+      closingBrokerId: JAQUELINE,
       rolePercentages: TENANT_RULES,
     });
 
+    expect(warning).toBeUndefined();
     expect(participations).toEqual([
-      { broker_id: "a", role: "captador", percentage: 75 },
-      { broker_id: "b", role: "captador", percentage: 25 },
+      { broker_id: "captador-1", role: "captador", percentage: 20 },
+      { broker_id: JAQUELINE, role: "fechamento", percentage: 40 },
+      { broker_id: "", role: "imobiliaria", percentage: 40 },
     ]);
+    expect(participations.reduce((sum, row) => sum + row.percentage, 0)).toBe(100);
   });
 
-  it("locação sem captador cadastrado também nasce com rateio (retenção da imobiliária)", () => {
+  it("locação sem corretor de fechamento ou responsável retém na imobiliária e avisa", () => {
     const { participations, warning } = buildDealBrokerParticipations({
       dealType: "RENT",
       capturingBrokers: [],
-      rolePercentages: TENANT_RULES,
+      rolePercentages: { captador: 0, co_captador: 0, visitador: 0, atendente: 0, fechamento: 100, imobiliaria: 0 },
     });
 
     expect(participations).toEqual([{ broker_id: "", role: "imobiliaria", percentage: 100 }]);
-    expect(warning).toMatch(/captação/i);
+    expect(warning).toMatch(/fechamento/i);
   });
 
-  it("fecha a soma em 100% quando o rateio não divide exato", () => {
+  it("locação com vários captadores e regra de captador fecha a soma em 100%", () => {
     const { participations } = buildDealBrokerParticipations({
       dealType: "RENT",
       capturingBrokers: [
@@ -156,7 +159,7 @@ describe("buildDealBrokerParticipations", () => {
         { id: "b", role: "captador" },
         { id: "c", role: "captador" },
       ],
-      rolePercentages: TENANT_RULES,
+      rolePercentages: { captador: 100, co_captador: 0, visitador: 0, atendente: 0, fechamento: 0, imobiliaria: 0 },
     });
 
     expect(participations.reduce((sum, row) => sum + row.percentage, 0)).toBe(100);

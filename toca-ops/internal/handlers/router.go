@@ -31,6 +31,7 @@ func SetupRouter(cfg config.BaseConfig, maintenanceService *services.Maintenance
 	_ = validation.InitGin()
 
 	r := gin.New()
+	pkgmw.ApplyTrustedProxies(r)
 	r.Use(pkgmw.RequestID())
 	r.Use(tracing.Middleware("toca-ops"))
 	r.Use(gin.Recovery())

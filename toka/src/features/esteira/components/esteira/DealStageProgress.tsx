@@ -80,6 +80,7 @@ const STAGE_TO_TAB: Partial<Record<(typeof PROGRESS_STAGES)[number], DealStepTab
 export function DealStageProgress({
   stage,
   allSignersSigned,
+  proposalAccepted,
   showNextStep = true,
   compact = false,
   variant = "bar",
@@ -91,6 +92,7 @@ export function DealStageProgress({
 }: {
   stage: string;
   allSignersSigned?: boolean;
+  proposalAccepted?: boolean;
   showNextStep?: boolean;
   compact?: boolean;
   /** `bar`: barra compacta (Kanban/Dashboard/lista). `stepper`: stepper horizontal completo (drawer de detalhes). */
@@ -104,7 +106,7 @@ export function DealStageProgress({
   const isLost = stage === "Perdido";
   const isDone = stage === "Concluído";
   const completedCount = getDealProgressStepCount(stage);
-  const nextStep = getDealNextStep(stage, allSignersSigned);
+  const nextStep = getDealNextStep(stage, allSignersSigned, proposalAccepted);
   const currentIdx = isLost || isDone ? -1 : completedCount - 1;
 
   if (variant === "stepper") {

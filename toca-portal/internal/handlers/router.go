@@ -44,6 +44,7 @@ func SetupRouter(
 	_ = validation.InitGin()
 
 	r := gin.New()
+	pkgmw.ApplyTrustedProxies(r)
 	r.Use(pkgmw.RequestID())
 	r.Use(tracing.Middleware("toca-portal"))
 	r.Use(gin.Recovery())

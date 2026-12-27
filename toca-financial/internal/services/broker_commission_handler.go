@@ -100,7 +100,7 @@ func (h *BrokerCommissionHandler) Handle(ctx context.Context, in ContractFinanci
 		return fmt.Errorf("broker commission handler requires a TransactionService")
 	}
 	p := in.Payload
-	rules, err := h.loadRules(ctx, p.TenantID)
+	rules, err := h.loadRules(ctx, p.TenantID, p.Type)
 	if err != nil {
 		return err
 	}
@@ -259,11 +259,11 @@ func (h *BrokerCommissionHandler) freezeRentalIntermediation(ctx context.Context
 // receive values produced from the same rules. A lookup failure aborts the
 // financial chain: silently freezing a fallback plan would make preview,
 // ledger and payout disagree after a transient database outage.
-func (h *BrokerCommissionHandler) loadRules(ctx context.Context, tenantID string) ([]commission.Rule, error) {
+func (h *BrokerCommissionHandler) loadRules(ctx context.Context, tenantID, dealType string) ([]commission.Rule, error) {
 	if h.commissionRulesService != nil {
-		rules, err := h.commissionRulesService.Get(ctx, tenantID)
+		rules, err := h.commissionRulesService.GetForDealType(ctx, tenantID, dealType)
 		if err != nil {
-			return nil, fmt.Errorf("load commission rules for tenant %s: %w", tenantID, err)
+			return nil, fmt.Errorf("load commission rules for tenant %s (%s): %w", tenantID, dealType, err)
 		}
 		return rules, nil
 	}

@@ -5,7 +5,12 @@ import { Link } from "react-router";
 import { Can } from "../../permissions/Can";
 import { useAuth } from "../../context/AuthContext";
 import { tenantFinancialSettingsService, type TenantFinancialSettings } from "../../services/tenantFinancialSettings.service";
-import { commissionRulesService, type CommissionRole, type CommissionRule } from "../../services/commissionRules.service";
+import {
+  commissionRulesService,
+  type CommissionDealType,
+  type CommissionRole,
+  type CommissionRule,
+} from "../../services/commissionRules.service";
 import {
   buildCommissionRulesPayload,
   calculateCommissionDistribution,
@@ -49,32 +54,46 @@ interface CommissionTabProps {
 export const CommissionTab = forwardRef<TabRef, CommissionTabProps>(function CommissionTab({ onChange }, ref) {
   const { user } = useAuth();
   const [settings, setSettings] = useState<TenantFinancialSettings>(DEFAULT_SETTINGS);
-  const [rules, setRules] = useState<CommissionRule[]>([]);
+  const [ruleDealType, setRuleDealType] = useState<CommissionDealType>("SALE");
+  const [rulesByType, setRulesByType] = useState<Record<CommissionDealType, CommissionRule[]>>({
+    SALE: [],
+    RENT: [],
+  });
+  const [dirtyRuleTypes, setDirtyRuleTypes] = useState<Record<CommissionDealType, boolean>>({
+    SALE: false,
+    RENT: false,
+  });
 
-  // Fail-closed: as duas leituras precisam concluir para o formulário existir.
+  // Fail-closed: as leituras precisam concluir para o formulário existir.
   // Antes, um GET falho deixava os defaults editáveis e o Salvar podia gravar
   // 6%/100%/10% por cima das regras reais da imobiliária.
   const load = useSettingsLoad(useCallback(async () => {
-    const [nextSettings, nextRules] = await Promise.all([
+    const [nextSettings, nextSaleRules, nextRentRules] = await Promise.all([
       tenantFinancialSettingsService.get(),
-      commissionRulesService.get(),
+      commissionRulesService.get("SALE"),
+      commissionRulesService.get("RENT"),
     ]);
     if (!nextSettings) throw new Error("Configurações financeiras não retornadas.");
-    if (!Array.isArray(nextRules)) throw new Error("Regras de comissão não retornadas.");
+    if (!Array.isArray(nextSaleRules) || !Array.isArray(nextRentRules)) {
+      throw new Error("Regras de comissão não retornadas.");
+    }
     setSettings(nextSettings);
-    setRules(nextRules);
+    setRulesByType({ SALE: nextSaleRules, RENT: nextRentRules });
+    setDirtyRuleTypes({ SALE: false, RENT: false });
   }, []));
 
   const updateRule = useCallback((role: CommissionRole, pct: number) => {
-    setRules((prev) => {
-      const exists = prev.find((r) => r.role === role);
-      if (exists) {
-        return prev.map((r) => (r.role === role ? { ...r, default_percentage: pct } : r));
-      }
-      return [...prev, { tenant_id: settings?.tenant_id || "", role, default_percentage: pct }];
+    setRulesByType((prev) => {
+      const current = prev[ruleDealType];
+      const exists = current.find((r) => r.role === role);
+      const updated = exists
+        ? current.map((r) => (r.role === role ? { ...r, default_percentage: pct } : r))
+        : [...current, { tenant_id: settings?.tenant_id || "", deal_type: ruleDealType, role, default_percentage: pct }];
+      return { ...prev, [ruleDealType]: updated };
     });
+    setDirtyRuleTypes((prev) => ({ ...prev, [ruleDealType]: true }));
     onChange();
-  }, [settings?.tenant_id, onChange]);
+  }, [ruleDealType, settings?.tenant_id, onChange]);
 
   const updateField = useCallback(<K extends keyof TenantFinancialSettings>(key: K, value: TenantFinancialSettings[K]) => {
     setSettings((prev) => ({ ...prev, [key]: value }));
@@ -84,9 +103,13 @@ export const CommissionTab = forwardRef<TabRef, CommissionTabProps>(function Com
   const save = useCallback(async () => {
     load.requireReady();
     try {
-      const distribution = calculateCommissionDistribution(rules);
-      if (distribution.overallocated) {
-        throw new Error("A soma dos papéis, sem a imobiliária, não pode passar de 100%.");
+      const saleDist = calculateCommissionDistribution(rulesByType.SALE);
+      const rentDist = calculateCommissionDistribution(rulesByType.RENT);
+      if (saleDist.overallocated) {
+        throw new Error("Venda: a soma dos papéis, sem a imobiliária, não pode passar de 100%.");
+      }
+      if (rentDist.overallocated) {
+        throw new Error("Locação: a soma dos papéis, sem a imobiliária, não pode passar de 100%.");
       }
 
       // Salva defaults de comissão (SALE/RENT)
@@ -101,11 +124,28 @@ export const CommissionTab = forwardRef<TabRef, CommissionTabProps>(function Com
         admin_fee_pct: settings.admin_fee_pct,
       });
 
-      // Salva regras de distribuição por papel
-      const updatedRules = await commissionRulesService.update({
-        rules: buildCommissionRulesPayload(rules),
+      // Salva apenas o(s) tipo(s) editado(s) para não gravar um override de
+      // locação acidentalmente quando o usuário alterou apenas venda (ou vice-versa).
+      const typesToSave: CommissionDealType[] = [];
+      if (dirtyRuleTypes.SALE) typesToSave.push("SALE");
+      if (dirtyRuleTypes.RENT) typesToSave.push("RENT");
+      if (typesToSave.length === 0) typesToSave.push(ruleDealType);
+
+      const results = await Promise.all(
+        typesToSave.map(async (dealType) => {
+          const updated = await commissionRulesService.update({
+            deal_type: dealType,
+            rules: buildCommissionRulesPayload(rulesByType[dealType]),
+          });
+          return [dealType, updated] as const;
+        }),
+      );
+      setRulesByType((prev) => {
+        const next = { ...prev };
+        for (const [dealType, updated] of results) next[dealType] = updated;
+        return next;
       });
-      setRules(updatedRules);
+      setDirtyRuleTypes({ SALE: false, RENT: false });
 
       toast.success("Configurações de comissão salvas com sucesso");
     } catch (err: any) {
@@ -114,12 +154,13 @@ export const CommissionTab = forwardRef<TabRef, CommissionTabProps>(function Com
       toast.error(msg);
       throw err;
     }
-  }, [settings, rules, load]);
+  }, [settings, rulesByType, dirtyRuleTypes, ruleDealType, load]);
 
   useImperativeHandle(ref, () => ({ save }), [save]);
 
   if (!load.ready) return <SettingsLoadState error={load.error} retry={load.retry} />;
 
+  const rules = rulesByType[ruleDealType];
   const distribution = calculateCommissionDistribution(rules);
   const hasCompleteDistribution = Math.abs(distribution.totalPercentage - 100) < 0.01;
 
@@ -175,7 +216,35 @@ export const CommissionTab = forwardRef<TabRef, CommissionTabProps>(function Com
       {/* ── Distribuição por papel (regras de comissão) ── */}
       <SectionCard
         title="Distribuição por papel do corretor"
-        subtitle="A imobiliária recebe automaticamente o restante. Uma configuração zerada mantém a comissão consolidada, sem divisão por corretor."
+        subtitle={
+          ruleDealType === "RENT"
+            ? "Sobre os 100% do primeiro aluguel (intermediação). Quando não configurado pela imobiliária, o padrão é 100% para Fechamento."
+            : "A imobiliária recebe automaticamente o restante. Uma configuração zerada mantém a comissão consolidada, sem divisão por corretor."
+        }
+        actions={
+          <div className="inline-flex rounded-xl border border-border bg-muted p-1" role="group" aria-label="Tipo de negócio da distribuição">
+            {(
+              [
+                { id: "SALE", label: "Venda" },
+                { id: "RENT", label: "Locação" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                aria-pressed={ruleDealType === opt.id}
+                onClick={() => setRuleDealType(opt.id)}
+                className={`px-3 py-1 text-xs font-semibold rounded-lg transition-colors ${
+                  ruleDealType === opt.id
+                    ? "bg-card text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        }
       >
         <div className="space-y-3">
           {COMMISSION_ROLES.map((role) => {

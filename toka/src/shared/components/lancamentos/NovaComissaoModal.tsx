@@ -58,26 +58,32 @@ export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps
   const [dealId, setDealId] = useState("");
   const [contractSelection, setContractSelection] = useState("");
   const [splits, setSplits] = useState<SplitRow[]>(() => [emptyRow()]);
-  const [roleDefaults, setRoleDefaults] = useState<Record<string, number>>({});
+  const [roleDefaultsByType, setRoleDefaultsByType] = useState<{
+    SALE: Record<string, number>;
+    RENT: Record<string, number>;
+  }>({ SALE: {}, RENT: {} });
   const [saving, setSaving] = useState(false);
   const pendingAttemptRef = useRef<{ fingerprint: string; idempotencyKey: string } | null>(null);
   const requestInFlightRef = useRef(false);
 
   // Integra as regras configuradas (commissionRulesService) para pré-preencher
-  // o % default por papel — mesma fonte da esteira (§14 do compêndio).
+  // o % default por papel conforme o tipo do negócio (SALE/RENT).
   useEffect(() => {
     let cancelled = false;
-    commissionRulesService
-      .get()
-      .catch(() => [])
-      .then((rules) => {
-        if (cancelled) return;
+    Promise.all([
+      commissionRulesService.get("SALE").catch(() => []),
+      commissionRulesService.get("RENT").catch(() => []),
+    ]).then(([saleRules, rentRules]) => {
+      if (cancelled) return;
+      const toMap = (rules: Array<{ role: string; default_percentage: number }>) => {
         const map: Record<string, number> = {};
         (rules || []).forEach((r) => {
           map[r.role] = r.default_percentage;
         });
-        setRoleDefaults(map);
-      });
+        return map;
+      };
+      setRoleDefaultsByType({ SALE: toMap(saleRules), RENT: toMap(rentRules) });
+    });
     return () => {
       cancelled = true;
     };
@@ -90,6 +96,7 @@ export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps
   }, [dealId, contracts]);
 
   const selectedDeal = useMemo(() => deals.find((d) => d.id === dealId), [deals, dealId]);
+  const roleDefaults = selectedDeal?.type === "Locação" ? roleDefaultsByType.RENT : roleDefaultsByType.SALE;
   const linkedContracts = useMemo(
     () => contracts.filter((contract) => contract.deal_id === dealId || (contract as { dealId?: string }).dealId === dealId),
     [contracts, dealId],

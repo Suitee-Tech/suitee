@@ -31,6 +31,7 @@ func SetupRouter(cfg config.BaseConfig, appointmentService *services.Appointment
 	_ = validation.InitGin()
 
 	r := gin.New()
+	pkgmw.ApplyTrustedProxies(r)
 	r.Use(pkgmw.RequestID())
 	r.Use(tracing.Middleware("toca-calendar"))
 	r.Use(gin.Recovery())

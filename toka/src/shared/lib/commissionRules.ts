@@ -1,4 +1,4 @@
-import type { CommissionRole, CommissionRule } from "../services/commissionRules.service";
+import type { CommissionDealType, CommissionRole, CommissionRule } from "../services/commissionRules.service";
 
 export const EDITABLE_COMMISSION_ROLES: CommissionRole[] = [
   "captador",
@@ -12,6 +12,38 @@ export const COMMISSION_ROLES: CommissionRole[] = [
   ...EDITABLE_COMMISSION_ROLES,
   "imobiliaria",
 ];
+
+export const DEFAULT_ROLE_PERCENTAGES_BY_DEAL_TYPE: Record<CommissionDealType, Record<CommissionRole, number>> = {
+  SALE: {
+    captador: 30,
+    co_captador: 0,
+    visitador: 20,
+    atendente: 0,
+    fechamento: 50,
+    imobiliaria: 0,
+  },
+  RENT: {
+    captador: 0,
+    co_captador: 0,
+    visitador: 0,
+    atendente: 0,
+    fechamento: 100,
+    imobiliaria: 0,
+  },
+};
+
+export function defaultCommissionRulesForDealType(
+  dealType: CommissionDealType,
+  tenantId = "",
+): CommissionRule[] {
+  const defaults = DEFAULT_ROLE_PERCENTAGES_BY_DEAL_TYPE[dealType];
+  return COMMISSION_ROLES.map((role) => ({
+    tenant_id: tenantId,
+    deal_type: dealType,
+    role,
+    default_percentage: defaults[role],
+  }));
+}
 
 export interface CommissionDistribution {
   nonAgencyPercentage: number;

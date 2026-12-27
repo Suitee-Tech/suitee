@@ -15,7 +15,9 @@ import (
 
 // ─── Fake de invoice.Repository ──────────────────────────────────────────────
 
-type fakeInvoiceRepo struct{}
+type fakeInvoiceRepo struct {
+	searchErr error
+}
 
 func (f *fakeInvoiceRepo) Create(_ context.Context, _ *invoice.Invoice) error { return nil }
 func (f *fakeInvoiceRepo) GetByID(_ context.Context, _, _ string) (*invoice.Invoice, error) {
@@ -35,7 +37,7 @@ func (f *fakeInvoiceRepo) List(_ context.Context, _ string, _ *invoice.Status, _
 	return nil, nil
 }
 func (f *fakeInvoiceRepo) Search(_ context.Context, _ string, _ invoice.SearchFilter) ([]*invoice.Invoice, int64, error) {
-	return nil, 0, nil
+	return nil, 0, f.searchErr
 }
 
 // ─── Router de testes ────────────────────────────────────────────────────────
@@ -92,4 +94,20 @@ func TestInvoiceList_MinAmountInvalidoRetorna400(t *testing.T) {
 
 	// Assert
 	assert.Equal(t, http.StatusBadRequest, rec.Code)
+}
+
+func TestInvoiceList_DeadlineExceededRetorna504(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	svc := service.NewInvoiceService(&fakeInvoiceRepo{searchErr: context.DeadlineExceeded}, nil)
+	h := NewInvoiceHandler(svc)
+	r := gin.New()
+	r.GET("/invoices", h.List)
+
+	req := httptest.NewRequest(http.MethodGet, "/invoices", nil)
+	req = req.WithContext(pkgctx.WithTenantID(req.Context(), "tenant-inv-timeout"))
+	rec := httptest.NewRecorder()
+
+	r.ServeHTTP(rec, req)
+
+	assert.Equal(t, http.StatusGatewayTimeout, rec.Code)
 }

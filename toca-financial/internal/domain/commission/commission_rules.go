@@ -26,10 +26,10 @@ const (
 	RoleImobiliaria Role = "imobiliaria"
 )
 
-// DefaultPercentages is what we seed for a new tenant. Numbers reflect the
-// most common split observed in the existing test fixtures and current
-// industry practice in the Brazilian residential market — captador shares
-// the captação fee, fechamento gets the lion's share for closing the deal.
+// DefaultPercentages is what we seed for a new tenant on SALE deals. Numbers
+// reflect the most common split observed in the existing test fixtures and
+// current industry practice in the Brazilian residential market — captador
+// shares the captação fee, fechamento gets the lion's share for closing.
 var DefaultPercentages = map[Role]float64{
 	RoleCaptador:    30,
 	RoleCoCaptador:  0, // co-captador only earns when explicitly configured
@@ -39,12 +39,50 @@ var DefaultPercentages = map[Role]float64{
 	RoleImobiliaria: 0,
 }
 
+// DefaultRentPercentages is the default role split for RENT deals (applied
+// over the intermediation commission — 100% of the first rent by default)
+// when the agency has not yet customized rental distribution rules.
+var DefaultRentPercentages = map[Role]float64{
+	RoleCaptador:    0,
+	RoleCoCaptador:  0,
+	RoleVisitador:   0,
+	RoleAtendente:   0,
+	RoleFechamento:  100,
+	RoleImobiliaria: 0,
+}
+
+const (
+	DealTypeSale = "SALE"
+	DealTypeRent = "RENT"
+)
+
+// NormalizeDealType maps deal type labels/variants to "SALE" or "RENT".
+// Empty or unrecognized values default to "SALE" to preserve historical
+// behavior for existing callers.
+func NormalizeDealType(dealType string) string {
+	switch strings.ToUpper(strings.TrimSpace(dealType)) {
+	case "RENT", "RENTAL", "LOCACAO", "LOCAÇÃO":
+		return DealTypeRent
+	default:
+		return DealTypeSale
+	}
+}
+
+// DefaultPercentagesForDealType returns the factory default role percentages
+// for the normalized deal type ("SALE" or "RENT").
+func DefaultPercentagesForDealType(dealType string) map[Role]float64 {
+	if NormalizeDealType(dealType) == DealTypeRent {
+		return DefaultRentPercentages
+	}
+	return DefaultPercentages
+}
+
 // Rule is a single (tenant, role) → percentage entry. The set of Rules for
-// one tenant should sum to 100 across the **active** roles being used in a
-// given deal — but the data model doesn't enforce that; it's the caller's
-// responsibility to apply percentages relative to the participations.
+// one tenant and deal type should sum to 100 across the active roles.
+// DealType is optional on the wire for backward compatibility (omitted = SALE).
 type Rule struct {
 	TenantID          string    `json:"tenant_id"`
+	DealType          string    `json:"deal_type,omitempty"`
 	Role              Role      `json:"role"`
 	DefaultPercentage float64   `json:"default_percentage"`
 	UpdatedAt         time.Time `json:"updated_at"`
@@ -79,14 +117,22 @@ func validRole(r Role) bool {
 
 // PercentageFor returns the configured percentage for `role` from the slice,
 // falling back to DefaultPercentages when the tenant hasn't customised it.
-// O(n) over `rules` — fine because n ≤ 4 in practice.
+// O(n) over `rules` — fine because n ≤ 6 in practice.
 func PercentageFor(rules []Rule, role Role) float64 {
+	return PercentageForDealType(rules, DealTypeSale, role)
+}
+
+// PercentageForDealType returns the configured percentage for `role` from the
+// slice, falling back to the deal-type factory default (SALE or RENT) when
+// the role is absent from `rules`.
+func PercentageForDealType(rules []Rule, dealType string, role Role) float64 {
 	for _, r := range rules {
 		if r.Role == role {
 			return r.DefaultPercentage
 		}
 	}
-	if def, ok := DefaultPercentages[role]; ok {
+	defaults := DefaultPercentagesForDealType(dealType)
+	if def, ok := defaults[role]; ok {
 		return def
 	}
 	return 0

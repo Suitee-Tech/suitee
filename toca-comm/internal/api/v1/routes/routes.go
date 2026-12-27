@@ -47,6 +47,7 @@ func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, not
 
 	r := gin.New()
 	r.MaxMultipartMemory = 8 << 20 // 8 MB
+	pkgmw.ApplyTrustedProxies(r)
 	r.Use(pkgmw.RequestID())
 	r.Use(tracing.Middleware("toca-comm"))
 	r.Use(gin.Logger())

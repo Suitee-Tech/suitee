@@ -94,16 +94,16 @@ export const GeneralTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
 
   return (
     <div className="space-y-6">
-      <SectionCard title="Localização & Formato" subtitle="Defina o idioma, fuso horário e formato de exibicao">
+      <SectionCard title="Localização & Formato" subtitle="Defina o idioma, fuso horário e formato de exibição">
         <div className="divide-y divide-border">
           <FieldRow label="Idioma do sistema" description="Idioma da interface e mensagens">
             <SettingsSelect
               value={settings.language}
               onChange={(v) => update("language", v)}
               options={[
-                { value: "pt-BR", label: "Portugues (Brasil)" },
+                { value: "pt-BR", label: "Português (Brasil)" },
                 { value: "en-US", label: "English (US)" },
-                { value: "es-ES", label: "Espanol" },
+                { value: "es-ES", label: "Español" },
               ]}
             />
           </FieldRow>
@@ -112,16 +112,16 @@ export const GeneralTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
               value={settings.timezone}
               onChange={(v) => update("timezone", v)}
               options={[
-                { value: "America/Sao_Paulo", label: "Brasilia (GMT-3)" },
+                { value: "America/Sao_Paulo", label: "Brasília (GMT-3)" },
                 { value: "America/Manaus", label: "Manaus (GMT-4)" },
                 { value: "America/Recife", label: "Recife (GMT-3)" },
-                { value: "America/Belem", label: "Belem (GMT-3)" },
-                { value: "America/Cuiaba", label: "Cuiaba (GMT-4)" },
+                { value: "America/Belem", label: "Belém (GMT-3)" },
+                { value: "America/Cuiaba", label: "Cuiabá (GMT-4)" },
                 { value: "America/Rio_Branco", label: "Rio Branco (GMT-5)" },
               ]}
             />
           </FieldRow>
-          <FieldRow label="Formato de data" description="Exibicao de datas em todo o sistema">
+          <FieldRow label="Formato de data" description="Exibição de datas em todo o sistema">
             <SettingsSelect
               value={settings.dateFormat}
               onChange={(v) => update("dateFormat", v)}
@@ -132,13 +132,13 @@ export const GeneralTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
               ]}
             />
           </FieldRow>
-          <FieldRow label="Moeda" description="Moeda padrão para valores monetarios">
+          <FieldRow label="Moeda" description="Moeda padrão para valores monetários">
             <SettingsSelect
               value={settings.currency}
               onChange={(v) => update("currency", v)}
               options={[
                 { value: "BRL", label: "Real (R$)" },
-                { value: "USD", label: "Dolar (US$)" },
+                { value: "USD", label: "Dólar (US$)" },
                 { value: "EUR", label: "Euro" },
               ]}
             />
@@ -189,22 +189,22 @@ export const GeneralTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
               mente, a linha informa o estado real. */}
           <FieldRow
             label="Autenticação em dois fatores (2FA)"
-            description="Ainda não disponível nesta versão. O acesso é protegido por senha e pelas permissões do seu papel."
+            description="Gerenciada por conta em Meu Perfil e exigida para a equipe em Empresa & Equipe."
           >
-            <span className="text-xs font-bold text-muted-foreground">Não disponível</span>
+            <span className="text-xs font-bold text-muted-foreground">Por conta / equipe</span>
           </FieldRow>
         </div>
       </SectionCard>
 
-      <SectionCard title="Preferencias de Uso" subtitle="Comportamento e exibicao do sistema" delay={0.1}>
+      <SectionCard title="Preferências de Uso" subtitle="Comportamento e exibição do sistema" delay={0.1}>
         <div className="divide-y divide-border">
           <FieldRow label="Salvamento automático" description="Salva rascunhos automaticamente ao editar formulários">
             <Toggle checked={settings.autoSave} onChange={(v) => update("autoSave", v)} />
           </FieldRow>
-          <FieldRow label="Tabelas compactas" description="Reduz o espacamento das tabelas para exibir mais dados">
+          <FieldRow label="Tabelas compactas" description="Reduz o espaçamento das tabelas para exibir mais dados">
             <Toggle checked={settings.compactTables} onChange={(v) => update("compactTables", v)} />
           </FieldRow>
-          <FieldRow label="Modo Foco" description="Oculta os cartoes de KPI nos paineis para uma visualização mais operacional">
+          <FieldRow label="Modo Foco" description="Oculta os cartões de KPI nos painéis para uma visualização mais operacional">
             <Toggle checked={settings.focusMode} onChange={(v) => update("focusMode", v)} />
           </FieldRow>
         </div>
@@ -232,7 +232,7 @@ export const GeneralTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
       <ConfirmDialog
         open={showResetConfirm}
         title="Restaurar configurações padrão"
-        description="Tem certeza que deseja restaurar todas as configuracoes para o padrao do sistema? Os valores desta aba serão preenchidos com os padrões e só serão aplicados ao salvar."
+        description="Tem certeza que deseja restaurar todas as configurações para o padrão do sistema? Os valores desta aba serão preenchidos com os padrões e só serão aplicados ao salvar."
         confirmLabel="Restaurar Padrão"
         variant="warning"
         doubleConfirm

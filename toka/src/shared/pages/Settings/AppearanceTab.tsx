@@ -239,7 +239,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void; onClean?
   const previewSourceLabel =
     activeBannerSource === LOGIN_BANNER_SOURCE_CUSTOM && hasUploadedBanner
       ? "Imagem enviada pela imobiliária"
-      : `Modelo: ${findLoginBanner(settings.loginBannerPreset)?.label ?? "padrao"}`;
+      : `Modelo: ${findLoginBanner(settings.loginBannerPreset)?.label ?? "padrão"}`;
   // Guarda o `src` que falhou (e não um booleano) para a prévia se recuperar
   // sozinha quando o usuário troca de imagem, sem precisar de useEffect.
   const [failedBannerSrc, setFailedBannerSrc] = useState<string | null>(null);

@@ -36,6 +36,7 @@ import {
 } from "lucide-react";
 import { clsx } from "clsx";
 import { fetchRental, rentalQueryKey } from "../rentals/queries";
+import { fetchContractCharges } from "../contracts/queries";
 import { chargeService, type Charge } from "../services/charge.service";
 import { maintenanceService, type MaintenanceTicket } from "../services/maintenance.service";
 import { transferService } from "../services/transfer.service";
@@ -121,12 +122,14 @@ export function RentalDetails() {
     queryKey: ["rentals", tenantId ?? "no-tenant", id, "charges"],
     queryFn: async (): Promise<Charge[]> => {
       if (!rental) return [];
-      const res = rental.deal_id
-        ? await chargeService.getAll({ deal_id: rental.deal_id, limit: 200 })
-        : rental.contract_id
-          ? await chargeService.getAll({ contract_id: rental.contract_id, limit: 200 })
-          : null;
-      return res?.data ?? [];
+      if (rental.contract_id) {
+        return fetchContractCharges(rental.contract_id, rental.deal_id);
+      }
+      if (rental.deal_id) {
+        const res = await chargeService.getAll({ deal_id: rental.deal_id, limit: 200 });
+        return res?.data ?? [];
+      }
+      return [];
     },
     enabled: Boolean(rental?.id),
     staleTime: 30_000,

@@ -279,7 +279,8 @@ export function Dashboard() {
             value: d.value,
             stage: d.stage,
             allSignersSigned: d.allSignersSigned,
-            nextStep: getDealNextStep(d.stage, d.allSignersSigned),
+            proposalAccepted: d.proposalAccepted,
+            nextStep: getDealNextStep(d.stage, d.allSignersSigned, d.proposalAccepted),
             // Sem foto do imóvel, `MediaImage` já cai no próprio fallback — o
             // placeholder remoto do Unsplash saiu do projeto (a requisição externa
             // vazava do gate e2e).
@@ -828,6 +829,7 @@ export function Dashboard() {
                         <DealStageProgress
                           stage={neg.stage}
                           allSignersSigned={neg.allSignersSigned}
+                          proposalAccepted={neg.proposalAccepted}
                           compact
                           className="mt-2"
                         />

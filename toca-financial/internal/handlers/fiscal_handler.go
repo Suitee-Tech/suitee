@@ -11,6 +11,7 @@ import (
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-financial/internal/domain/fiscal"
+	"github.com/oginoino/toca/toca-financial/internal/providers"
 	service "github.com/oginoino/toca/toca-financial/internal/services"
 )
 
@@ -382,6 +383,10 @@ func (h *FiscalHandler) IssueNfse(c *gin.Context) {
 	if err != nil {
 		if errors.Is(err, fiscal.ErrInvalidCTribNac) {
 			response.ValidationError(c, err.Error())
+			return
+		}
+		if errors.Is(err, providers.ErrNfseProviderNotConfigured) {
+			response.Error(c, http.StatusServiceUnavailable, "emissão de NFS-e indisponível: nenhum provedor fiscal configurado")
 			return
 		}
 		respondInternalError(c, err)

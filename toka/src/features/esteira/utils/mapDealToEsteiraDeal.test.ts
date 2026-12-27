@@ -38,4 +38,22 @@ describe("typed deal presentation mapping", () => {
     expect(mapDealToEsteiraDeal(signedDeal, [], [])).toMatchObject({ allSignersSigned: true });
     expect(mapDealToEsteiraDeal(pendingDeal, [], [])).toMatchObject({ allSignersSigned: false });
   });
+  it("flags proposalAccepted when at least one proposal is ACCEPTED", () => {
+    const acceptedDeal: DealDTO = {
+      ...deal,
+      status: "PROPOSAL",
+      proposals: [
+        { id: "p1", status: "ACCEPTED", value: 3200, payment_method: "TRANSFER", installments: 1, down_payment: 0, created_at: deal.created_at, accepted_by: [] } as any,
+      ],
+    };
+    const pendingProposalDeal: DealDTO = {
+      ...deal,
+      status: "PROPOSAL",
+      proposals: [
+        { id: "p1", status: "SENT", value: 3200, payment_method: "TRANSFER", installments: 1, down_payment: 0, created_at: deal.created_at, accepted_by: [] } as any,
+      ],
+    };
+    expect(mapDealToEsteiraDeal(acceptedDeal, [], [])).toMatchObject({ proposalAccepted: true });
+    expect(mapDealToEsteiraDeal(pendingProposalDeal, [], [])).toMatchObject({ proposalAccepted: false });
+  });
 });

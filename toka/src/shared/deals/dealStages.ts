@@ -109,12 +109,14 @@ export const PROGRESS_STAGES = [
   "Contrato",
 ] as const;
 
-export function getDealNextStep(stage: string, allSignersSigned?: boolean): string {
+export function getDealNextStep(stage: string, allSignersSigned?: boolean, proposalAccepted?: boolean): string {
   switch (stage) {
     case "Em Negociação":
       return "Registrar ou enviar proposta";
     case "Proposta":
-      return "Aguardando aceite das partes";
+      return proposalAccepted
+        ? "Proposta aceita — avançar para análise"
+        : "Aguardando aceite das partes";
     case "Análise":
       return "Validar documentos para minuta";
     case "Contrato":

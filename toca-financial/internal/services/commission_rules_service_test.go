@@ -188,3 +188,95 @@ func sumCommissionRulePercentages(rules []commission.Rule) float64 {
 	}
 	return sum
 }
+
+type memoryDealTypeCommissionRulesRepo struct {
+	sale           []commission.Rule
+	rent           []commission.Rule
+	rentConfigured bool
+}
+
+func (r *memoryDealTypeCommissionRulesRepo) List(ctx context.Context, tenantID string) ([]commission.Rule, error) {
+	return r.ListForDealType(ctx, tenantID, commission.DealTypeSale)
+}
+
+func (r *memoryDealTypeCommissionRulesRepo) Upsert(ctx context.Context, tenantID string, rules []commission.Rule) error {
+	return r.UpsertForDealType(ctx, tenantID, commission.DealTypeSale, rules)
+}
+
+func (r *memoryDealTypeCommissionRulesRepo) ListForDealType(_ context.Context, _ string, dealType string) ([]commission.Rule, error) {
+	if commission.NormalizeDealType(dealType) == commission.DealTypeRent {
+		if !r.rentConfigured {
+			return nil, nil
+		}
+		return append([]commission.Rule(nil), r.rent...), nil
+	}
+	return append([]commission.Rule(nil), r.sale...), nil
+}
+
+func (r *memoryDealTypeCommissionRulesRepo) UpsertForDealType(_ context.Context, _ string, dealType string, rules []commission.Rule) error {
+	if commission.NormalizeDealType(dealType) == commission.DealTypeRent {
+		r.rent = append([]commission.Rule(nil), rules...)
+		r.rentConfigured = true
+		return nil
+	}
+	r.sale = append([]commission.Rule(nil), rules...)
+	return nil
+}
+
+func TestCommissionRulesService_DefaultsAndIndependentUpdatesByDealType(t *testing.T) {
+	repo := &memoryDealTypeCommissionRulesRepo{}
+	svc := NewCommissionRulesService(repo)
+
+	saleDefault, err := svc.GetForDealType(context.Background(), "tenant-1", "SALE")
+	if err != nil {
+		t.Fatalf("GetForDealType(SALE): %v", err)
+	}
+	saleMap := commissionRulePercentages(saleDefault)
+	if saleMap[commission.RoleCaptador] != 30 || saleMap[commission.RoleVisitador] != 20 || saleMap[commission.RoleFechamento] != 50 {
+		t.Fatalf("unexpected SALE defaults: %+v", saleMap)
+	}
+
+	rentDefault, err := svc.GetForDealType(context.Background(), "tenant-1", "RENT")
+	if err != nil {
+		t.Fatalf("GetForDealType(RENT): %v", err)
+	}
+	rentMap := commissionRulePercentages(rentDefault)
+	if rentMap[commission.RoleFechamento] != 100 || rentMap[commission.RoleCaptador] != 0 || rentMap[commission.RoleImobiliaria] != 0 {
+		t.Fatalf("unexpected RENT defaults: %+v", rentMap)
+	}
+
+	if _, err := svc.UpdateForDealType(context.Background(), "tenant-1", "RENT", []commission.Rule{
+		{Role: commission.RoleCaptador, DefaultPercentage: 30},
+		{Role: commission.RoleFechamento, DefaultPercentage: 50},
+		{Role: commission.RoleImobiliaria, DefaultPercentage: 20},
+	}); err != nil {
+		t.Fatalf("UpdateForDealType(RENT): %v", err)
+	}
+
+	// SALE must remain unaffected.
+	saleAfterRent, err := svc.GetForDealType(context.Background(), "tenant-1", "SALE")
+	if err != nil {
+		t.Fatalf("GetForDealType(SALE after RENT update): %v", err)
+	}
+	saleAfterMap := commissionRulePercentages(saleAfterRent)
+	if saleAfterMap[commission.RoleCaptador] != 30 || saleAfterMap[commission.RoleVisitador] != 20 || saleAfterMap[commission.RoleFechamento] != 50 {
+		t.Fatalf("SALE mutated by RENT update: %+v", saleAfterMap)
+	}
+
+	// Updating SALE must preserve custom RENT.
+	if _, err := svc.UpdateForDealType(context.Background(), "tenant-1", "SALE", []commission.Rule{
+		{Role: commission.RoleCaptador, DefaultPercentage: 40},
+		{Role: commission.RoleFechamento, DefaultPercentage: 40},
+		{Role: commission.RoleImobiliaria, DefaultPercentage: 20},
+	}); err != nil {
+		t.Fatalf("UpdateForDealType(SALE): %v", err)
+	}
+	rentAfterSale, err := svc.GetForDealType(context.Background(), "tenant-1", "RENT")
+	if err != nil {
+		t.Fatalf("GetForDealType(RENT after SALE update): %v", err)
+	}
+	rentAfterMap := commissionRulePercentages(rentAfterSale)
+	if rentAfterMap[commission.RoleCaptador] != 30 || rentAfterMap[commission.RoleFechamento] != 50 || rentAfterMap[commission.RoleImobiliaria] != 20 {
+		t.Fatalf("RENT mutated by SALE update: %+v", rentAfterMap)
+	}
+}
