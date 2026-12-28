@@ -350,13 +350,39 @@ const fiscalHistory = [
   { id: 'rep-2', type: 'INFORME', name: 'Informes 2025', generated_at: '2026-02-18T10:00:00Z', status: 'READY' },
 ];
 
+const fiscalReadiness2027 = {
+  year: 2026,
+  effective_date: '2027-01-01',
+  summary: {
+    total_rental_contracts: 18,
+    classified_contracts: 16,
+    missing_fiscal_code: 2,
+    mixed_service_contracts: 0,
+    charges_missing_breakdown: 0,
+    pf_owners_evaluated: 12,
+    pf_owners_above_threshold: 0,
+    pf_owners_approaching: 1,
+  },
+  code_catalog: [],
+  rental_contracts: [],
+  unseparated_charges: [],
+  pf_owners_watch: [],
+  data_sources: { deals_loaded: true, crm_loaded: true, charges_loaded: true },
+  disclaimer: 'Diagnóstico informativo.',
+};
+
 // Um único handler roteado por caminho: fixture exato -> factory por padrão -> [].
+const HOUSE_SVG_DATA = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500"><defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#d8ebe2"/><stop offset="100%" stop-color="#eef5f1"/></linearGradient></defs><rect width="800" height="500" fill="url(#sky)"/><rect y="360" width="800" height="140" fill="#c7ddd1"/><rect x="180" y="190" width="440" height="200" rx="8" fill="#f7f9f7" stroke="#9bb8a8" stroke-width="4"/><polygon points="150,200 400,100 650,200" fill="#1c905b" opacity="0.88"/><rect x="240" y="250" width="110" height="80" rx="4" fill="#cfe2d8"/><rect x="450" y="250" width="110" height="80" rx="4" fill="#cfe2d8"/><rect x="370" y="285" width="60" height="105" rx="4" fill="#156b44"/></svg>`;
+
 function seedAdmin(page: Page, overrides: Record<string, unknown> = {}) {
   void overrides;
   const debugReq = process.env.PRINT_DEBUG_TEXT === '1';
   // Dica de sessão exigida pelo AuthContext desde o endurecimento de
   // 2026-09-21 (sem ela o boot nem tenta POST /auth/refresh).
   void page.addInitScript(() => window.localStorage.setItem('auth_has_session', '1'));
+  void page.route('**/e2e-fixtures/fachada.jpg', (route) =>
+    route.fulfill({ status: 200, contentType: 'image/svg+xml', body: HOUSE_SVG_DATA }),
+  );
   return page.route('**/api/v1/**', async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname.replace('/api/v1', '') || '/';
@@ -404,7 +430,7 @@ function seedAdmin(page: Page, overrides: Record<string, unknown> = {}) {
     if (path === '/settings/preferences') return respond({ last_company_id: null, consent: { terms_version: '2.0' } });
     if (path === '/company-settings/appearance') return respond({ primary_color: '#7C3AED', logo_url: '', theme: 'light' });
 
-    if (path === '/leads/stats') return respond({ total: 128, conversion_rate: 32 });
+    if (path === '/leads/stats') return respond({ total: 128, conversion_rate: 0.32 });
     if (path === '/deals/stats') return respond({ monthly_sales: 2450000, active: 14 });
     if (/^\/leads\/roulette/.test(path)) return respond({ enabled: true, active_brokers: [1, 2, 3], config: { distribution: 'round_robin', sla_tiers: [{ name: 'Padrão', minutes: 30 }] } });
     if (/^\/leads\/sla/.test(path)) return respond({ tiers: [], pools: [] });
@@ -426,6 +452,7 @@ function seedAdmin(page: Page, overrides: Record<string, unknown> = {}) {
       ['/reports/financial/chart-of-accounts', { version: '1', accounts: [] }],
       ['/reports/financial/reconciliation', { tenant_id: 'mci-company-id', generated_at: now, dry_run: true, summary: { total_findings: 0, errors: 0, warnings: 0, duplicates: 0, orphans: 0, excess_alloc: 0, sub_alloc: 0, consistency: 0 }, findings: [] }],
       ['/fiscal/calendar', fiscalDeadlines],
+      ['/fiscal/readiness-2027', fiscalReadiness2027],
       ['/fiscal/informes', fiscalInformes],
       ['/fiscal/reports', fiscalHistory],
     ] as const;
@@ -773,11 +800,11 @@ test.describe('prints da Central de Ajuda', () => {
     test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     test('portal-dashboard.png', async ({ page }) => {
       await seedPortal(page);
-      await shot(page, 'portal-dashboard.png', '/portal', { waitForText: 'Sua compra' });
+      await shot(page, 'portal-dashboard.png', '/portal', { waitForText: 'Sua compra', fullPage: false });
     });
     test('portal-imoveis.png', async ({ page }) => {
       await seedPortal(page);
-      await shot(page, 'portal-imoveis.png', '/portal/imoveis', { waitForText: 'Casa Vitória Régia' });
+      await shot(page, 'portal-imoveis.png', '/portal/imoveis', { waitForText: 'Casa Vitória Régia', fullPage: false });
     });
   });
 });
@@ -805,6 +832,9 @@ const PORTAL_PROPERTY = {
 
 async function seedPortal(page: Page) {
   await page.addInitScript(() => window.localStorage.setItem('auth_has_session', '1'));
+  await page.route('**/e2e-fixtures/fachada.jpg', (route) =>
+    route.fulfill({ status: 200, contentType: 'image/svg+xml', body: HOUSE_SVG_DATA }),
+  );
   await page.route('**/api/v1/**', async (route) => {
     const path = new URL(route.request().url()).pathname.replace('/api/v1', '');
     let data: unknown = [];

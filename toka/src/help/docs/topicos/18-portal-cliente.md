@@ -15,11 +15,13 @@ conversa com a imobiliária — sem precisar acessar a área interna do app.
 
 ## Onde fica
 
-- **Login do portal**: rota `/portal/login`.
+- **Login do portal**: rota `/portal/login` (exibe o logotipo da imobiliária ou, quando não personalizado, o ícone padrão da Suitee).
 - **Dashboard**: rota `/portal`.
 - Demais telas: `/portal/imoveis`, `/portal/buscar`, `/portal/deals/:id`,
-  `/portal/locacao`, `/portal/finance`, `/portal/chamados`,
-  `/portal/suporte` e `/portal/perfil`.
+  `/portal/locacao` (`/portal/locacoes`), `/portal/finance` (`/portal/financeiro`,
+  `/portal/financas`), `/portal/mensagens`, `/portal/chamados`,
+  `/portal/notificacoes` (`/portal/notifications`), `/portal/suporte` e
+  `/portal/perfil` (`/portal/profile`).
 
 ## Passo a passo: entrar no portal
 
@@ -36,8 +38,9 @@ conversa com a imobiliária — sem precisar acessar a área interna do app.
 ## Passo a passo: acompanhar um negócio
 
 1. No dashboard, clique no botão do estágio (ex.: **Ver proposta**).
-2. Em `/portal/deals/:id`, veja a proposta atual: aceite ou envie uma
-   contraproposta com valor e motivo.
+2. Em `/portal/deals/:id`, o stepper acompanha cada fase da negociação
+   (incluindo a preparação de **Condições** antes da assinatura). Veja a
+   proposta atual: aceite ou envie uma contraproposta com valor e motivo.
 3. Na fase de análise, suba os documentos pedidos no checklist e acompanhe a
    aprovação de cada item.
 4. Na fase de contrato, assine eletronicamente no painel de assinatura.
@@ -55,12 +58,18 @@ conversa com a imobiliária — sem precisar acessar a área interna do app.
 ![](../img/portal-imoveis.png)
 *Print: catálogo de imóveis do portal.*
 
-## Chamados, suporte e perfil
+## Mensagens, chamados, suporte e perfil
 
+- **Mensagens** (`/portal/mensagens`): acompanhe conversas da negociação e
+  abra um canal direto (**Falar com o corretor**) com o corretor atribuído
+  (avatar exibido diretamente no cabeçalho/ação, separado do chat do negócio).
+- **Notificações** (`/portal/notificacoes` ou `/portal/notifications`): central
+  de avisos sobre propostas, documentos, assinaturas e cobranças.
 - **Chamados** (`/portal/chamados`): abra solicitações de manutenção com fotos
   e acompanhe o andamento.
-- **Suporte** (`/portal/suporte`): dúvidas e canais de contato da imobiliária.
-- **Perfil** (`/portal/perfil`): edite dados pessoais e bancários, e baixe
+- **Suporte** (`/portal/suporte`): dúvidas frequentes, botão **Falar com o corretor**
+  e canais de contato da imobiliária.
+- **Perfil** (`/portal/perfil` ou `/portal/profile`): edite dados pessoais e bancários, e baixe
   seus dados (veja [Privacidade e LGPD](./19-seguranca-lgpd.md)).
 
 ## Exemplo prático
