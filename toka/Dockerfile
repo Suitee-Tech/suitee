@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 
 # Build stage
-FROM node:24.22.1-bookworm-slim@sha256:55fb5f5a527ea2c5c4a95f963e48ef90aa38c7b346054fdc8ee9957a2b55d205 AS builder
+FROM node:26.15.1-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS builder
 
 WORKDIR /app
 
@@ -13,7 +13,7 @@ COPY patches ./patches
 # Install pnpm directly (bypass Corepack network download that fails in
 # air-gapped / NAT-restricted build environments). Version is kept in sync
 # with the "packageManager" field in package.json.
-RUN npm install -g pnpm@10.15.0 --prefer-offline 2>/dev/null || npm install -g pnpm@10.15.0
+RUN npm install -g pnpm@10.33.0 --prefer-offline 2>/dev/null || npm install -g pnpm@10.33.0
 # Keep pnpm's content-addressed store between builds so unchanged packages
 # do not need to be downloaded again. The lockfile still controls resolution.
 RUN --mount=type=cache,id=toka-pnpm-store,target=/root/.local/share/pnpm/store \
@@ -50,7 +50,7 @@ COPY index.html vite.config.ts postcss.config.mjs tsconfig.json tsconfig.node.js
 RUN pnpm run build:ci
 
 # Run stage
-FROM nginx:1.31.3-alpine@sha256:4a73073bd557c65b759505da037898b61f1be6cbcc3c2c3aeac22d2a470c1752
+FROM nginx:1.31.4-alpine@sha256:db35bfc6b2951e7f8a72db5db120288c127ffaeeb4a6d4b95a26fead017d5913
 
 # Copy optimized nginx config with caching & compression
 COPY nginx.conf /etc/nginx/conf.d/default.conf

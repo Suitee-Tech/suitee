@@ -8,6 +8,7 @@ package pdf
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -20,7 +21,7 @@ import (
 // The stamp text reads:
 //
 //	Assinado digitalmente | ID: <short-id> | <date> BRT | Verificar: <url>
-func stampFooterPdfcpu(pdfBytes []byte, info CertInfo) ([]byte, error) {
+func stampFooterPdfcpu(ctx context.Context, pdfBytes []byte, info CertInfo) ([]byte, error) {
 	brt := time.FixedZone("BRT", -3*3600)
 	dateStr := "Pendente"
 	if !info.CompletedAt.IsZero() {
@@ -40,9 +41,9 @@ func stampFooterPdfcpu(pdfBytes []byte, info CertInfo) ([]byte, error) {
 	// pos:bc = bottom center; off:0 14 = 14 points above the very bottom edge.
 	wmDesc := "points:7, pos:bc, off:0 14, font:Helvetica, opacity:0.5, color:#444444, scale:1 abs"
 
-	// TextWatermark(text, desc string, onTop, update bool, unit DisplayUnit)
+	// TextWatermark(ctx, text, desc string, onTop, update bool, unit DisplayUnit, conf *model.Configuration)
 	// onTop=false → stamp goes behind content (subtle); update=false → new stamp.
-	wm, err := api.TextWatermark(escapeWatermarkText(text), wmDesc, false, false, types.POINTS)
+	wm, err := api.TextWatermark(ctx, escapeWatermarkText(text), wmDesc, false, false, types.POINTS, nil)
 	if err != nil {
 		return pdfBytes, fmt.Errorf("pdfcpu: create watermark descriptor: %w", err)
 	}
@@ -50,7 +51,7 @@ func stampFooterPdfcpu(pdfBytes []byte, info CertInfo) ([]byte, error) {
 	in := bytes.NewReader(pdfBytes)
 	var out bytes.Buffer
 	// "1-" means all pages.
-	if err := api.AddWatermarks(in, &out, []string{"1-"}, wm, nil); err != nil {
+	if err := api.AddWatermarks(ctx, in, &out, []string{"1-"}, wm, nil); err != nil {
 		return pdfBytes, fmt.Errorf("pdfcpu: add watermark: %w", err)
 	}
 	return out.Bytes(), nil

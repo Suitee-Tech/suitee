@@ -2,7 +2,8 @@ import path from 'node:path';
 import { parse } from '@babel/parser';
 
 export function findBoundaryViolations(source, file, root, forbiddenRoots) {
-  const ast = parse(source, { sourceType: 'unambiguous', plugins: ['typescript', 'jsx'], createImportExpressions: true });
+  const plugins = /\.[jt]sx$/i.test(file) ? ['typescript', 'jsx'] : ['typescript'];
+  const ast = parse(source, { sourceType: 'unambiguous', plugins, createImportExpressions: true });
   const violations = [];
   const inspect = node => {
     if (!node) return;
