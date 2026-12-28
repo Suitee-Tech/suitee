@@ -223,6 +223,7 @@ type BrokerDTO struct {
 	Email    string `json:"email,omitempty"`
 	Phone    string `json:"phone,omitempty"`
 	CRECI    string `json:"creci,omitempty"`
+	Avatar   string `json:"avatar,omitempty"`
 	Role     string `json:"role,omitempty"`
 	Active   bool   `json:"active"`
 	TenantID string `json:"tenant_id"`

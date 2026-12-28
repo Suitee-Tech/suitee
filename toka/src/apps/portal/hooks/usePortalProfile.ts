@@ -106,6 +106,9 @@ export function usePortalProfile() {
   const [passwordSaving, setPasswordSaving] = useState(false);
   const [sendingSecurityCode, setSendingSecurityCode] = useState(false);
   const [securityCodeCooldown, setSecurityCodeCooldown] = useState(0);
+  const [bankingSecurityCode, setBankingSecurityCode] = useState("");
+  const [sendingBankingCode, setSendingBankingCode] = useState(false);
+  const [bankingCodeCooldown, setBankingCodeCooldown] = useState(0);
   const [sendingResetLink, setSendingResetLink] = useState(false);
   const [resetLinkCooldown, setResetLinkCooldown] = useState(0);
 
@@ -133,6 +136,28 @@ export function usePortalProfile() {
       toast.error(extractPortalErrorMessage(error, "Não foi possível enviar o link de redefinição."));
     } finally {
       setSendingResetLink(false);
+    }
+  };
+
+  useEffect(() => {
+    if (bankingCodeCooldown <= 0) return;
+    const timer = window.setTimeout(() => {
+      setBankingCodeCooldown((prev) => Math.max(0, prev - 1));
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [bankingCodeCooldown]);
+
+  const handleSendBankingSecurityCode = async () => {
+    if (sendingBankingCode || bankingCodeCooldown > 0) return;
+    setSendingBankingCode(true);
+    try {
+      await portalApi.post("/auth/security-code/request", {});
+      setBankingCodeCooldown(60);
+      toast.success("Código de segurança enviado para seu e-mail.");
+    } catch (error: unknown) {
+      toast.error(extractPortalErrorMessage(error, "Não foi possível enviar o código de segurança."));
+    } finally {
+      setSendingBankingCode(false);
     }
   };
 
@@ -253,6 +278,16 @@ export function usePortalProfile() {
   });
 
   const pixKeyType = form.watch("banking.pix_key_type");
+  const watchedBanking = form.watch("banking");
+  const normalizeBanking = (b?: ProfileFormValues["banking"]) =>
+    Object.fromEntries(
+      Object.entries(b ?? {})
+        .map(([k, v]) => [k, typeof v === "string" ? v.trim() : v])
+        .filter(([, v]) => v !== "" && v !== undefined && v !== null),
+    );
+  const bankingChanged =
+    JSON.stringify(normalizeBanking(watchedBanking)) !==
+    JSON.stringify(normalizeBanking(defaultValues.banking));
   const pixPlaceholder =
     pixKeyType === "email"
       ? "voce@email.com"
@@ -264,16 +299,23 @@ export function usePortalProfile() {
 
   const onSubmit = async (data: ProfileFormValues) => {
     try {
-      const cleanedBanking = data.banking
-        ? Object.fromEntries(Object.entries(data.banking).filter(([, v]) => v !== "" && v !== undefined && v !== null))
-        : undefined;
+      const cleanedBanking = normalizeBanking(data.banking);
+      const changed =
+        JSON.stringify(cleanedBanking) !==
+        JSON.stringify(normalizeBanking(defaultValues.banking));
       const payload: Record<string, unknown> = { ...data };
-      if (cleanedBanking && Object.keys(cleanedBanking).length === 0) {
+      if (!changed) {
         delete payload.banking;
       } else {
+        if (!bankingSecurityCode.trim()) {
+          toast.error("Informe o código de segurança para alterar os dados bancários.");
+          return;
+        }
         payload.banking = cleanedBanking;
+        payload.security_code = bankingSecurityCode.trim();
       }
       await portalApi.patch("/auth/me", payload);
+      setBankingSecurityCode("");
       toast.success("Perfil atualizado!");
       await refreshUserData();
       setIsEditing(false);
@@ -297,6 +339,12 @@ export function usePortalProfile() {
     passwordSaving,
     sendingSecurityCode,
     securityCodeCooldown,
+    bankingSecurityCode,
+    setBankingSecurityCode,
+    sendingBankingCode,
+    bankingCodeCooldown,
+    bankingChanged,
+    handleSendBankingSecurityCode,
     sendingResetLink,
     resetLinkCooldown,
     handleSendPasswordSecurityCode,

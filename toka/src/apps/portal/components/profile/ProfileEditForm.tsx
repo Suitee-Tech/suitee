@@ -1,6 +1,8 @@
 import { UseFormReturn } from "react-hook-form";
+import { ShieldCheck } from "lucide-react";
 import { Form } from "../../../../shared/ui/form";
 import { Button } from "../../../../shared/ui/button";
+import { Input } from "../../../../shared/ui/input";
 import {
   CepField,
   CheckboxField,
@@ -15,11 +17,29 @@ interface ProfileEditFormProps {
   form: UseFormReturn<ProfileFormValues>;
   pixKeyType: string | undefined;
   pixPlaceholder: string;
+  bankingChanged?: boolean;
+  bankingSecurityCode?: string;
+  onBankingSecurityCodeChange?: (value: string) => void;
+  sendingBankingCode?: boolean;
+  bankingCodeCooldown?: number;
+  onSendBankingCode?: () => void;
   onSubmit: (data: ProfileFormValues) => Promise<void>;
   onCancel: () => void;
 }
 
-export function ProfileEditForm({ form, pixKeyType, pixPlaceholder, onSubmit, onCancel }: ProfileEditFormProps) {
+export function ProfileEditForm({
+  form,
+  pixKeyType,
+  pixPlaceholder,
+  bankingChanged = false,
+  bankingSecurityCode = "",
+  onBankingSecurityCodeChange,
+  sendingBankingCode = false,
+  bankingCodeCooldown = 0,
+  onSendBankingCode,
+  onSubmit,
+  onCancel,
+}: ProfileEditFormProps) {
   return (
     <Form {...form}>
       <form
@@ -158,6 +178,40 @@ export function ProfileEditForm({ form, pixKeyType, pixPlaceholder, onSubmit, on
               <DocumentField control={form.control} name="banking.holder_document" label="CPF/CNPJ" mode="auto" />
             </div>
           </div>
+
+          {bankingChanged && (
+            <div className="mt-4 rounded-2xl border border-status-warning/30 bg-status-warning-soft/50 p-4 space-y-2">
+              <label
+                htmlFor="banking-security-code"
+                className="block text-xs font-bold text-foreground uppercase tracking-wider"
+              >
+                Código de segurança (obrigatório para alterar dados bancários)
+              </label>
+              <div className="flex gap-2">
+                <Input
+                  id="banking-security-code"
+                  value={bankingSecurityCode}
+                  onChange={(e) => onBankingSecurityCodeChange?.(e.target.value)}
+                  placeholder="6 dígitos (e-mail ou TOTP)"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={onSendBankingCode}
+                  disabled={sendingBankingCode || bankingCodeCooldown > 0}
+                  className="shrink-0"
+                >
+                  <ShieldCheck className="w-4 h-4 mr-1.5" />
+                  {bankingCodeCooldown > 0 ? `${bankingCodeCooldown}s` : "Enviar código"}
+                </Button>
+              </div>
+              <p className="text-caption text-muted-foreground">
+                Use o código do seu app autenticador ou solicite o envio para o seu e-mail.
+              </p>
+            </div>
+          )}
         </div>
 
         <div className="flex gap-2 mt-4">

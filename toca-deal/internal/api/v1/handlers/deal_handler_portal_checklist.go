@@ -125,8 +125,12 @@ func (h *DealHandler) DownloadMyChecklistItem(c *gin.Context) {
 		return
 	}
 
-	downloaded, url, err := h.service.DownloadPortalChecklistItem(c.Request.Context(), foundTenantID, id, itemID)
+	downloaded, url, err := h.service.DownloadPortalChecklistItem(c.Request.Context(), foundTenantID, id, accountID, email, itemID)
 	if err != nil {
+		if errors.Is(err, service.ErrPortalAccessDenied) {
+			respondPortalError(c, err)
+			return
+		}
 		response.InternalError(c, err)
 		return
 	}
@@ -140,8 +144,13 @@ func (h *DealHandler) DownloadMyChecklistItem(c *gin.Context) {
 	if serveLocalUploadIfPresent(c, url) {
 		return
 	}
+	trimmedURL := strings.TrimSpace(url)
+	if !strings.HasPrefix(trimmedURL, "https://") && !strings.HasPrefix(trimmedURL, "http://") && !strings.HasPrefix(trimmedURL, "/api/v1/client-portal/") {
+		response.ValidationError(c, "invalid file url")
+		return
+	}
 
-	c.Redirect(http.StatusFound, url)
+	c.Redirect(http.StatusFound, trimmedURL)
 }
 
 // DownloadChecklistItem godoc
@@ -182,8 +191,13 @@ func (h *DealHandler) DownloadChecklistItem(c *gin.Context) {
 	if serveLocalUploadIfPresent(c, url) {
 		return
 	}
+	trimmedURL := strings.TrimSpace(url)
+	if !strings.HasPrefix(trimmedURL, "https://") && !strings.HasPrefix(trimmedURL, "http://") && !strings.HasPrefix(trimmedURL, "/api/v1/deals/") {
+		response.ValidationError(c, "invalid file url")
+		return
+	}
 
-	c.Redirect(http.StatusFound, url)
+	c.Redirect(http.StatusFound, trimmedURL)
 }
 
 // UploadMyChecklistItem godoc

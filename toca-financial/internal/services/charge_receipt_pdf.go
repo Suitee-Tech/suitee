@@ -22,6 +22,7 @@ type ChargeReceiptContext struct {
 	PropertyTitle   string
 	PropertyAddress string
 	OrgName         string
+	HideAgencySplit bool
 }
 
 // RenderChargeReceiptPDF emite um recibo de uma cobrança paga. Layout
@@ -145,7 +146,7 @@ func RenderChargeReceiptPDF(ctx ChargeReceiptContext) ([]byte, error) {
 		for _, item := range items {
 			row(item.Description, float64(item.AmountCents)/100, false)
 		}
-		if rentalSplit != nil {
+		if rentalSplit != nil && !ctx.HideAgencySplit {
 			pdf.Ln(2)
 			pdf.SetFont("Arial", "", 9)
 			pdf.MultiCell(0, 5, "Administração deduzida do aluguel, incluída no valor acima:", "", "L", false)

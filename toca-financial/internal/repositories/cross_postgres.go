@@ -157,7 +157,7 @@ func leadLookupQuery(tenantScoped bool) string {
 			WHERE %sdeleted_at IS NULL
 			  AND (
 			    (%s <> '' AND (metadata->>'AccountID' = %s OR metadata->>'account_id' = %s))
-			    OR (%s <> '' AND lower(metadata->>'Email') = lower(%s))
+			    OR (%s <> '' AND lower(btrim(COALESCE(metadata->>'Email', metadata->>'email', ''))) = lower(btrim(%s)))
 			  )
 			UNION
 			SELECT d.tenant_id::text AS tenant_id, p->>'lead_id' AS lead_id
@@ -167,7 +167,7 @@ func leadLookupQuery(tenantScoped bool) string {
 			  AND COALESCE(p->>'lead_id', '') <> ''
 			  AND (
 			    (%s <> '' AND p->>'account_id' = %s)
-			    OR (%s <> '' AND lower(COALESCE(p->>'email', '')) = lower(%s))
+			    OR (%s <> '' AND lower(btrim(COALESCE(p->>'email', ''))) = lower(btrim(%s)))
 			  )
 		) matched%s
 	`, selectCols, leadTenantClause, acctParam, acctParam, acctParam, emailParam, emailParam, dealTenantClause, acctParam, acctParam, emailParam, emailParam, orderClause)

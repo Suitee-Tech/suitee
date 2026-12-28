@@ -4,7 +4,10 @@ import { clsx } from "clsx";
 import { Button } from "../../../../shared/ui/button";
 import type { DealDTO, ChecklistItemDTO } from "../../../../shared/services/deal.service";
 import type { PortalPartyFieldsUpdateRequest } from "../../services/portal.service";
-import { getPortalAnalysisTrackingSummary } from "../../pages/PortalDealDetail.presentation";
+import {
+  getAccessibleChecklistPartyIds,
+  getPortalAnalysisTrackingSummary,
+} from "../../pages/PortalDealDetail.presentation";
 import { ChecklistRow } from "./ChecklistRow";
 
 type PortalChecklistFilter = "all" | "action" | "uploaded" | "approved";
@@ -53,15 +56,7 @@ export function StageAnalysis({
   }
 
   const myPartyId = deal.my_party_id;
-  const accessiblePartyIds = new Set<string>();
-  if (myPartyId) {
-    accessiblePartyIds.add(myPartyId);
-    for (const party of deal.parties ?? []) {
-      if (party.representation?.representative_party_id === myPartyId && party.id) {
-        accessiblePartyIds.add(party.id);
-      }
-    }
-  }
+  const accessiblePartyIds = getAccessibleChecklistPartyIds(deal);
   const relevantItems = checklist
     .filter(
       (c) =>
@@ -130,7 +125,7 @@ export function StageAnalysis({
       active: tracking.uploaded > 0 && tracking.pending === 0 && tracking.rejected === 0,
     },
     {
-      label: "3. Due Diligence",
+      label: "3. Análise documental e cadastral",
       done: tracking.dueDiligenceStatus === "APPROVED" || deal.status === "CONTRACT" || deal.status === "CONVERTED",
       active:
         tracking.pending === 0 &&

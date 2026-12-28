@@ -2437,7 +2437,7 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			// but only invalidate on viewed).
 			payload["event"] = topic
 			if c.msgService != nil && c.msgService.Hub() != nil {
-				c.msgService.Hub().BroadcastEventToTenant(tenantID, "signature_update", payload)
+				c.msgService.Hub().BroadcastEventToTenantInternal(tenantID, "signature_update", payload)
 			}
 			return nil
 		})

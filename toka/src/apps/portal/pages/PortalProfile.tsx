@@ -29,6 +29,12 @@ export function PortalProfile() {
     passwordSaving,
     sendingSecurityCode,
     securityCodeCooldown,
+    bankingSecurityCode,
+    setBankingSecurityCode,
+    sendingBankingCode,
+    bankingCodeCooldown,
+    bankingChanged,
+    handleSendBankingSecurityCode,
     sendingResetLink,
     resetLinkCooldown,
     handleSendPasswordSecurityCode,
@@ -117,7 +123,7 @@ export function PortalProfile() {
           aria-labelledby="portal-profile-tab-seguranca"
           className="space-y-4"
         >
-          <h1 className="text-section font-bold text-foreground tracking-tight">Segurança e verificação</h1>
+          <h2 className="text-section font-bold text-foreground tracking-tight">Segurança e verificação</h2>
           <ProfileSecuritySection
             hasPassword={hasPassword}
             hasTotp={Boolean(mfaStatus?.has_totp)}
@@ -136,15 +142,24 @@ export function PortalProfile() {
         </div>
       ) : (
         <div id="portal-profile-panel-dados" role="tabpanel" aria-labelledby="portal-profile-tab-dados">
-          <h1 className="text-section font-bold text-foreground tracking-tight mb-6">Dados pessoais</h1>
+          <h2 className="text-section font-bold text-foreground tracking-tight mb-6">Dados pessoais</h2>
 
           {isEditing ? (
             <ProfileEditForm
               form={form}
               pixKeyType={pixKeyType}
               pixPlaceholder={pixPlaceholder}
+              bankingChanged={bankingChanged}
+              bankingSecurityCode={bankingSecurityCode}
+              onBankingSecurityCodeChange={setBankingSecurityCode}
+              sendingBankingCode={sendingBankingCode}
+              bankingCodeCooldown={bankingCodeCooldown}
+              onSendBankingCode={() => void handleSendBankingSecurityCode()}
               onSubmit={onSubmit}
-              onCancel={() => setIsEditing(false)}
+              onCancel={() => {
+                setBankingSecurityCode("");
+                setIsEditing(false);
+              }}
             />
           ) : (
             <>

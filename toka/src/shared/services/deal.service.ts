@@ -258,6 +258,9 @@ export interface DealDTO {
   /** Explicit lead reference (preserved through lead→client conversion) */
   lead_id?: string;
   broker_id: string;
+  /** Campos públicos de exibição do corretor no portal do cliente */
+  broker_name?: string;
+  broker_avatar?: string;
   /** Broker participations: captador, visitador, fechamento with commission split */
   broker_participations?: BrokerParticipation[];
   value: number;

@@ -6,8 +6,8 @@
  */
 import { clsx } from "clsx";
 import { QrCode, Barcode } from "lucide-react";
-import { format } from "date-fns";
 import type { PortalCharge } from "../../services/portal.service";
+import { formatISODateBR } from "../../../../shared/utils/format";
 import { Button } from "../../../../shared/ui/button";
 import { MetricValue } from "../../../../shared/ui/metric-value";
 import { PDFDownloadButton } from "../PDFDownloadButton";
@@ -44,7 +44,7 @@ export function BillCard({ bill }: BillCardProps) {
         <div>
           <h3 className="text-title font-bold text-foreground">{bill.description || "Cobrança"}</h3>
           <p className="text-label text-muted-foreground mt-0.5">
-            Vencimento: {format(new Date(bill.due_date), "dd/MM/yyyy")}
+            Vencimento: {formatISODateBR(bill.due_date)}
           </p>
         </div>
         <span
@@ -62,7 +62,7 @@ export function BillCard({ bill }: BillCardProps) {
       </div>
 
       <MetricValue
-        value={formatCurrencyBRL(bill.total_amount || bill.amount)}
+        value={formatCurrencyBRL(Number.isFinite(bill.total_amount) ? bill.total_amount : bill.amount)}
         size="sm"
         wrapperClassName="mb-4"
         className="text-foreground"

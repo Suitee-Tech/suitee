@@ -25,12 +25,26 @@ func NewLeadPostgresRepository(db *database.PostgresDB) *leadPostgresRepository 
 }
 
 func (r *leadPostgresRepository) GetInterest(ctx context.Context, tenantID, id string) (interface{}, error) {
-	var raw []byte
-	err := r.db.QueryRowContext(ctx, `
+	return r.getInterest(ctx, tenantID, id, false)
+}
+
+func (r *leadPostgresRepository) GetInterestService(ctx context.Context, tenantID, id string) (interface{}, error) {
+	return r.getInterest(ctx, tenantID, id, true)
+}
+
+func (r *leadPostgresRepository) getInterest(ctx context.Context, tenantID, id string, service bool) (interface{}, error) {
+	const q = `
 		SELECT metadata->'PropertyInterest'
 		FROM crm.leads
 		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL
-	`, id, tenantID).Scan(&raw)
+	`
+	var raw []byte
+	var err error
+	if service {
+		err = r.db.QueryServiceRow(ctx, q, id, tenantID).Scan(&raw)
+	} else {
+		err = r.db.QueryRowContext(ctx, q, id, tenantID).Scan(&raw)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -65,28 +79,47 @@ func (r *leadPostgresRepository) Exists(ctx context.Context, tenantID, id string
 // não consultava o toca-comm — a conversa aberta pelo painel não aparecia para o
 // cliente (incidente 2026-09-21).
 func (r *leadPostgresRepository) ClientLeadTenants(ctx context.Context, accountID string) ([]string, error) {
+	return r.clientLeadTenants(ctx, accountID, false)
+}
+
+func (r *leadPostgresRepository) ClientLeadTenantsService(ctx context.Context, accountID string) ([]string, error) {
+	return r.clientLeadTenants(ctx, accountID, true)
+}
+
+func (r *leadPostgresRepository) clientLeadTenants(ctx context.Context, accountID string, service bool) ([]string, error) {
 	out := []string{}
 	if strings.TrimSpace(accountID) == "" {
 		return out, nil
 	}
-	rows, err := r.db.QueryContext(ctx, `
+	const q = `
 		SELECT DISTINCT tenant_id::text
 		FROM crm.leads
 		WHERE deleted_at IS NULL AND metadata->>'AccountID' = $1
-	`, accountID)
+	`
+	scanTenants := func(next func() bool, scan func(...any) error, errFn func() error) ([]string, error) {
+		for next() {
+			var tenantID string
+			if err := scan(&tenantID); err != nil {
+				return nil, err
+			}
+			out = append(out, tenantID)
+		}
+		return out, errFn()
+	}
+	if service {
+		rows, err := r.db.QueryServiceRows(ctx, q, accountID)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		return scanTenants(rows.Next, rows.Scan, rows.Err)
+	}
+	rows, err := r.db.QueryContext(ctx, q, accountID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-
-	for rows.Next() {
-		var tenantID string
-		if err := rows.Scan(&tenantID); err != nil {
-			return nil, err
-		}
-		out = append(out, tenantID)
-	}
-	return out, rows.Err()
+	return scanTenants(rows.Next, rows.Scan, rows.Err)
 }
 
 // propertyPostgresRepository acts as a dummy/stub repository reading directly from core.properties schema for the pilot.
@@ -237,6 +270,14 @@ func (r *propertyPostgresRepository) GetSummaryByIDService(ctx context.Context, 
 }
 
 func (r *propertyPostgresRepository) ListRecommendations(ctx context.Context, tenantID string, dealType deal.Type, excludePropertyID string, interest interface{}, limit int64) ([]*portal.PropertySummary, error) {
+	return r.listRecommendations(ctx, tenantID, dealType, excludePropertyID, interest, limit, false)
+}
+
+func (r *propertyPostgresRepository) ListRecommendationsService(ctx context.Context, tenantID string, dealType deal.Type, excludePropertyID string, interest interface{}, limit int64) ([]*portal.PropertySummary, error) {
+	return r.listRecommendations(ctx, tenantID, dealType, excludePropertyID, interest, limit, true)
+}
+
+func (r *propertyPostgresRepository) listRecommendations(ctx context.Context, tenantID string, dealType deal.Type, excludePropertyID string, interest interface{}, limit int64, service bool) ([]*portal.PropertySummary, error) {
 	if limit <= 0 {
 		limit = 10
 	}
@@ -287,51 +328,68 @@ func (r *propertyPostgresRepository) ListRecommendations(ctx context.Context, te
 		LIMIT $%d
 	`, strings.Join(where, " AND "), limitArg)
 
-	rows, err := r.db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	out := make([]*portal.PropertySummary, 0)
-	for rows.Next() {
-		var scanned propertySummaryRow
-		var availableForRaw []byte
-		if err := rows.Scan(
-			&scanned.summary.ID,
-			&scanned.summary.Title,
-			&scanned.summary.Address,
-			&scanned.summary.Neighborhood,
-			&scanned.summary.City,
-			&scanned.summary.State,
-			&scanned.summary.ImageURL,
-			&scanned.summary.Price,
-			&scanned.summary.Bedrooms,
-			&scanned.summary.Bathrooms,
-			&scanned.summary.ParkingSpaces,
-			&scanned.summary.TotalAreaM2,
-			&scanned.summary.ListingType,
-			&scanned.summary.Suites,
-			&scanned.summary.UsableAreaM2,
-			&scanned.amenitiesJSON,
-			&scanned.summary.Description,
-			&scanned.imagesJSON,
-			&availableForRaw,
-		); err != nil {
-			return nil, err
-		}
-		if err := decodePropertySummaryJSON(&scanned); err != nil {
-			return nil, err
-		}
-		if len(availableForRaw) > 0 {
-			if err := json.Unmarshal(availableForRaw, &scanned.summary.AvailableFor); err != nil {
-				return nil, fmt.Errorf("decode property available_for: %w", err)
+	scanRecs := func(next func() bool, scanFn func(...any) error, errFn func() error) ([]*portal.PropertySummary, error) {
+		res := make([]*portal.PropertySummary, 0)
+		for next() {
+			var scanned propertySummaryRow
+			var availableForRaw []byte
+			if err := scanFn(
+				&scanned.summary.ID,
+				&scanned.summary.Title,
+				&scanned.summary.Address,
+				&scanned.summary.Neighborhood,
+				&scanned.summary.City,
+				&scanned.summary.State,
+				&scanned.summary.ImageURL,
+				&scanned.summary.Price,
+				&scanned.summary.Bedrooms,
+				&scanned.summary.Bathrooms,
+				&scanned.summary.ParkingSpaces,
+				&scanned.summary.TotalAreaM2,
+				&scanned.summary.ListingType,
+				&scanned.summary.Suites,
+				&scanned.summary.UsableAreaM2,
+				&scanned.amenitiesJSON,
+				&scanned.summary.Description,
+				&scanned.imagesJSON,
+				&availableForRaw,
+			); err != nil {
+				return nil, err
 			}
+			if err := decodePropertySummaryJSON(&scanned); err != nil {
+				return nil, err
+			}
+			if len(availableForRaw) > 0 {
+				if err := json.Unmarshal(availableForRaw, &scanned.summary.AvailableFor); err != nil {
+					return nil, fmt.Errorf("decode property available_for: %w", err)
+				}
+			}
+			// Vitrine (recomendações): sem identificação exata do imóvel.
+			res = append(res, portal.MaskPropertyPrivacy(&scanned.summary))
 		}
-		// Vitrine (recomendações): sem identificação exata do imóvel.
-		out = append(out, portal.MaskPropertyPrivacy(&scanned.summary))
+		if err := errFn(); err != nil {
+			return nil, err
+		}
+		return res, nil
 	}
-	if err := rows.Err(); err != nil {
+	var out []*portal.PropertySummary
+	var err error
+	if service {
+		rows, qerr := r.db.QueryServiceRows(ctx, query, args...)
+		if qerr != nil {
+			return nil, qerr
+		}
+		defer rows.Close()
+		out, err = scanRecs(rows.Next, rows.Scan, rows.Err)
+	} else {
+		rows, qerr := r.db.QueryContext(ctx, query, args...)
+		if qerr != nil {
+			return nil, qerr
+		}
+		defer rows.Close()
+		out, err = scanRecs(rows.Next, rows.Scan, rows.Err)
+	}
+	if err != nil {
 		return nil, err
 	}
 	if !hasPreferences {
@@ -414,6 +472,14 @@ func recommendationPropertyType(value string) string {
 }
 
 func (r *propertyPostgresRepository) Search(ctx context.Context, tenantID string, dealType deal.Type, params SearchParams) ([]*portal.PropertySummary, error) {
+	return r.search(ctx, tenantID, dealType, params, false)
+}
+
+func (r *propertyPostgresRepository) SearchService(ctx context.Context, tenantID string, dealType deal.Type, params SearchParams) ([]*portal.PropertySummary, error) {
+	return r.search(ctx, tenantID, dealType, params, true)
+}
+
+func (r *propertyPostgresRepository) search(ctx context.Context, tenantID string, dealType deal.Type, params SearchParams, service bool) ([]*portal.PropertySummary, error) {
 	limit := params.Limit
 	if limit <= 0 {
 		limit = 10
@@ -519,44 +585,61 @@ func (r *propertyPostgresRepository) Search(ctx context.Context, tenantID string
 		LIMIT $%d OFFSET $%d
 	`, priceExpr, listingArgN, whereSQL, len(args)-1, len(args))
 
-	rows, err := r.db.QueryContext(ctx, query, args...)
+	scanSearch := func(next func() bool, scanFn func(...any) error, errFn func() error) ([]*portal.PropertySummary, error) {
+		res := make([]*portal.PropertySummary, 0)
+		for next() {
+			var scanned propertySummaryRow
+			if err := scanFn(
+				&scanned.summary.ID,
+				&scanned.summary.Title,
+				&scanned.summary.Address,
+				&scanned.summary.Neighborhood,
+				&scanned.summary.City,
+				&scanned.summary.State,
+				&scanned.summary.ImageURL,
+				&scanned.summary.Price,
+				&scanned.summary.Bedrooms,
+				&scanned.summary.Bathrooms,
+				&scanned.summary.ParkingSpaces,
+				&scanned.summary.TotalAreaM2,
+				&scanned.summary.ListingType,
+				&scanned.summary.Suites,
+				&scanned.summary.UsableAreaM2,
+				&scanned.amenitiesJSON,
+				&scanned.summary.Description,
+				&scanned.imagesJSON,
+			); err != nil {
+				return nil, err
+			}
+			if err := decodePropertySummaryJSON(&scanned); err != nil {
+				return nil, err
+			}
+			// Vitrine (busca do portal): sem identificação exata do imóvel.
+			res = append(res, portal.MaskPropertyPrivacy(&scanned.summary))
+		}
+		if err := errFn(); err != nil {
+			return nil, err
+		}
+		return res, nil
+	}
+	var out []*portal.PropertySummary
+	var err error
+	if service {
+		rows, qerr := r.db.QueryServiceRows(ctx, query, args...)
+		if qerr != nil {
+			return nil, qerr
+		}
+		defer rows.Close()
+		out, err = scanSearch(rows.Next, rows.Scan, rows.Err)
+	} else {
+		rows, qerr := r.db.QueryContext(ctx, query, args...)
+		if qerr != nil {
+			return nil, qerr
+		}
+		defer rows.Close()
+		out, err = scanSearch(rows.Next, rows.Scan, rows.Err)
+	}
 	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	out := make([]*portal.PropertySummary, 0)
-	for rows.Next() {
-		var scanned propertySummaryRow
-		if err := rows.Scan(
-			&scanned.summary.ID,
-			&scanned.summary.Title,
-			&scanned.summary.Address,
-			&scanned.summary.Neighborhood,
-			&scanned.summary.City,
-			&scanned.summary.State,
-			&scanned.summary.ImageURL,
-			&scanned.summary.Price,
-			&scanned.summary.Bedrooms,
-			&scanned.summary.Bathrooms,
-			&scanned.summary.ParkingSpaces,
-			&scanned.summary.TotalAreaM2,
-			&scanned.summary.ListingType,
-			&scanned.summary.Suites,
-			&scanned.summary.UsableAreaM2,
-			&scanned.amenitiesJSON,
-			&scanned.summary.Description,
-			&scanned.imagesJSON,
-		); err != nil {
-			return nil, err
-		}
-		if err := decodePropertySummaryJSON(&scanned); err != nil {
-			return nil, err
-		}
-		// Vitrine (busca do portal): sem identificação exata do imóvel.
-		out = append(out, portal.MaskPropertyPrivacy(&scanned.summary))
-	}
-	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 	return out, nil

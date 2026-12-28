@@ -1,30 +1,75 @@
 import { useEffect, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { Loader2, MessageSquare } from 'lucide-react';
 import { useSearchParams } from 'react-router';
+import { clsx } from 'clsx';
 import { Button } from '../../../shared/ui/button';
+import { getMediaUrl } from '../../../shared/media';
 import type { DealDTO } from '../../../shared/services/deal.service';
 import { portalService, type PortalOverviewLead } from '../services/portal.service';
 import { usePortalContact, type PortalContactTarget } from '../hooks/usePortalContact';
+import { getPortalInitials } from '../pages/PortalMessages.presentation';
+
+export function PortalContactAvatar({
+  src,
+  name,
+  sizeClass = 'size-11',
+}: {
+  src?: string;
+  name: string;
+  sizeClass?: string;
+}) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const resolved = src ? getMediaUrl(src) : '';
+  const showImage = Boolean(resolved && failedSrc !== resolved);
+  return (
+    <span
+      className={clsx(
+        'flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary-100 font-bold text-primary-700',
+        sizeClass,
+      )}
+    >
+      {showImage ? (
+        <img
+          src={resolved}
+          alt={name}
+          onError={() => setFailedSrc(resolved)}
+          className="size-full object-cover"
+        />
+      ) : (
+        getPortalInitials(name)
+      )}
+    </span>
+  );
+}
 
 // ─── Sub-componente local ────────────────────────────────────────────────────
 interface ContactOptionProps {
   label: string;
   sublabel: string;
+  avatar?: string;
+  kind?: 'broker' | 'deal';
   disabled: boolean;
   onClick: () => void;
 }
 
-function ContactOption({ label, sublabel, disabled, onClick }: ContactOptionProps) {
+function ContactOption({ label, sublabel, avatar, kind = 'broker', disabled, onClick }: ContactOptionProps) {
   return (
     <Button
       variant="outline"
       disabled={disabled}
       onClick={onClick}
-      className="w-full min-h-11 inline-flex items-start justify-start gap-2 rounded-xl h-auto whitespace-normal text-left"
+      className="w-full min-h-11 inline-flex items-center justify-start gap-3 rounded-xl h-auto py-2.5 whitespace-normal text-left"
     >
-      <span className="flex flex-col gap-0.5">
-        <span className="text-sm font-medium leading-snug">{label}</span>
-        {sublabel && <span className="text-xs text-muted-foreground font-normal leading-snug">{sublabel}</span>}
+      {kind === 'broker' ? (
+        <PortalContactAvatar src={avatar} name={label} sizeClass="size-9 text-xs" />
+      ) : (
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+          <MessageSquare className="size-4" aria-hidden="true" />
+        </span>
+      )}
+      <span className="flex min-w-0 flex-col gap-0.5">
+        <span className="text-sm font-medium leading-snug truncate">{label}</span>
+        {sublabel && <span className="text-xs text-muted-foreground font-normal leading-snug truncate">{sublabel}</span>}
       </span>
     </Button>
   );
@@ -110,21 +155,49 @@ export function PortalContactChooser({ onOpened }: { onOpened?: () => void }) {
             <ContactOption
               key={lead.id}
               label={lead.broker_name || 'Equipe da imobiliária'}
-              sublabel={lead.recommended_property?.title || lead.name || 'Atendimento'}
+              sublabel={
+                lead.recommended_property?.title
+                  ? `Seu corretor · ${lead.recommended_property.title}`
+                  : lead.name || 'Conversa direta com o corretor'
+              }
+              avatar={lead.broker_avatar}
+              kind="broker"
               disabled={opening}
               onClick={() => void chooseContact({ leadId: lead.id })}
             />
           ))}
 
-          {deals.map((deal) => (
-            <ContactOption
-              key={deal.id}
-              label={'Negociação ' + (deal.display_id || deal.id.slice(0, 8))}
-              sublabel="Conversa sobre este negócio"
-              disabled={opening}
-              onClick={() => void chooseContact({ dealId: deal.id })}
-            />
-          ))}
+          {deals.map((deal) => {
+            const hasLeadForBroker = Boolean(
+              deal.broker_name &&
+                leads.some(
+                  (lead) =>
+                    lead.broker_name &&
+                    lead.broker_name.trim().toLowerCase() === deal.broker_name!.trim().toLowerCase(),
+                ),
+            );
+            return (
+              <div key={deal.id} className="space-y-2">
+                {deal.broker_name && !hasLeadForBroker && (
+                  <ContactOption
+                    label={deal.broker_name}
+                    sublabel="Seu corretor · Conversa direta"
+                    avatar={deal.broker_avatar}
+                    kind="broker"
+                    disabled={opening}
+                    onClick={() => void chooseContact({ dealId: deal.id, preferDirect: true })}
+                  />
+                )}
+                <ContactOption
+                  label={'Negociação ' + (deal.display_id || deal.id.slice(0, 8))}
+                  sublabel="Conversa sobre este negócio"
+                  kind="deal"
+                  disabled={opening}
+                  onClick={() => void chooseContact({ dealId: deal.id })}
+                />
+              </div>
+            );
+          })}
         </div>
       )}
     </div>

@@ -4,7 +4,7 @@ import { clsx } from "clsx";
 import { Button } from "../../../shared/ui/button";
 import { PortalEmpty, PortalError } from "../components/PortalState";
 import { PortalSiteListingLink } from "../components/PortalSiteListingLink";
-import { formatCurrencyBRL0 } from "../../../shared/utils/format";
+import { formatCurrencyBRL0, formatISODateBR } from "../../../shared/utils/format";
 import { describeListingPrice } from "../../../shared/utils/listingPrice";
 import { PortalPage } from "../shell/PortalPage";
 import { PortalPageHeader } from "../shell/PortalPageHeader";
@@ -178,7 +178,12 @@ export function PortalImoveis() {
                   {overviewProps.find((entry) => entry.property.id === r.property_id)?.property.title || "Imóvel locado"}
                 </p>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  Locação ativa desde {r.start_date ? new Date(r.start_date).toLocaleDateString("pt-BR") : "—"}
+                  {r.status === "ACTIVE"
+                    ? "Locação ativa desde "
+                    : r.status === "ENDED"
+                      ? "Locação iniciada em "
+                      : "Locação rescindida — início em "}
+                  {r.start_date ? formatISODateBR(r.start_date) : "—"}
                 </p>
               </div>
               <span

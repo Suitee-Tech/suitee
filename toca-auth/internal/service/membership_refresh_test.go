@@ -235,6 +235,30 @@ func TestRefreshToken_PortalSkipsMembershipCheck(t *testing.T) {
 	}
 }
 
+// P0: /auth/portal/refresh não pode aceitar tokens de operador/admin — senão
+// ex-membros removidos ou rebaixados contornariam assertMembershipOnRefresh.
+func TestRefreshToken_PortalRejectsNonClientRole(t *testing.T) {
+	cases := []struct {
+		name       string
+		permission string
+		role       string
+	}{
+		{"admin", "admin", "admin"},
+		{"corretor", "member", "corretor"},
+		{"empty_role", "member", ""},
+		{"owner_permission_with_client_role", "owner", "cliente"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := newRefreshService(t, companyWith("owner-1"), testTenant, testAccount, tc.permission, tc.role)
+			_, err := svc.RefreshToken(context.Background(), "refresh-op", true)
+			if !errors.Is(err, ErrPortalRefreshForbidden) {
+				t.Fatalf("expected ErrPortalRefreshForbidden, got %v", err)
+			}
+		})
+	}
+}
+
 // Falha de leitura não pode derrubar todo o refresh (fail-open deliberado, como
 // no middleware), mas o caminho existe para não virar decisão implícita.
 func TestRefreshToken_MembershipReadFailureDoesNotBlock(t *testing.T) {

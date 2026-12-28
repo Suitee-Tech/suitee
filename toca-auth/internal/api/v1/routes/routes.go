@@ -276,8 +276,8 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 			{
 				auth.GET("/me", authHandler.Me)
 				auth.PATCH("/me", authHandler.UpdateMe)
-				auth.GET("/companies", authHandler.ListCompanies)
-				auth.POST("/switch-context", authHandler.SwitchContext)
+				auth.GET("/companies", pkgAuth.RejectFunctionalRoleAllowUnassigned("cliente"), authHandler.ListCompanies)
+				auth.POST("/switch-context", pkgAuth.RejectFunctionalRoleAllowUnassigned("cliente"), authHandler.SwitchContext)
 				auth.POST("/accept-invite", authHandler.AcceptInvitation)
 				auth.POST("/logout", authHandler.Logout)
 				auth.POST("/logout-all", authHandler.LogoutAll)

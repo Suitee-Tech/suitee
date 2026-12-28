@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"errors"
+	"net/http"
 	"slices"
 	"strings"
 
@@ -141,6 +142,9 @@ func portalServiceContext(runner *database.PostgresDB, crossRepo repository.Cros
 			c.Request = c.Request.WithContext(ctx)
 		} else if err != nil {
 			logger.Warn("portal scopes lookup failed", "error", err.Error())
+			response.Error(c, http.StatusServiceUnavailable, "não foi possível validar o escopo do portal")
+			c.Abort()
+			return
 		} else if requestedTenant != "" && requestedTenant != tokenTenantID {
 			response.Forbidden(c, "forbidden tenant scope")
 			c.Abort()

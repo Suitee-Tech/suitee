@@ -93,10 +93,10 @@ func SetupRouter(deps Deps) *gin.Engine {
 	v1 := r.Group("/api/v1")
 	v1.Use(pkgauth.InternalOrMiddleware(pkgauth.Config{SupabaseJWKSURL: deps.Cfg.JWT.SupabaseJWKSURL}))
 
-	// Portal do cliente: só precisa estar autenticado no tenant; a URL
-	// devolvida é sempre da própria imobiliária (tenant do JWT). Não exige
-	// sites:read porque o cliente final não tem permissões de gestão.
+	// Portal do cliente: só precisa estar autenticado como cliente; a URL
+	// devolvida é sempre da própria imobiliária (tenant do JWT ou query).
 	portal := v1.Group("/sites/portal")
+	portal.Use(pkgauth.RequireFunctionalRole("cliente"))
 	{
 		portal.GET("/listing-url", deps.SiteHandler.PortalListingURL)
 		portal.GET("/site", deps.SiteHandler.PortalSite)

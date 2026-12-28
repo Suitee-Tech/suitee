@@ -6,7 +6,7 @@ vi.mock("../../../apps/portal/services/portal-api", () => ({
 }));
 
 import portalApi from "../../../apps/portal/services/portal-api";
-import { portalService, type PortalUser } from "../portal.service";
+import { portalService, type PortalUser } from "../../../apps/portal/services/portal.service";
 
 describe("portalService.getCurrentUser normalization", () => {
   beforeEach(() => {

@@ -25,12 +25,15 @@ import (
 // e não envia nada — o contato é desconhecido para o portal.
 func (s *DealService) ensureClientAccount(ctx context.Context, tenantID, email, name, phone string) (string, error) {
 	authBaseURL := os.Getenv("AUTH_SERVICE_URL")
-	internalKey := os.Getenv("INTERNAL_API_KEY")
+	internalKey := strings.TrimSpace(os.Getenv("INTERNAL_CALLER_KEY"))
+	if internalKey == "" {
+		internalKey = strings.TrimSpace(os.Getenv("INTERNAL_API_KEY"))
+	}
 	if authBaseURL == "" {
 		return "", errors.New("AUTH_SERVICE_URL not configured")
 	}
 	if internalKey == "" {
-		return "", errors.New("INTERNAL_API_KEY not configured")
+		return "", errors.New("INTERNAL_CALLER_KEY/INTERNAL_API_KEY not configured")
 	}
 	authURL := authBaseURL + "/api/v1/auth/internal/accounts/ensure-client"
 
@@ -144,18 +147,19 @@ func PortalContactsWithoutAccount(d *deal.Deal) []PortalContact {
 // mesmo e-mail (a mesma pessoa pode aparecer em mais de um papel) e informa se
 // algum registro mudou. Não chama o serviço de identidade.
 func assignPortalAccount(d *deal.Deal, email, accountID string) bool {
-	if d == nil || accountID == "" {
+	trimmedEmail := strings.TrimSpace(email)
+	if d == nil || trimmedEmail == "" || accountID == "" {
 		return false
 	}
 	changed := false
 	for i := range d.Parties {
-		if strings.EqualFold(strings.TrimSpace(d.Parties[i].Email), email) && d.Parties[i].AccountID != accountID {
+		if strings.EqualFold(strings.TrimSpace(d.Parties[i].Email), trimmedEmail) && d.Parties[i].AccountID != accountID {
 			d.Parties[i].AccountID = accountID
 			changed = true
 		}
 	}
 	for i := range d.Signers {
-		if strings.EqualFold(strings.TrimSpace(d.Signers[i].Email), email) && d.Signers[i].AccountID != accountID {
+		if strings.EqualFold(strings.TrimSpace(d.Signers[i].Email), trimmedEmail) && d.Signers[i].AccountID != accountID {
 			d.Signers[i].AccountID = accountID
 			changed = true
 		}
@@ -186,13 +190,15 @@ func (s *DealService) ProvisionPortalAccounts(ctx context.Context, d *deal.Deal)
 	// o account_id conhecido antes de pedir qualquer coisa ao toca-auth.
 	known := map[string]string{}
 	for _, p := range d.Parties {
-		if id := strings.TrimSpace(p.AccountID); id != "" {
-			known[strings.ToLower(strings.TrimSpace(p.Email))] = id
+		email := strings.ToLower(strings.TrimSpace(p.Email))
+		if id := strings.TrimSpace(p.AccountID); id != "" && email != "" {
+			known[email] = id
 		}
 	}
 	for _, sgn := range d.Signers {
-		if id := strings.TrimSpace(sgn.AccountID); id != "" {
-			known[strings.ToLower(strings.TrimSpace(sgn.Email))] = id
+		email := strings.ToLower(strings.TrimSpace(sgn.Email))
+		if id := strings.TrimSpace(sgn.AccountID); id != "" && email != "" {
+			known[email] = id
 		}
 	}
 	changed := false
@@ -215,7 +221,7 @@ func (s *DealService) ProvisionPortalAccounts(ctx context.Context, d *deal.Deal)
 	for _, contact := range contacts {
 		accountID, err := s.ensureClientAccount(ctx, d.TenantID, contact.Email, contact.Name, contact.Phone)
 		if err != nil {
-			log.Printf("WARN: failed to provision portal account for deal=%s email=%s: %v", d.ID, contact.Email, err)
+			log.Printf("WARN: failed to provision portal account for deal=%s email=%s: %v", d.ID, maskEmailForLog(contact.Email), err)
 			continue
 		}
 		if assignPortalAccount(d, contact.Email, accountID) {

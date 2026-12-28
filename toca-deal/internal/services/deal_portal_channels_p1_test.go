@@ -252,3 +252,41 @@ func TestMyDealContactIncludesClientAndResponsibleBroker(t *testing.T) {
 		t.Fatal("opened unrelated deal")
 	}
 }
+
+func TestOpenMyDealBrokerChannelUsesDirectEndpointAndOwnership(t *testing.T) {
+	const tenant = "11111111-1111-4111-8111-111111111111"
+	selected := &deal.Deal{
+		ID:       "my-deal",
+		TenantID: tenant,
+		BrokerID: "responsible-broker",
+		Parties:  []deal.Party{{ID: "p1", AccountID: "portal-client", Name: "Maria Silva"}},
+	}
+	var request clients.EnsureChannelRequest
+	var calledPath string
+	base := clients.NewBaseClient("http://comm.test")
+	base.InternalAPIKey = "test-key"
+	base.HTTPClient.Transport = portalVisitTransport(func(r *http.Request) (*http.Response, error) {
+		calledPath = r.URL.Path
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Fatal(err)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"data":{"id":"direct-ch","type":"direct"}}`)), Header: make(http.Header)}, nil
+	})
+	svc := &DealService{repo: portalVisitDeals{selected: selected}, commClient: &clients.CommClient{BaseClient: base}}
+	ch, err := svc.OpenMyDealBrokerChannel(context.Background(), "portal-client", "", "my-deal")
+	if err != nil || ch.ID != "direct-ch" {
+		t.Fatalf("open direct broker channel failed: %+v %v", ch, err)
+	}
+	if calledPath != "/api/v1/comm/internal/channels/direct" {
+		t.Fatalf("expected direct endpoint, got %s", calledPath)
+	}
+	if request.DealID != "" {
+		t.Fatalf("expected empty deal_id for direct channel, got %q", request.DealID)
+	}
+	if len(request.Participants) != 2 || request.Participants[0] != "responsible-broker" || request.Participants[1] != "portal-client" {
+		t.Fatalf("unexpected participants: %v", request.Participants)
+	}
+	if _, err = svc.OpenMyDealBrokerChannel(context.Background(), "portal-client", "", "other-deal"); err == nil {
+		t.Fatal("opened direct broker channel for unrelated deal")
+	}
+}

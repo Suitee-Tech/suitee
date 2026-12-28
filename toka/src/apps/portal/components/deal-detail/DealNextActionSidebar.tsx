@@ -30,6 +30,7 @@ export interface DealNextActionSidebarProps {
   checklistProgress: ReturnType<typeof getChecklistProgress>;
   appointments: PortalAppointment[];
   chatLoadingDeal: boolean;
+  canScheduleVisit?: boolean;
   onNextAction: () => void;
   onOpenChat: () => void;
   onScrollToNegotiation: () => void;
@@ -42,6 +43,7 @@ export function DealNextActionSidebar({
   checklistProgress,
   appointments,
   chatLoadingDeal,
+  canScheduleVisit,
   onNextAction,
   onOpenChat,
   onScrollToNegotiation,
@@ -112,7 +114,9 @@ export function DealNextActionSidebar({
             <CalendarDays className="h-4 w-4" aria-hidden="true" />
             Ver agendamentos{appointments.length > 0 ? " (" + appointments.length + ")" : ""}
           </Button>
-          {deal.my_role !== "owner" && deal.my_role !== "guarantor" && deal.status !== "CANCELLED" && deal.status !== "CONVERTED" && (
+          {(canScheduleVisit ?? (deal.my_role !== "owner" && deal.my_role !== "guarantor" && deal.my_role !== "witness")) &&
+            deal.status !== "CANCELLED" &&
+            deal.status !== "CONVERTED" && (
             <Button
               variant="outline"
               onClick={onOpenSchedule}
@@ -137,7 +141,7 @@ export function DealNextActionSidebar({
           </div>
           <div className="flex items-start justify-between gap-4">
             <dt className="text-muted-foreground flex-shrink-0">Início</dt>
-            <dd className="text-right font-semibold text-foreground min-w-0 truncate max-w-[60%]">
+            <dd className="text-right font-semibold text-foreground min-w-0 tabular-nums">
               {formatPortalDateTime(deal.created_at) ?? "Não informado"}
             </dd>
           </div>

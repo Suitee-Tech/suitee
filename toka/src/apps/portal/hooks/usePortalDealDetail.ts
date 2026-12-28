@@ -189,6 +189,7 @@ export function usePortalDealDetail(id: string | undefined, requestedStage?: Dea
   // ── Handlers ───────────────────────────────────────────────────────────────
   const retryLoad = useCallback(() => {
     if (id) void queryClient.invalidateQueries({ queryKey: portalKeys.deal(id) });
+    setSignatureRealtimeNonce((n) => n + 1);
   }, [id, queryClient]);
 
   const refreshAppointmentsAfterAction = useCallback(async () => {
@@ -300,7 +301,7 @@ export function usePortalDealDetail(id: string | undefined, requestedStage?: Dea
                     ...(p.accepted_by ?? []),
                     {
                       party_id: deal.my_party_id!,
-                      role: deal.my_role ?? "buyer",
+                      role: deal.my_role ?? (deal.type === "RENT" ? "tenant" : "buyer"),
                       accepted_at: new Date().toISOString(),
                     },
                   ],
@@ -339,20 +340,28 @@ export function usePortalDealDetail(id: string | undefined, requestedStage?: Dea
     try {
       setIsSubmittingProposal(true);
       await portalService.rejectProposal(id, selectedProposalId, rejectReason, counterValue);
-      toast.success("Contraproposta enviada com sucesso.");
+      toast.success(
+        counterValue != null
+          ? "Contraproposta enviada com sucesso."
+          : "Proposta recusada.",
+      );
       const nextStatus = counterValue != null ? "COUNTER_OFFER" : "REJECTED";
       updateDeal(id, (prev) => ({
         ...prev,
         proposals: (prev.proposals || []).map((p) =>
           p.id === selectedProposalId
-            ? { ...p, status: nextStatus, notes: rejectReason, counter_value: counterValue }
+            ? {
+                ...p,
+                status: nextStatus,
+                ...(counterValue != null ? { counter_value: counterValue, accepted_by: [] } : {}),
+              }
             : p,
         ),
       }));
       await invalidateDeal(id);
       setRejectModalOpen(false);
-    } catch {
-      toast.error("Erro ao recusar proposta.");
+    } catch (error: unknown) {
+      toast.error(visitActionError(error, "Erro ao recusar proposta."));
     } finally {
       setIsSubmittingProposal(false);
     }

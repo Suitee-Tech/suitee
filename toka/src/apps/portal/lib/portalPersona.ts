@@ -549,9 +549,53 @@ export function portalCopy(persona: PortalPersona): PortalCopy {
         visits: GUARANTOR_VISITS,
       };
 
+    case "witness":
+      return {
+        propertiesNavLabel: "Imóveis",
+        propertiesNavPath: "/portal/imoveis",
+        journeyEyebrow: "Participação como testemunha",
+        journeyBody:
+          "Acompanhe o contrato em que você atua como testemunha e assine digitalmente quando solicitado.",
+        journeyPrimaryCta: { to: "/portal/mensagens?contact=1", label: "Falar com a imobiliária" },
+        journeySecondaryCta: { to: "/portal/imoveis", label: "Ver imóvel do contrato" },
+        overviewEyebrow: "Assinatura como testemunha",
+        stageHeadline: NEUTRAL_STAGE_HEADLINES,
+        primaryAction: {
+          CONTRACT: "Revisar e assinar contrato",
+          ANALYSIS: "Acompanhar processo",
+          PROPOSAL: "Ver proposta",
+          CONVERTED: "Ver contrato assinado",
+          NEGOTIATION: "Acompanhar processo",
+        },
+        recommendationsTitle: null,
+        recommendationsIntro: "",
+        quickActions: [
+          { key: "properties", to: "/portal/imoveis", label: "Imóvel do contrato" },
+          { key: "contact", to: "/portal/mensagens?contact=1", label: "Falar com a imobiliária" },
+        ],
+        propertyVisitCta: null,
+        propertyVisitReschedule: "",
+        propertyVisitOwnerHint:
+          "As visitas ao imóvel são conduzidas diretamente pela imobiliária.",
+        propertyContactCta: "Falar com a imobiliária",
+        propertyAddressHint: "Endereço do imóvel vinculado ao contrato.",
+        visitsTitle: "Visitas do processo",
+        visitsEmptyBody: "As visitas são conduzidas diretamente pela imobiliária.",
+        propertiesTitle: "Imóvel do contrato",
+        propertiesEmptyTitle: "Nenhum imóvel vinculado",
+        propertiesEmptyBody: "Os imóveis vinculados aos contratos em que você assina aparecem aqui.",
+        financeTitle: "Financeiro",
+        financeEntryLabel: "Financeiro",
+        repassesTitle: "Financeiro",
+        ticketsTitle: "Chamados",
+        proposalCta: "Ver proposta",
+        visits: GUARANTOR_VISITS,
+      };
+
     default:
-      // Fiador(a), testemunha ou papel não identificado: texto neutro e nenhuma
-      // afirmação sobre procurar ou oferecer o imóvel.
+      // Papel não identificado ou demais partes: texto neutro (sem afirmar
+      // compra/venda/locação), preservando sugestões e solicitação de visita
+      // para novos leads antes da classificação do atendimento.
       return {
         propertiesNavLabel: "Imóveis",
         propertiesNavPath: "/portal/imoveis",
@@ -562,7 +606,13 @@ export function portalCopy(persona: PortalPersona): PortalCopy {
         journeySecondaryCta: { to: "/portal/imoveis", label: "Ver imóveis do atendimento" },
         overviewEyebrow: "Seu negócio",
         stageHeadline: NEUTRAL_STAGE_HEADLINES,
-        primaryAction: ownerPrimaryActions(false),
+        primaryAction: {
+          CONTRACT: "Revisar contrato",
+          ANALYSIS: "Acompanhar análise",
+          PROPOSAL: "Ver proposta",
+          CONVERTED: "Ver detalhes",
+          NEGOTIATION: "Acompanhar negócio",
+        },
         recommendationsTitle: "Sugestões do seu corretor",
         recommendationsIntro: "Imóveis relacionados ao seu atendimento.",
         quickActions: [

@@ -26,12 +26,11 @@ import (
 // do PRÓPRIO negócio. O pool de serviço apenas remove o filtro de tenant, que
 // não se aplica a este ator.
 //
-// Por que aqui e não em `RunInServiceContext`: medido no beta, a transação de
-// serviço do `pkg/database` NÃO bypassa a RLS — `QueryServiceRow(s)` devolvem a
-// linha e `RunInServiceContext` + `QueryRowContext` devolvem zero SEM erro
-// (relatório separado). Estes dois métodos usam os helpers explícitos, que são
-// os verificados em produção, e o resto da superfície segue no repositório
-// comum embutido.
+// Por que aqui: o portal é cross-tenant por definição e as rotas do portal
+// não abrem transação global de serviço (evita segurar conexão do Postgres
+// durante chamadas HTTP/storage/antivírus). Os métodos abaixo usam os helpers
+// explícitos `QueryServiceRow(s)` / `ExecService*` no pool de serviço, e o
+// resto da superfície segue no repositório comum embutido.
 type portalDealRepository struct {
 	deal.Repository
 	db *database.PostgresDB
@@ -88,7 +87,7 @@ func (r *portalDealRepository) UpdateIfUnchanged(ctx context.Context, d *deal.De
 	}
 	tag, err := r.db.ExecServiceRows(ctx, `UPDATE deal.deals SET metadata = $1
 		WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL
-		AND COALESCE(NULLIF(metadata->>'updated_at', ''), '0001-01-01T00:00:00Z') = $4`,
+		AND COALESCE(NULLIF(metadata->>'updated_at', ''), '0001-01-01T00:00:00Z')::timestamptz = $4::timestamptz`,
 		string(metadata), d.ID, d.TenantID, expectedUpdatedAt.Format(time.RFC3339Nano))
 	if err != nil {
 		return err

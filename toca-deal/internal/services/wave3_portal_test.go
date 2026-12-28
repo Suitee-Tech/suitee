@@ -71,7 +71,15 @@ func TestUpdateMyChecklistPartyFields_CASConflict(t *testing.T) {
 			{ID: "p-1", AccountID: "acc-1", Email: "cliente@example.com", Name: "Cliente Um", Role: deal.PartyRoleBuyer},
 		},
 		Checklist: []deal.ChecklistItem{
-			{ID: "item-1", PartyID: "p-1", RequestMode: deal.RequestModeForm, Status: deal.ChecklistPending},
+			{
+				ID:          "item-1",
+				PartyID:     "p-1",
+				RequestMode: deal.RequestModeForm,
+				Status:      deal.ChecklistPending,
+				RequestedFields: []deal.ChecklistRequestedField{
+					{Key: "full_name", Label: "Nome completo", Required: true},
+				},
+			},
 		},
 	}
 	mem := newInMemoryDealRepo(seed)
@@ -117,10 +125,14 @@ func TestDownloadChecklistItem_StreamsFromDownloadService(t *testing.T) {
 	stored := &deal.Deal{
 		ID:       "deal-stream-1",
 		TenantID: "tenant-1",
+		Parties: []deal.Party{
+			{ID: "party-1", AccountID: "acct-1", Email: "cliente@example.com", Role: deal.PartyRoleTenant, IsPrimary: true},
+		},
 		Checklist: []deal.ChecklistItem{
 			{
 				ID:          "item-1",
 				Name:        "RG/CNH",
+				PartyID:     "party-1",
 				Status:      deal.ChecklistUploaded,
 				StorageKey:  "tenant-1/checklist/deal-stream-1/rg.pdf",
 				FileName:    "rg.pdf",
@@ -148,7 +160,7 @@ func TestDownloadChecklistItem_StreamsFromDownloadService(t *testing.T) {
 	require.Equal(t, pdfBytes, got)
 	require.Equal(t, "rg.pdf", opFile.Filename)
 
-	portalFile, portalFallback, err := svc.DownloadPortalChecklistItem(context.Background(), "tenant-1", "deal-stream-1", "item-1")
+	portalFile, portalFallback, err := svc.DownloadPortalChecklistItem(context.Background(), "tenant-1", "deal-stream-1", "acct-1", "cliente@example.com", "item-1")
 	require.NoError(t, err)
 	require.Empty(t, portalFallback)
 	require.NotNil(t, portalFile)

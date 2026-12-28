@@ -286,6 +286,7 @@ export function usePortalDashboard(): UsePortalDashboardReturn {
   };
 
   const retryOverview = (): void => {
+    void queryClient.invalidateQueries({ queryKey: portalKeys.overview() });
     if (activeDeal?.id) void queryClient.invalidateQueries({ queryKey: portalKeys.deal(activeDeal.id) });
   };
 

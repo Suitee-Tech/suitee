@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, Clock, Info, ShieldCheck } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, Info, RefreshCw, ShieldCheck } from "lucide-react";
 import { clsx } from "clsx";
+import { Button } from "../../../../shared/ui/button";
 import { portalService, type PortalGuaranteeView } from "../../services/portal.service";
 import { formatBillingChannelLabel } from "../../../../shared/components/contracts/ContractGuaranteeCard";
 import { formatCurrencyBRL, formatISODateBR } from "../../../../shared/utils/format";
@@ -8,36 +9,70 @@ import { formatCurrencyBRL, formatISODateBR } from "../../../../shared/utils/for
 export function PortalGuaranteeCard({
   dealId,
   myRole,
+  onLoaded,
 }: {
   dealId: string;
   myRole?: string;
+  onLoaded?: (view: PortalGuaranteeView | null) => void;
 }) {
   const [guarantee, setGuarantee] = useState<PortalGuaranteeView | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [retryKey, setRetryKey] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     setLoaded(false);
+    setLoadError(false);
     portalService
       .getMyDealGuarantee(dealId)
       .then((view) => {
         if (!cancelled) {
           setGuarantee(view);
           setLoaded(true);
+          onLoaded?.(view);
         }
       })
       .catch(() => {
         if (!cancelled) {
           setGuarantee(null);
+          setLoadError(true);
           setLoaded(true);
+          onLoaded?.(null);
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [dealId]);
+  }, [dealId, retryKey, onLoaded]);
 
-  if (!loaded || !guarantee) return null;
+  if (!loaded) return null;
+  if (loadError) {
+    return (
+      <section
+        aria-label="Garantia locatícia"
+        className="rounded-2xl border border-status-warning/30 bg-status-warning-soft/50 p-4 flex items-center justify-between gap-3"
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          <AlertTriangle className="h-4 w-4 shrink-0 text-status-warning" aria-hidden="true" />
+          <p className="text-xs font-medium text-foreground">
+            Não foi possível carregar os dados da garantia locatícia.
+          </p>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => setRetryKey((k) => k + 1)}
+          className="shrink-0 bg-card"
+        >
+          <RefreshCw className="h-3.5 w-3.5 mr-1.5" />
+          Tentar novamente
+        </Button>
+      </section>
+    );
+  }
+  if (!guarantee) return null;
 
   const billingLabel = formatBillingChannelLabel(guarantee.billing_channel);
   const isOk = guarantee.workflow_status === "GARANTIA_ATIVA" || guarantee.workflow_status === "APROVADA";

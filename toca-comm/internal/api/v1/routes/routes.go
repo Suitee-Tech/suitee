@@ -213,7 +213,7 @@ func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, not
 	}
 
 	// Metrics endpoint
-	v1.GET("/metrics", authMiddleware, requireMessagesRead, msgHandler.GetMetrics)
+	v1.GET("/metrics", authMiddleware, pkgauth.RejectFunctionalRole("cliente"), requireMessagesRead, msgHandler.GetMetrics)
 
 	// WhatsApp (OpenWA) session management — tenant conecta o próprio número.
 	// Requer JWT + permissão settings:manage_integrations. Não disponível para

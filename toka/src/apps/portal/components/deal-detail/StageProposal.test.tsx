@@ -146,4 +146,91 @@ describe("StageProposal — visualização rica e feedback de aceite", () => {
     expect(screen.getByText("2 de 2 confirmaram")).toBeInTheDocument();
     expect(screen.getByText("Proposta aceita por todas as partes")).toBeInTheDocument();
   });
+
+  it("oculta botões de aceite e contraproposta para fiador e testemunha", () => {
+    const deal = makeDeal({
+      type: "RENT",
+      my_party_id: "party-guarantor",
+      my_role: "guarantor",
+      parties: [
+        {
+          id: "party-tenant",
+          name: "Inquilino",
+          email: "inq@example.com",
+          role: "tenant",
+          is_primary: true,
+          created_at: "2026-11-30T10:00:00Z",
+          updated_at: "2026-11-30T10:00:00Z",
+        },
+        {
+          id: "party-owner",
+          name: "Locador",
+          email: "loc@example.com",
+          role: "owner",
+          is_primary: true,
+          created_at: "2026-11-30T10:00:00Z",
+          updated_at: "2026-11-30T10:00:00Z",
+        },
+        {
+          id: "party-guarantor",
+          name: "Fiador",
+          email: "fiador@example.com",
+          role: "guarantor",
+          is_primary: false,
+          created_at: "2026-11-30T10:00:00Z",
+          updated_at: "2026-11-30T10:00:00Z",
+        },
+      ],
+    });
+
+    render(
+      <StageProposal
+        deal={deal}
+        onAcceptProposal={vi.fn()}
+        onRejectProposal={vi.fn()}
+        isSubmittingProposal={false}
+      />,
+    );
+
+    expect(screen.queryByRole("button", { name: /Aceitar proposta/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Contraproposta|Recusar/i })).not.toBeInTheDocument();
+  });
+
+  it("seleciona a proposta mais recente mesmo quando a lista vem fora de ordem", () => {
+    const deal = makeDeal({
+      proposals: [
+        {
+          id: "prop-new",
+          value: 4_200,
+          payment_method: "Mensal",
+          status: "SENT",
+          accepted_by: [],
+          created_at: "2026-12-02T12:00:00Z",
+          created_by: "broker-1",
+        },
+        {
+          id: "prop-old",
+          value: 3_500,
+          payment_method: "Mensal",
+          status: "REJECTED",
+          accepted_by: [],
+          created_at: "2026-11-30T12:00:00Z",
+          created_by: "broker-1",
+        },
+      ],
+    });
+
+    const onAccept = vi.fn();
+    render(
+      <StageProposal
+        deal={deal}
+        onAcceptProposal={onAccept}
+        onRejectProposal={vi.fn()}
+        isSubmittingProposal={false}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Aceitar proposta/i }));
+    expect(onAccept).toHaveBeenCalledWith("prop-new");
+  });
 });

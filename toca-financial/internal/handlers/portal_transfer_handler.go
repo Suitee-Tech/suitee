@@ -148,7 +148,7 @@ func (h *PortalTransferHandler) ListMine(c *gin.Context) {
 			respondInternalError(c, err)
 			return
 		}
-		response.Paginated(c, "Transfers retrieved successfully", transfers, page, int(normLimit), total)
+		response.Paginated(c, "Transfers retrieved successfully", toPortalTransferDTOs(transfers), page, int(normLimit), total)
 		return
 	}
 
@@ -192,7 +192,7 @@ func (h *PortalTransferHandler) ListMine(c *gin.Context) {
 		all = all[normOffset:end]
 	}
 
-	response.Paginated(c, "Transfers retrieved successfully", all, page, int(normLimit), total)
+	response.Paginated(c, "Transfers retrieved successfully", toPortalTransferDTOs(all), page, int(normLimit), total)
 }
 
 // GetMine handles GET /api/v1/client-portal/transfers/:id.
@@ -215,7 +215,7 @@ func (h *PortalTransferHandler) GetMine(c *gin.Context) {
 	if !ok {
 		return
 	}
-	response.Success(c, "Transfer retrieved successfully", t)
+	response.Success(c, "Transfer retrieved successfully", toPortalTransferDTO(t))
 }
 
 // ReceiptMine handles GET /api/v1/client-portal/transfers/:id/receipt.

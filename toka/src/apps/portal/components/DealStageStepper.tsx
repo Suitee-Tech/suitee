@@ -63,7 +63,7 @@ export function DealStageStepper({ status, className, onStageClick }: DealStageS
                 onClick={onStageClick ? () => onStageClick(stageKey) : undefined}
                 aria-current={current ? "step" : undefined}
                 className={clsx(
-                  "flex flex-col items-center gap-1 w-full overflow-hidden",
+                  "flex flex-col items-center gap-1 w-full overflow-hidden rounded-xl py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
                   onStageClick && "cursor-pointer",
                 )}
               >
@@ -83,7 +83,8 @@ export function DealStageStepper({ status, className, onStageClick }: DealStageS
                     current ? "text-foreground" : completed ? "text-foreground/80" : "text-muted-foreground/70",
                   )}
                 >
-                  {SHORT_LABELS[meta.label] ?? meta.label}
+                  <span className="sm:hidden">{SHORT_LABELS[meta.label] ?? meta.label}</span>
+                  <span className="hidden sm:inline">{meta.label}</span>
                 </span>
               </Wrapper>
               {!isLast && (

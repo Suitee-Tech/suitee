@@ -108,20 +108,27 @@ func RenderTransferReceiptPDF(ctx TransferReceiptContext) ([]byte, error) {
 		pdf.CellFormat(0, 7, text, "", 1, "R", false, 0, "")
 	}
 
-	row("Aluguel Bruto", t.GrossRent, false)
+	grossLabel := "Aluguel Bruto"
+	if strings.EqualFold(strings.TrimSpace(t.SettlementType), "SALE") {
+		grossLabel = "Valor Bruto da Venda"
+	}
+	row(grossLabel, t.GrossRent, false)
 	row(fmt.Sprintf("Taxa de Administração (%.2f%%)", t.AdminFeePercent), t.AdminFeeAmount, true)
-	if t.MaintenanceDeductions > 0 {
-		row("Deduções de Manutenção", t.MaintenanceDeductions, true)
-	}
-	if t.OtherDeductions > 0 {
-		row("Outras Deduções", t.OtherDeductions, true)
-	}
-	for _, d := range t.DeductionDetails {
-		label := strings.TrimSpace(d.Description)
-		if label == "" {
-			label = "Dedução"
+	if len(t.DeductionDetails) > 0 {
+		for _, d := range t.DeductionDetails {
+			label := strings.TrimSpace(d.Description)
+			if label == "" {
+				label = "Dedução"
+			}
+			row(label, d.Amount, true)
 		}
-		row(label, d.Amount, true)
+	} else {
+		if t.MaintenanceDeductions > 0 {
+			row("Deduções de Manutenção", t.MaintenanceDeductions, true)
+		}
+		if t.OtherDeductions > 0 {
+			row("Outras Deduções", t.OtherDeductions, true)
+		}
 	}
 
 	pdf.Ln(2)

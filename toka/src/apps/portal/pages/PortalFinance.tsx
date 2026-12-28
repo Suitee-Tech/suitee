@@ -8,7 +8,6 @@
 import { Link } from "react-router";
 import { QrCode, Barcode, Receipt } from "lucide-react";
 import { clsx } from "clsx";
-import { format } from "date-fns";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { PortalError, PortalLoading } from "../components/PortalState";
 import { RelationshipSwitcher } from "../components/RelationshipSwitcher";
@@ -16,6 +15,7 @@ import { Button } from "../../../shared/ui/button";
 import { MetricValue } from "../../../shared/ui/metric-value";
 import { PortalRepassesView } from "../components/PortalRepassesView";
 import { PortalChargeBreakdown, shouldShowChargeBreakdown } from "../components/PortalChargeBreakdown";
+import { formatISODateBR } from "../../../shared/utils/format";
 import { PortalPage } from "../shell/PortalPage";
 import { PortalPageHeader } from "../shell/PortalPageHeader";
 import { BillCard } from "../components/finance/BillCard";
@@ -107,14 +107,16 @@ export function PortalFinance() {
             <p className="text-label text-muted-foreground/70 font-medium mb-1">Próximo vencimento</p>
             <MetricValue
               as="h2"
-              value={formatCurrencyBRL(nextDue.total_amount || nextDue.amount)}
+              value={formatCurrencyBRL(
+                Number.isFinite(nextDue.total_amount) ? nextDue.total_amount : nextDue.amount,
+              )}
               size="hero"
               wrapperClassName="mb-1"
               className="text-white"
             />
             <p className="text-sm text-muted-foreground/70 mb-4">
               {nextDueLabel} —{" "}
-              {format(new Date(nextDue.due_date), "dd/MM/yyyy")}
+              {formatISODateBR(nextDue.due_date)}
             </p>
 
             {shouldShowChargeBreakdown(nextDue) && (
@@ -157,6 +159,8 @@ export function PortalFinance() {
 
       <div className="flex items-center gap-2 mt-8 px-5">
         <button
+          type="button"
+          aria-pressed={filter === "OPEN"}
           onClick={() => selectFilter("OPEN")}
           className={clsx(
             "px-5 py-2 rounded-full text-sm font-medium transition-colors",
@@ -166,6 +170,8 @@ export function PortalFinance() {
           Em aberto
         </button>
         <button
+          type="button"
+          aria-pressed={filter === "PAID"}
           onClick={() => selectFilter("PAID")}
           className={clsx(
             "px-5 py-2 rounded-full text-sm font-medium transition-colors",
@@ -175,6 +181,8 @@ export function PortalFinance() {
           Pagos
         </button>
         <button
+          type="button"
+          aria-pressed={filter === "ALL"}
           onClick={() => selectFilter("ALL")}
           className={clsx(
             "px-5 py-2 rounded-full text-sm font-medium transition-colors",

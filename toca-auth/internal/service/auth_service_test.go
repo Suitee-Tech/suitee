@@ -492,7 +492,20 @@ func TestVerifyOTP_Email_ReturnsRefreshedTokensAndSetsMetadata(t *testing.T) {
 	ctx := context.Background()
 
 	sb := &fakeSupabase{}
-	accRepo := &fakeAccountRepo{}
+	accRepo := &fakeAccountRepo{
+		byID: map[string]*account.Account{
+			"acc1": {
+				ID:   "acc1",
+				Type: account.AccountTypeIndividual,
+				Individual: &user.User{
+					ID:       "acc1",
+					Email:    "client@example.com",
+					Role:     "user",
+					IsActive: true,
+				},
+			},
+		},
+	}
 	svc := newTestAuthService(accRepo, &fakeCredentialRepo{}, sb)
 
 	tokens, err := svc.VerifyOTP(ctx, "client@example.com", "123456")
@@ -510,9 +523,10 @@ func TestVerifyOTP_Email_ReturnsRefreshedTokensAndSetsMetadata(t *testing.T) {
 		t.Fatalf("unexpected app metadata: %#v", sb.updateMeta)
 	}
 
-	acc, _ := accRepo.GetByID(ctx, "acc1")
-	if acc == nil || acc.Individual == nil || acc.Individual.Email != "client@example.com" {
-		t.Fatalf("expected account to be created")
+	// Unknown accounts must never be auto-created by VerifyOTP.
+	unknownSvc := newTestAuthService(&fakeAccountRepo{}, &fakeCredentialRepo{}, &fakeSupabase{})
+	if _, err := unknownSvc.VerifyOTP(ctx, "stranger@example.com", "123456"); err == nil || err.Error() != "invalid or expired code" {
+		t.Fatalf("expected neutral error for unknown account, got %v", err)
 	}
 }
 

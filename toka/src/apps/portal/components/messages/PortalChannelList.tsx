@@ -1,15 +1,14 @@
 import { clsx } from 'clsx';
 import { BellOff, Loader2, MessageSquare, Pin, RefreshCw, Search, X } from 'lucide-react';
 import { Button } from '../../../../shared/ui/button';
-import { getMediaUrl } from '../../../../shared/media';
 import { PortalEmpty } from '../PortalState';
-import { PortalContactChooser } from '../PortalContactChooser';
+import { PortalContactAvatar, PortalContactChooser } from '../PortalContactChooser';
+import { usePortalContact } from '../../hooks/usePortalContact';
 import {
   formatPortalConversationTime,
   getPortalChannelAvatar,
   getPortalChannelName,
   getPortalChannelSubtitle,
-  getPortalInitials,
 } from '../../pages/PortalMessages.presentation';
 import type { Channel } from '../../hooks/usePortalChannels';
 
@@ -22,7 +21,7 @@ interface PortalChannelListProps {
   onSelectChannel: (c: Channel) => void;
   isLoading: boolean;
   myAccountId: string | null;
-  brokerInfo: { name?: string; avatar?: string } | null;
+  brokerInfo: { name?: string; avatar?: string; leadId?: string; dealId?: string } | null;
   isConnected: boolean;
   onRefresh: () => void;
   isLoadingChannels: boolean;
@@ -42,6 +41,24 @@ export function PortalChannelList({
   isLoadingChannels,
   onMobileClose,
 }: PortalChannelListProps) {
+  const { openContact, opening } = usePortalContact();
+  const hasDirectChannel = allChannels.some((channel) => channel.type === 'direct');
+  const query = channelSearch.trim().toLocaleLowerCase('pt-BR');
+  const showBrokerStarter = Boolean(
+    (brokerInfo?.leadId || brokerInfo?.dealId) &&
+      brokerInfo?.name &&
+      !hasDirectChannel &&
+      (!query ||
+        [brokerInfo.name, 'corretor', 'iniciar conversa']
+          .some((value) => value.toLocaleLowerCase('pt-BR').includes(query))),
+  );
+
+  const handleStartBrokerChat = async () => {
+    if (!brokerInfo?.leadId && !brokerInfo?.dealId) return;
+    if (await openContact({ leadId: brokerInfo.leadId, dealId: brokerInfo.dealId, preferDirect: true })) {
+      onMobileClose();
+    }
+  };
   return (
     <aside className="flex h-full w-full flex-col border-r border-border bg-card md:w-[320px] md:flex-none">
       <div className="border-b border-border px-4 pb-4 pt-5 md:pt-4">
@@ -85,11 +102,36 @@ export function PortalChannelList({
 
       <div className="flex-1 overflow-y-auto">
         <PortalContactChooser onOpened={onMobileClose} />
+        {showBrokerStarter && brokerInfo?.name && (
+          <button
+            type="button"
+            disabled={opening}
+            onClick={() => void handleStartBrokerChat()}
+            className="flex w-full items-center gap-3 border-b border-border/70 px-4 py-3.5 text-left transition hover:bg-muted/70 disabled:opacity-60"
+          >
+            <PortalContactAvatar src={brokerInfo.avatar} name={brokerInfo.name} sizeClass="size-11" />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate text-sm font-semibold text-foreground">{brokerInfo.name}</span>
+                {opening ? (
+                  <Loader2 className="size-3.5 shrink-0 animate-spin text-primary-600" aria-hidden="true" />
+                ) : (
+                  <span className="shrink-0 rounded-full bg-primary-50 px-2 py-0.5 text-micro font-semibold text-primary-700">
+                    Iniciar
+                  </span>
+                )}
+              </div>
+              <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                Seu corretor · Iniciar conversa direta
+              </p>
+            </div>
+          </button>
+        )}
         {isLoadingChannels && allChannels.length === 0 ? (
           <div role="status" aria-label="Carregando conversas" className="flex justify-center py-16">
             <Loader2 className="size-6 animate-spin text-primary-500" aria-hidden="true" />
           </div>
-        ) : channels.length === 0 && channelSearch ? (
+        ) : channels.length === 0 && !showBrokerStarter && channelSearch ? (
           <PortalEmpty
             icon={MessageSquare}
             title="Nenhuma conversa encontrada"
@@ -99,7 +141,7 @@ export function PortalChannelList({
         ) : channels.length === 0 ? null : (
           channels.map((channel) => {
             const name = getPortalChannelName(channel, myAccountId, brokerInfo?.name);
-            const avatar = getPortalChannelAvatar(channel, myAccountId);
+            const avatar = getPortalChannelAvatar(channel, myAccountId, brokerInfo?.avatar);
             const isActive = activeChannel?.id === channel.id;
             const unreadCount = channel.unread_count || 0;
             return (
@@ -112,10 +154,8 @@ export function PortalChannelList({
                   isActive ? 'bg-primary-50/80' : 'hover:bg-muted/70',
                 )}
               >
-                <div className="relative mt-0.5 flex size-11 shrink-0 items-center justify-center rounded-full bg-primary-100 font-bold text-primary-700">
-                  {avatar ? (
-                    <img src={getMediaUrl(avatar)} alt="" className="size-11 rounded-full object-cover" />
-                  ) : getPortalInitials(name)}
+                <div className="relative mt-0.5 shrink-0">
+                  <PortalContactAvatar src={avatar} name={name} sizeClass="size-11" />
                   {channel.is_pinned && (
                     <span className="absolute -right-0.5 -top-0.5 flex size-4 items-center justify-center rounded-full bg-status-warning text-white">
                       <Pin className="size-2.5" />

@@ -8,7 +8,14 @@ import {
 } from "../../pages/PortalDealDetail.presentation";
 import { StageDetails } from "./StageDetails";
 import { usePortalDealDetail } from "../../hooks/usePortalDealDetail";
-import type { PortalAppointment, PortalPartyFieldsUpdateRequest, PortalSignatureView } from "../../services/portal.service";
+import type {
+  PortalAppointment,
+  PortalGuaranteeView,
+  PortalPartyFieldsUpdateRequest,
+  PortalSignatureView,
+} from "../../services/portal.service";
+import { getProposalAcceptanceSummary } from "../../lib/proposalAcceptance";
+import { sortProposalsNewestFirst } from "../../pages/PortalDealDetail.presentation";
 import type { PortalVisitCopy } from "../../lib/portalPersona";
 
 type DealDetailReturn = ReturnType<typeof usePortalDealDetail>;
@@ -31,6 +38,7 @@ export interface DealStageTimelineProps {
   isSubmittingProposal: boolean;
   signatureRealtimeNonce?: number;
   signatureView: PortalSignatureView | null;
+  guaranteeView?: PortalGuaranteeView | null;
   appointmentPropertyLabel: string;
   visitsCopy: PortalVisitCopy;
   userEmail: string | undefined;
@@ -59,6 +67,7 @@ export function DealStageTimeline({
   isSubmittingProposal,
   signatureRealtimeNonce,
   signatureView,
+  guaranteeView,
   appointmentPropertyLabel,
   visitsCopy,
   userEmail,
@@ -75,6 +84,19 @@ export function DealStageTimeline({
 }: DealStageTimelineProps) {
   const currentIdx = PORTAL_DEAL_STAGES.findIndex((s) => s.key === deal.status);
   const analysisTracking = getPortalAnalysisTrackingSummary(deal, checklist ?? []);
+  const latestProposal =
+    deal.proposals && deal.proposals.length > 0
+      ? sortProposalsNewestFirst(deal.proposals)[0]
+      : null;
+  const proposalAcceptance = getProposalAcceptanceSummary(latestProposal, deal);
+  const scheduledVisitsCount = appointments.filter(
+    (a) => (a.status || "").toLowerCase() !== "cancelado",
+  ).length;
+  const totalSigners = signatureView?.total_count ?? deal.signers?.length ?? 0;
+  const signedSigners =
+    signatureView?.signed_count ??
+    deal.signers?.filter((s) => s.status === "SIGNED").length ??
+    0;
 
   return (
     <div className="relative mt-6 border-t border-border pt-5">
@@ -115,6 +137,45 @@ export function DealStageTimeline({
                         className: "bg-status-ok-soft text-status-ok",
                       }
                     : null
+            : null;
+        const stageChip =
+          analysisChip ??
+          (stage.key === "NEGOTIATION" && scheduledVisitsCount > 0
+            ? {
+                label: `${scheduledVisitsCount} visita${scheduledVisitsCount > 1 ? "s" : ""}`,
+                className: "bg-status-info-soft text-status-info",
+              }
+            : stage.key === "PROPOSAL" && latestProposal
+              ? proposalAcceptance.allAccepted || latestProposal.status === "ACCEPTED"
+                ? { label: "Aceita", className: "bg-status-ok-soft text-status-ok" }
+                : latestProposal.status === "COUNTER_OFFER"
+                  ? { label: "Contraproposta", className: "bg-status-warning-soft text-status-warning" }
+                  : latestProposal.status === "REJECTED"
+                    ? { label: "Recusada", className: "bg-status-critical-soft text-status-critical" }
+                    : { label: "Aguardando aceite", className: "bg-status-warning-soft text-status-warning" }
+              : stage.key === "CONTRACT"
+                ? totalSigners > 0 && signedSigners >= totalSigners
+                  ? { label: "Assinado", className: "bg-status-ok-soft text-status-ok" }
+                  : signatureView?.has_envelope
+                    ? {
+                        label: `Assinatura ${signedSigners}/${totalSigners}`,
+                        className: "bg-status-info-soft text-status-info",
+                      }
+                    : null
+                : null);
+        const conditionsChip =
+          stage.key === "CONTRACT" && deal.type === "RENT" && guaranteeView
+            ? {
+                label: `Condições · ${guaranteeView.status_label || guaranteeView.label}`,
+                className:
+                  guaranteeView.workflow_status === "GARANTIA_ATIVA" ||
+                  guaranteeView.workflow_status === "APROVADA"
+                    ? "bg-status-ok-soft text-status-ok"
+                    : guaranteeView.workflow_status === "RECUSADA" ||
+                        guaranteeView.workflow_status === "GARANTIA_DESCOBERTA"
+                      ? "bg-status-critical-soft text-status-critical"
+                      : "bg-status-warning-soft text-status-warning",
+              }
             : null;
 
         return (
@@ -175,14 +236,24 @@ export function DealStageTimeline({
                     >
                       {stageState}
                     </span>
-                    {analysisChip && (
+                    {stageChip && (
                       <span
                         className={clsx(
                           "rounded-full px-2 py-0.5 text-micro font-bold",
-                          analysisChip.className,
+                          stageChip.className,
                         )}
                       >
-                        {analysisChip.label}
+                        {stageChip.label}
+                      </span>
+                    )}
+                    {conditionsChip && (
+                      <span
+                        className={clsx(
+                          "rounded-full px-2 py-0.5 text-micro font-bold",
+                          conditionsChip.className,
+                        )}
+                      >
+                        {conditionsChip.label}
                       </span>
                     )}
                   </div>

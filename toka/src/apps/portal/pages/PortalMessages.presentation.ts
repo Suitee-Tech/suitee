@@ -129,8 +129,12 @@ export function filterPortalMessages(messages: UIMessage[], query: string): UIMe
   );
 }
 
-export function getPortalChannelAvatar(channel: Channel, accountId: string | null): string | undefined {
- if (channel.type !== 'direct') return undefined;
- const other = getPortalParticipants(channel).find((p) => p.id !== accountId);
- return typeof other === 'object' ? other.avatar_url : undefined;
+export function getPortalChannelAvatar(
+  channel: Channel,
+  accountId: string | null,
+  brokerAvatar?: string,
+): string | undefined {
+  if (channel.type !== 'direct') return undefined;
+  const other = getPortalParticipants(channel).find((p) => p.id !== accountId);
+  return (typeof other === 'object' ? other.avatar_url : undefined) || brokerAvatar;
 }

@@ -1,3 +1,4 @@
+import { useEffect, useMemo, useState } from "react";
 import { usePortalContact } from "../hooks/usePortalContact";
 import { Link } from "react-router";
 import { ChevronRight, Info, MessageCircle } from "lucide-react";
@@ -6,11 +7,13 @@ import { Skeleton } from "../../../shared/ui/skeleton";
 import { DealSwitcher } from "../components/DealSwitcher";
 import { usePortalDeals } from "../context/PortalDealsContext";
 import { usePortalPersona } from "../hooks/usePortalPersona";
+import { portalService, type PortalOverviewLead } from "../services/portal.service";
 import { PortalPage } from "../shell/PortalPage";
 import { PortalPageHeader } from "../shell/PortalPageHeader";
 
 export function PortalSupport() {
   const { deals, activeDeal, activeDealId, isLoading, setActiveDealId } = usePortalDeals();
+  const [overviewLeads, setOverviewLeads] = useState<PortalOverviewLead[]>([]);
   // Suporte por persona: manutenção só é fluxo de locação e a resposta sobre
   // visita muda de lado — quem anuncia não "agenda visita" ao próprio imóvel.
   const { persona, copy } = usePortalPersona();
@@ -20,6 +23,31 @@ export function PortalSupport() {
     : "As visitas ao seu imóvel são agendadas pela imobiliária com os interessados. Acompanhe os horários em \"Sua jornada\" — você não precisa agendar nada.";
 
   const { openContact, opening } = usePortalContact();
+
+  useEffect(() => {
+    let cancelled = false;
+    portalService
+      .getOverview()
+      .then((list) => {
+        if (!cancelled && Array.isArray(list)) setOverviewLeads(list);
+      })
+      .catch(() => {
+        // Best-effort: se falhar, cai no canal do negócio ou seletor.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const brokerLeadId = useMemo(() => {
+    const mine = (activeDeal?.parties ?? []).find((p) => p.id === activeDeal?.my_party_id);
+    if (mine?.lead_id) return mine.lead_id;
+    if (activeDeal?.tenant_id) {
+      const sameTenant = overviewLeads.find((l) => l.tenant_id === activeDeal.tenant_id && l.id);
+      if (sameTenant?.id) return sameTenant.id;
+    }
+    return overviewLeads[0]?.id || undefined;
+  }, [activeDeal?.my_party_id, activeDeal?.parties, activeDeal?.tenant_id, overviewLeads]);
 
   if (isLoading) {
     return (
@@ -51,7 +79,11 @@ export function PortalSupport() {
       <div className="rounded-2xl border border-primary/15 bg-primary/[0.08] p-5 shadow-sm mb-5">
         <h2 className="text-base font-bold text-primary mb-1">Fale com a imobiliária</h2>
         <p className="text-sm text-primary/80 mb-4">Converse com a equipe responsável pelo seu atendimento.</p>
-        <Button disabled={opening} onClick={() => void openContact({ dealId: activeDeal?.id })} className="w-full h-11 rounded-xl">
+        <Button
+          disabled={opening}
+          onClick={() => void openContact({ leadId: brokerLeadId, dealId: activeDeal?.id, preferDirect: true })}
+          className="w-full h-11 rounded-xl"
+        >
           <MessageCircle className="size-4 mr-2" /> {opening ? 'Abrindo conversa…' : 'Falar com o corretor'}
         </Button>
       </div>

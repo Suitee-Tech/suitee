@@ -90,7 +90,8 @@ func (h *PortalChargeHandler) ListMine(c *gin.Context) {
 			respondInternalError(c, err)
 			return
 		}
-		response.Paginated(c, "Charges retrieved successfully", charges, page, int(limit), total)
+		response.Paginated(c, "Charges retrieved successfully",
+			toPortalChargeDTOs(charges), page, int(limit), total)
 		return
 	}
 
@@ -131,7 +132,7 @@ func (h *PortalChargeHandler) ListMine(c *gin.Context) {
 		all = all[offset:end]
 	}
 
-	response.Paginated(c, "Charges retrieved successfully", all, page, int(limit), total)
+	response.Paginated(c, "Charges retrieved successfully", toPortalChargeDTOs(all), page, int(limit), total)
 }
 
 // GetMine handles GET /api/v1/client-portal/charges/:id.
@@ -155,7 +156,7 @@ func (h *PortalChargeHandler) GetMine(c *gin.Context) {
 	if ch == nil {
 		return
 	}
-	response.Success(c, "Charge retrieved successfully", ch)
+	response.Success(c, "Charge retrieved successfully", toPortalChargeDTO(ch))
 }
 
 // canOwnerAccessCharge: true se algum leadID do caller aparece em
@@ -208,15 +209,38 @@ func (h *PortalChargeHandler) resolveChargeForPortal(c *gin.Context, missingAcco
 // @Success      200 {file} binary
 // @Router       /client-portal/charges/{id}/receipt [get]
 func (h *PortalChargeHandler) GetReceiptMine(c *gin.Context) {
-	ch := h.resolveChargeForPortal(c, 403)
+	scopes, ok := resolvePortalScopes(c, h.crossRepo, 401)
+	if !ok {
+		return
+	}
+	id := c.Param("id")
+	var (
+		ch      *charge.Charge
+		isOwner bool
+	)
+	for _, sc := range scopes {
+		candidate, err := h.chargeService.GetByID(c.Request.Context(), sc.TenantID, id)
+		if err != nil || candidate == nil {
+			continue
+		}
+		if canOwnerAccessCharge(candidate, sc.LeadIDs) {
+			ch = candidate
+			isOwner = ch.OwnerID != "" && slices.Contains(sc.LeadIDs, ch.OwnerID)
+			break
+		}
+	}
 	if ch == nil {
+		response.NotFound(c, "charge not found")
 		return
 	}
 	if ch.Status != charge.StatusPaid && ch.Status != charge.StatusPartiallyPaid {
 		response.ValidationError(c, "only paid or partially paid charges have a receipt")
 		return
 	}
-	pdf, err := service.RenderChargeReceiptPDF(service.ChargeReceiptContext{Charge: ch})
+	pdf, err := service.RenderChargeReceiptPDF(service.ChargeReceiptContext{
+		Charge:          ch,
+		HideAgencySplit: !isOwner,
+	})
 	if err != nil {
 		respondInternalError(c, err)
 		return

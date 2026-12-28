@@ -129,15 +129,11 @@ func (h *DealHandler) GetMyDealMaintenanceAttachmentUploadURL(c *gin.Context) {
 
 	out, err := h.service.GetMyDealMaintenanceAttachmentUploadURL(c.Request.Context(), accountID, email, id, req.FileName, req.ContentType, req.FileSize)
 	if err != nil {
-		if err.Error() == "deal not found or access denied" {
-			response.Forbidden(c, "access denied")
-			return
-		}
 		if err.Error() == "storage service not configured" || strings.Contains(err.Error(), "presigned PUT not supported") {
 			response.Conflict(c, "direct upload unavailable")
 			return
 		}
-		response.InternalServerError(c, "failed to generate upload URL")
+		respondUploadError(c, err)
 		return
 	}
 	response.Success(c, "Presigned upload URL generated", out)
@@ -159,7 +155,7 @@ func (h *DealHandler) CompleteMyDealMaintenanceAttachmentUpload(c *gin.Context) 
 
 	out, err := h.service.CompleteMyDealMaintenanceAttachmentUpload(c.Request.Context(), accountID, email, id, req.StorageKey)
 	if err != nil {
-		response.InternalError(c, err)
+		respondPortalError(c, err)
 		return
 	}
 	response.Success(c, "Attachment upload completed", out)
@@ -181,7 +177,7 @@ func (h *DealHandler) GetMyTicketAttachmentUploadURL(c *gin.Context) {
 
 	out, err := h.service.GetMyTicketAttachmentUploadURL(c.Request.Context(), accountID, email, ticketID, req.FileName, req.ContentType, req.FileSize)
 	if err != nil {
-		if err.Error() == "ticket not found or access denied" {
+		if errors.Is(err, services.ErrPortalTicketAccessDenied) || err.Error() == "ticket not found or access denied" {
 			response.Forbidden(c, "access denied")
 			return
 		}
@@ -189,7 +185,7 @@ func (h *DealHandler) GetMyTicketAttachmentUploadURL(c *gin.Context) {
 			response.Conflict(c, "direct upload unavailable")
 			return
 		}
-		response.InternalServerError(c, "failed to generate upload URL")
+		respondUploadError(c, err)
 		return
 	}
 	response.Success(c, "Presigned upload URL generated", out)
@@ -211,7 +207,7 @@ func (h *DealHandler) CompleteMyTicketAttachmentUpload(c *gin.Context) {
 
 	out, err := h.service.CompleteMyTicketAttachmentUpload(c.Request.Context(), accountID, email, ticketID, req.StorageKey)
 	if err != nil {
-		response.InternalError(c, err)
+		respondPortalError(c, err)
 		return
 	}
 	response.Success(c, "Attachment upload completed", out)
@@ -312,7 +308,7 @@ func (h *DealHandler) CreateMyDealMaintenanceTicket(c *gin.Context) {
 
 	ticket, err := h.service.CreateMyDealMaintenanceTicket(c.Request.Context(), accountID, email, name, id, req)
 	if err != nil {
-		response.InternalError(c, err)
+		respondPortalError(c, err)
 		return
 	}
 	response.Success(c, "Maintenance ticket created successfully", ticket)
@@ -352,7 +348,7 @@ func (h *DealHandler) CreateMyDealTicket(c *gin.Context) {
 
 	t, err := h.service.CreateMyDealTicket(c.Request.Context(), accountID, email, name, id, req)
 	if err != nil {
-		response.InternalError(c, err)
+		respondPortalError(c, err)
 		return
 	}
 	response.Success(c, "Ticket created successfully", t)
@@ -392,7 +388,7 @@ func (h *DealHandler) AddMyTicketComment(c *gin.Context) {
 
 	comment, err := h.service.AddMyTicketComment(c.Request.Context(), accountID, email, name, ticketID, req)
 	if err != nil {
-		response.InternalError(c, err)
+		respondPortalError(c, err)
 		return
 	}
 	response.Success(c, "Comment added successfully", comment)

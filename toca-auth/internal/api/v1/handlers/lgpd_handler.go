@@ -199,6 +199,9 @@ type DeleteMyAccountRequest struct {
 	// possamos identificar padrões (ex.: bug específico levando users
 	// a sair).
 	Reason string `json:"reason,omitempty"`
+	// SecurityCode (TOTP ou código enviado por e-mail) exigido antes da
+	// anonimização definitiva da conta.
+	SecurityCode string `json:"security_code,omitempty"`
 }
 
 // DeleteMyAccount godoc
@@ -237,6 +240,13 @@ func (h *LGPDHandler) DeleteMyAccount(c *gin.Context) {
 	if strings.TrimSpace(req.Confirm) != expectedConfirm {
 		response.ValidationError(c, "Para confirmar, envie confirm='"+expectedConfirm+"'")
 		return
+	}
+	if h.authService != nil {
+		if err := h.authService.VerifyStepUpSecurityCode(c.Request.Context(), userID, req.SecurityCode); err != nil {
+			if respondStepUpError(c, err, "excluir a conta") {
+				return
+			}
+		}
 	}
 
 	// Audit ANTES da execução — se a anonymização travar a metade,

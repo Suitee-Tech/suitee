@@ -25,9 +25,19 @@ export function StageContract({
   }
 
   const normalizedEmail = userEmail?.trim().toLowerCase();
-  const mySignerInfo = normalizedEmail
+  const matchedDealSigner = normalizedEmail
     ? deal.signers?.find((s) => s.email?.trim().toLowerCase() === normalizedEmail)
     : undefined;
+  const mySignerInfo =
+    matchedDealSigner ??
+    (signatureView?.my_signer
+      ? {
+          id: signatureView.my_signer.signer_id,
+          name: signatureView.my_signer.name,
+          role: signatureView.my_signer.role,
+          status: signatureView.my_signer.status,
+        }
+      : undefined);
   const totalSigners = signatureView?.total_count ?? deal.signers?.length ?? 0;
   const signedSigners =
     signatureView?.signed_count ?? deal.signers?.filter((s) => s.status === "SIGNED").length ?? 0;

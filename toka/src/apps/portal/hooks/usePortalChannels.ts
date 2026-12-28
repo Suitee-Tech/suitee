@@ -42,7 +42,7 @@ export function usePortalChannels() {
   const [channelsError, setChannelsError] = useState<unknown>(null);
   const [messagesError, setMessagesError] = useState<unknown>(null);
   const [typingUsers, setTypingUsers] = useState<Record<string, string>>({});
-  const [brokerInfo, setBrokerInfo] = useState<{ name?: string; avatar?: string } | null>(null);
+  const [brokerInfo, setBrokerInfo] = useState<{ name?: string; avatar?: string; leadId?: string; dealId?: string } | null>(null);
   const { onMessage, isConnected } = usePortalWebSocket();
   const channelsRef = useRef(channels);
   channelsRef.current = channels;
@@ -125,19 +125,46 @@ export function usePortalChannels() {
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
     import('../services/portal.service')
-      .then(({ portalService }) =>
-        portalService
-          .getOverview()
-          .then((overview) => {
-            const lead = overview?.[0];
-            if (lead?.broker_name) {
-              setBrokerInfo({ name: lead.broker_name, avatar: lead.broker_avatar || undefined });
-            }
-          })
-          .catch(() => {}),
-      )
+      .then(async ({ portalService }) => {
+        try {
+          const overview = await portalService.getOverview();
+          const list = Array.isArray(overview) ? overview : [];
+          const lead =
+            list.find((item) => item?.broker_name && item?.id) ||
+            list.find((item) => item?.broker_name) ||
+            list[0];
+          if (!cancelled && lead?.broker_name) {
+            setBrokerInfo({
+              name: lead.broker_name,
+              avatar: lead.broker_avatar || undefined,
+              leadId: lead.id || undefined,
+            });
+            return;
+          }
+        } catch {
+          // Segue para fallback pelo negócio vinculado.
+        }
+        try {
+          const deals = await portalService.getDeals();
+          const list = Array.isArray(deals) ? (deals as Array<{ id?: string; broker_name?: string; broker_avatar?: string }>) : [];
+          const dealWithBroker = list.find((item) => item?.broker_name && item?.id);
+          if (!cancelled && dealWithBroker?.broker_name) {
+            setBrokerInfo({
+              name: dealWithBroker.broker_name,
+              avatar: dealWithBroker.broker_avatar || undefined,
+              dealId: dealWithBroker.id,
+            });
+          }
+        } catch {
+          // Best-effort: sem corretor disponível, mantém apenas os canais existentes.
+        }
+      })
       .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {

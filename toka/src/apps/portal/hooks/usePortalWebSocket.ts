@@ -12,10 +12,12 @@ type MessageHandler = (message: WSMessage) => void;
 type StatusHandler = (isConnected: boolean) => void;
 
 const RECONNECT_DELAY_MS = 3000;
+const MAX_RECONNECT_DELAY_MS = 30000;
 
 class PortalWebSocketManager {
   private socket: WebSocket | null = null;
   private reconnectTimeout: ReturnType<typeof setTimeout> | null = null;
+  private reconnectAttempt = 0;
   private consumerCount = 0;
   private isConnected = false;
   private readonly messageHandlers = new Set<MessageHandler>();
@@ -118,6 +120,7 @@ class PortalWebSocketManager {
 
     socket.onopen = () => {
       if (!this.isCurrentSocket(socket)) return;
+      this.reconnectAttempt = 0;
       this.setConnectionStatus(true);
     };
 
@@ -162,10 +165,20 @@ class PortalWebSocketManager {
   private scheduleReconnect() {
     if (this.consumerCount === 0 || this.reconnectTimeout) return;
 
+    const attempt = this.reconnectAttempt;
+    this.reconnectAttempt += 1;
+    const baseDelay = Math.min(
+      RECONNECT_DELAY_MS * Math.pow(2, attempt),
+      MAX_RECONNECT_DELAY_MS,
+    );
+    // Keep the first retry deterministic (3s) and add jitter on backoff attempts
+    // to prevent thundering herds during prolonged outages.
+    const jitter = attempt === 0 ? 0 : Math.floor(Math.random() * 500);
+
     this.reconnectTimeout = setTimeout(() => {
       this.reconnectTimeout = null;
       this.connect();
-    }, RECONNECT_DELAY_MS);
+    }, baseDelay + jitter);
   }
 
   private stop() {

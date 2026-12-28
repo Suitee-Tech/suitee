@@ -187,9 +187,7 @@ const tryPost = async <T>(paths: string[], body: unknown): Promise<T> => {
 };
 
 export const login = async (email: string, password: string): Promise<LoginResponse> => {
-  const response = await api.post<any>('/auth/login', { email, password }, {
-    headers: { 'X-Auth-Version': 'legacy' },
-  });
+  const response = await api.post<any>('/auth/login', { email, password });
   const data = extractData<LoginResponse>(response);
   if (data?.access_token) {
     setAccessToken(data.access_token);
@@ -214,9 +212,7 @@ export interface RegisterRequest {
 }
 
 export const register = async (data: RegisterRequest): Promise<RegisterResponse> => {
-  const response = await api.post<any>('/auth/register', data, {
-    headers: { 'X-Auth-Version': 'legacy' },
-  });
+  const response = await api.post<any>('/auth/register', data);
   const result = extractData<RegisterResponse>(response);
   if (result?.access_token) {
     setAccessToken(result.access_token);
@@ -236,7 +232,6 @@ export const verifyEmailCode = async (
       code,
       ...(password ? { password } : {}),
     },
-    { headers: { 'X-Auth-Version': 'legacy' } },
   );
   const result = extractData<VerifyEmailResponse>(response);
   if (result?.access_token) {
@@ -348,9 +343,7 @@ export const sendInvitationVerificationCode = async (token: string): Promise<voi
 };
 
 export const acceptPublicInvitation = async (token: string, data?: Partial<RegisterRequest>): Promise<LoginResponse> => {
-  const response = await api.post(`/auth/invitations/${token}/accept`, data || {}, {
-    headers: { 'X-Auth-Version': 'legacy' },
-  });
+  const response = await api.post(`/auth/invitations/${token}/accept`, data || {});
   const res = extractData<LoginResponse>(response);
   if (res?.access_token) {
     setAccessToken(res.access_token);
@@ -369,7 +362,6 @@ export const verifyLogin2FA = async (
   const response = await client.post<any>(
     '/auth/2fa/verify',
     { challenge_token: challengeToken, method, code },
-    { headers: { 'X-Auth-Version': 'legacy' } },
   );
   const data = extractData<LoginResponse>(response);
   if (client === api && data?.access_token) {
@@ -552,9 +544,7 @@ export const switchContext = async (companyId: string): Promise<LoginResponse> =
 
   for (const path of paths) {
     try {
-      const response = await api.post<any>(path, body, {
-        headers: { 'X-Auth-Version': 'legacy' },
-      });
+      const response = await api.post<any>(path, body);
       const tokens = extractData<LoginResponse>(response);
       if (tokens?.access_token) {
         setAccessToken(tokens.access_token);

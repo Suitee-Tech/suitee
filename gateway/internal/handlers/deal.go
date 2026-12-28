@@ -91,8 +91,6 @@ func RegisterDeal(r *gin.Engine, cfg gwconfig.Config, pxy *proxy.Service) {
 		}
 		dealsProxy(c)
 	})
-	r.Any("/api/v1/portal", dealsProxy)
-	r.Any("/api/v1/portal/*path", dealsProxy)
 
 	clientPortalRouter := func(c *gin.Context) {
 		switch clientPortalService(c.Param("path")) {

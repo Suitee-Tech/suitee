@@ -26,6 +26,7 @@ export function ClientSignaturePanel({
 }) {
   const [view, setView] = useState<PortalSignatureView | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [refreshNonce, setRefreshNonce] = useState(0);
   const [contractViewerOpen, setContractViewerOpen] = useState(false);
 
@@ -33,10 +34,12 @@ export function ClientSignaturePanel({
     let cancelled = false;
     const load = async () => {
       setLoading(true);
+      setLoadError(false);
       try {
         const v = await portalService.getDealSignature(dealId);
         if (!cancelled) setView(v);
       } catch {
+        if (!cancelled) setLoadError(true);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -54,8 +57,10 @@ export function ClientSignaturePanel({
     try {
       const v = await portalService.getDealSignature(dealId);
       setView(v);
+      setLoadError(false);
       return v;
     } catch {
+      toast.error("Não foi possível atualizar os dados da assinatura. Tente novamente.");
       return null;
     }
   }, [dealId]);
@@ -79,6 +84,21 @@ export function ClientSignaturePanel({
 
       {loading ? (
         <p className="text-xs text-muted-foreground">Carregando informações da assinatura…</p>
+      ) : loadError ? (
+        <div className="flex items-center justify-between gap-3 rounded-lg border border-status-warning/30 bg-status-warning-soft/50 p-3">
+          <p className="text-xs text-foreground">
+            Não foi possível carregar os dados da assinatura agora.
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => setRefreshNonce((n) => n + 1)}
+            className="shrink-0 bg-card"
+          >
+            Tentar novamente
+          </Button>
+        </div>
       ) : !view?.has_envelope ? (
         <p className="text-xs text-muted-foreground">
           O contrato ainda não foi enviado para assinatura. Você será notificado assim que estiver disponível.

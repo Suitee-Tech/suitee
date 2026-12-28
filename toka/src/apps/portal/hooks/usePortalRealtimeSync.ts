@@ -22,15 +22,17 @@ export function usePortalRealtimeSync() {
       };
 
       switch (type) {
+        // PortalDealsContext already debounces deals() + deal(id) invalidation for
+        // deal_status_changed, proposal_update, checklist_solicited and signature_update;
+        // here we only refresh checklist state and show user-facing notifications.
         case "deal_status_changed":
         case "proposal_update":
-        case "deal_contract_signed":
-        case "due_diligence_updated":
           if (dealId) {
             queryClient.invalidateQueries({ queryKey: portalKeys.dealChecklist(dealId) });
           }
-          invalidateDealScope(dealId);
           break;
+        case "deal_contract_signed":
+        case "due_diligence_updated":
         case "checklist_updated":
           if (dealId) {
             queryClient.invalidateQueries({ queryKey: portalKeys.dealChecklist(dealId) });
@@ -41,7 +43,6 @@ export function usePortalRealtimeSync() {
           if (dealId) {
             queryClient.invalidateQueries({ queryKey: portalKeys.dealChecklist(dealId) });
           }
-          invalidateDealScope(dealId);
           if (payload?.item_name) {
             toast.info(`Documento solicitado: ${payload.item_name}`);
           }

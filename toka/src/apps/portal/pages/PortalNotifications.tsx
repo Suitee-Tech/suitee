@@ -73,7 +73,7 @@ export function PortalNotifications() {
       <div className="px-5 pt-5">
 
       <Tabs defaultValue="all" className="w-full">
-        <TabsList className="w-full grid w-full grid-cols-3 mb-6 border-b border-border">
+        <TabsList className="grid w-full grid-cols-3 mb-6 border-b border-border">
           <TabsTrigger value="all">Todas</TabsTrigger>
           <TabsTrigger value="unread">
             Não lidas{" "}
@@ -186,7 +186,11 @@ function NotificationList({
               })()}
               <div className="flex items-center justify-between mt-3">
                 <span className="text-xs font-medium text-muted-foreground/70">
-                  {formatDistanceToNow(new Date(n.created_at), { addSuffix: true, locale: ptBR })}
+                  {(() => {
+                    const parsed = n.created_at ? new Date(n.created_at) : null;
+                    if (!parsed || Number.isNaN(parsed.getTime())) return "—";
+                    return formatDistanceToNow(parsed, { addSuffix: true, locale: ptBR });
+                  })()}
                 </span>
                 {!n.is_read && (
                   <Button

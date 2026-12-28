@@ -7,8 +7,9 @@
  * 1. O visualizador buscava a rota autenticada com o cliente do PAINEL
  *    (operadores). O token do portal não vale ali e a resposta era 401/403 —
  *    daí "o arquivo não pôde ser baixado desta rota autenticada". O portal
- *    injeta `fetchPortalContent`, que usa a própria URL (ela já carrega o token
- *    do portal na query, o mesmo que a tag <img> do chat usa com sucesso).
+ *    injeta `fetchPortalContent`, que envia o Bearer em memória (com retry
+ *    único via refresh em 401) e mantém `same-origin` para não quebrar URLs
+ *    assinadas cross-origin do Storage.
  *
  * 2. O arquivo do checklist era salvo com a rota de OPERADOR
  *    (`/api/v1/deals/:id/checklist/:itemId/download`, que exige `deals:read`) e

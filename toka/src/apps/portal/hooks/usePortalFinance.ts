@@ -12,10 +12,9 @@
  *
  * Wave XXVI
  */
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useRef } from "react";
 import { useLocation, useNavigate } from "react-router";
-import { differenceInCalendarDays } from "date-fns";
-import type { PortalCharge } from "../services/portal.service";
+import { portalService, type PortalCharge } from "../services/portal.service";
 import { usePortalDeals } from "../context/PortalDealsContext";
 import { usePortalPersona } from "./usePortalPersona";
 import { usePortalDealCharges } from "./useDealResources";
@@ -77,8 +76,61 @@ export function usePortalFinance(): UsePortalFinanceReturn {
     setFilter(filterFromUrl);
   }, [filterFromUrl]);
 
-  // ── Derivações de charges ─────────────────────────────────────────────
+  // Deep-link ?rental_id= (links vindos de PortalRentalDetails)
+  const rentalIdFromUrl = useMemo(() => {
+    try {
+      return new URLSearchParams(location.search).get("rental_id");
+    } catch {
+      return null;
+    }
+  }, [location.search]);
+  const appliedRentalIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!rentalIdFromUrl || appliedRentalIdRef.current === rentalIdFromUrl) return;
+    let cancelled = false;
+    portalService
+      .getMyRentals()
+      .then((rentals) => {
+        if (cancelled) return;
+        const match = (rentals ?? []).find((item) => item.rental.id === rentalIdFromUrl);
+        if (match?.rental.deal_id) {
+          appliedRentalIdRef.current = rentalIdFromUrl;
+          setActiveDealId(match.rental.deal_id);
+        }
+      })
+      .catch(() => {
+        // Best-effort deep-link resolution.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [rentalIdFromUrl, setActiveDealId]);
+
+  // Deep-link ?charge= (links vindos de notificações de cobrança)
+  const chargeIdFromUrl = useMemo(() => {
+    try {
+      return new URLSearchParams(location.search).get("charge");
+    } catch {
+      return null;
+    }
+  }, [location.search]);
+  const appliedChargeIdRef = useRef<string | null>(null);
   const charges: PortalCharge[] = useMemo(() => chargesQuery.data ?? [], [chargesQuery.data]);
+  useEffect(() => {
+    if (!chargeIdFromUrl || appliedChargeIdRef.current === chargeIdFromUrl || charges.length === 0) return;
+    const match = charges.find((c) => c.id === chargeIdFromUrl);
+    if (!match) return;
+    appliedChargeIdRef.current = chargeIdFromUrl;
+    if (match.status === "PAID" || match.status === "PARTIALLY_PAID") {
+      setFilter("PAID");
+    } else if (match.status === "PENDING" || match.status === "OVERDUE") {
+      setFilter("OPEN");
+    } else {
+      setFilter("ALL");
+    }
+  }, [chargeIdFromUrl, charges]);
+
+  // ── Derivações de charges ─────────────────────────────────────────────
   const isChargesLoading = chargesQuery.isPending && Boolean(activeDeal?.id);
   const chargesError = chargesQuery.error;
 

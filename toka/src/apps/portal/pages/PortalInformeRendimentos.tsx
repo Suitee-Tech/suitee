@@ -56,7 +56,7 @@ export function PortalInformeRendimentos() {
 
   return (
     <PortalPage width="xl">
-      <PortalPageHeader title="Declaração para IR" backTo="/portal/menu" className="-mx-5 px-5" />
+      <PortalPageHeader title="Declaração para IR" backTo="/portal/menu" />
 
       <p className="px-5 text-label text-muted-foreground">
         Informe de Rendimentos anual dos seus imóveis administrados — use na sua declaração de Imposto de Renda.
@@ -197,11 +197,11 @@ function InformeCard({ informe, downloading, onDownload }: InformeCardProps) {
 
       <button
         onClick={onDownload}
-        disabled={downloading}
+        disabled={downloading || informe.status !== "READY"}
         className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl bg-card border border-border hover:bg-muted text-sm font-bold text-foreground disabled:opacity-50 transition-colors"
       >
         {downloading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
-        Baixar informe PDF
+        {informe.status === "READY" ? "Baixar informe PDF" : "Informe em preparação"}
       </button>
     </div>
   );

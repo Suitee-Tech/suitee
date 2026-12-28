@@ -82,11 +82,10 @@ export function usePortalMenu(): UsePortalMenuReturn {
         const openTickets = ticketList.filter((t) =>
           openTicketStatuses.has((t.status || "").toLowerCase()),
         ).length;
-        const openMaintenance = maintenanceList.filter(
-          (t) =>
-            (t.status || "").toLowerCase() !== "concluído" &&
-            (t.status || "").toLowerCase() !== "concluido",
-        ).length;
+        const openMaintenance = maintenanceList.filter((t) => {
+          const st = (t.status || "").toLowerCase();
+          return st !== "concluído" && st !== "concluido" && st !== "cancelado" && st !== "fechado" && st !== "resolvido";
+        }).length;
         setOpenTicketsCount(openTickets);
         setOpenMaintenanceCount(openMaintenance);
       } catch {
@@ -107,16 +106,24 @@ export function usePortalMenu(): UsePortalMenuReturn {
         .toUpperCase()
     : (user?.email?.[0] ?? "?").toUpperCase();
 
-  // ── Badge numérico de chamados + manutenção em aberto ───────────────────
+  // ── Badges separados para manutenção e chamados em aberto ────────────────
   const maintenanceBadge = useMemo<ReactNode>(() => {
-    const total = openMaintenanceCount + openTicketsCount;
-    if (!total) return null;
+    if (!openMaintenanceCount) return null;
     return (
       <Badge variant="secondary" className="ml-2 bg-muted text-muted-foreground font-semibold text-micro py-0 px-2 h-5">
-        {total}
+        {openMaintenanceCount}
       </Badge>
     );
-  }, [openMaintenanceCount, openTicketsCount]);
+  }, [openMaintenanceCount]);
+
+  const ticketsBadge = useMemo<ReactNode>(() => {
+    if (!openTicketsCount) return null;
+    return (
+      <Badge variant="secondary" className="ml-2 bg-muted text-muted-foreground font-semibold text-micro py-0 px-2 h-5">
+        {openTicketsCount}
+      </Badge>
+    );
+  }, [openTicketsCount]);
 
   const securityBadge = useMemo<ReactNode>(() => {
     if (!mfaStatus) return null;
@@ -136,8 +143,16 @@ export function usePortalMenu(): UsePortalMenuReturn {
 
   // ── Flags de persona ─────────────────────────────────────────────────────
   const isRentJourney = persona.isRent || persona.actor === "tenant" || persona.actor === "landlord";
-  const isSeeker = persona.isSeeker || persona.isUnidentified;
+  const isSeeker = persona.isSeeker;
+  const showFinanceSection = persona.actor !== "witness" && persona.actor !== "party";
+  const showRentalsLink =
+    persona.actor === "tenant" || persona.actor === "landlord" || persona.actor === "owner";
   const hasActiveDeal = Boolean(activeDeal);
+  const statementLabel = persona.isOwnerSide
+    ? copy.financeEntryLabel.toLowerCase() === "financeiro"
+      ? "Extrato financeiro"
+      : "Extrato de " + copy.financeEntryLabel.toLowerCase().replace("meus ", "")
+    : "Extrato de pagamentos";
 
   /**
    * Seções reorganizadas sem duplicatas:
@@ -190,6 +205,15 @@ export function usePortalMenu(): UsePortalMenuReturn {
             icon: Building2,
             onClick: () => navigate("/portal/imoveis"),
           },
+          ...(showRentalsLink
+            ? [
+                {
+                  label: "Minhas locações",
+                  icon: FileText,
+                  onClick: () => navigate("/portal/locacao"),
+                },
+              ]
+            : []),
           {
             label: "Meus atendimentos",
             icon: Heart,
@@ -199,24 +223,30 @@ export function usePortalMenu(): UsePortalMenuReturn {
       },
 
       // ── 3. FINANCEIRO ────────────────────────────────────────────────────
-      {
-        title: "FINANCEIRO",
-        items: [
-          { label: copy.financeEntryLabel, icon: Wallet, onClick: () => navigate("/portal/finance") },
-          {
-            label: persona.isOwnerSide
-              ? "Extrato de " + copy.financeEntryLabel.toLowerCase().replace("meus ", "")
-              : "Extrato de pagamentos",
-            icon: FileSpreadsheet,
-            onClick: () => navigate("/portal/finance?tab=pagos"),
-          },
-          {
-            label: "Declaração para IR",
-            icon: FileBarChart,
-            onClick: () => navigate("/portal/informe-rendimentos"),
-          },
-        ],
-      },
+      ...(showFinanceSection
+        ? [
+            {
+              title: "FINANCEIRO",
+              items: [
+                { label: copy.financeEntryLabel, icon: Wallet, onClick: () => navigate("/portal/finance") },
+                {
+                  label: statementLabel,
+                  icon: FileSpreadsheet,
+                  onClick: () => navigate("/portal/finance?tab=pagos"),
+                },
+                ...(persona.isOwnerSide
+                  ? [
+                      {
+                        label: "Declaração para IR",
+                        icon: FileBarChart,
+                        onClick: () => navigate("/portal/informe-rendimentos"),
+                      },
+                    ]
+                  : []),
+              ],
+            },
+          ]
+        : []),
 
       // ── 4. SUPORTE ───────────────────────────────────────────────────────
       {
@@ -231,7 +261,7 @@ export function usePortalMenu(): UsePortalMenuReturn {
             label: "Chamados",
             icon: LifeBuoy,
             onClick: () => navigate("/portal/chamados"),
-            badge: maintenanceBadge,
+            badge: ticketsBadge,
           },
           { label: "Central de ajuda", icon: HelpCircle, onClick: () => navigate("/portal/suporte") },
           { label: "Avaliar o app", icon: Star, disabled: true },

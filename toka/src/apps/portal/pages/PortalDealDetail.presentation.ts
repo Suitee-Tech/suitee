@@ -144,13 +144,30 @@ export interface PortalAnalysisTrackingSummary {
   phase: PortalAnalysisTrackingPhase;
 }
 
+/** Retorna os IDs de parte cujo checklist o chamador pode ver/enviar (própria + representadas). */
+export function getAccessibleChecklistPartyIds(
+  deal: Pick<DealDTO, "my_party_id" | "parties">,
+): Set<string> {
+  const allowed = new Set<string>();
+  const myPartyId = deal.my_party_id;
+  if (!myPartyId) return allowed;
+  allowed.add(myPartyId);
+  for (const party of deal.parties ?? []) {
+    if (party.representation?.representative_party_id === myPartyId && party.id) {
+      allowed.add(party.id);
+    }
+  }
+  return allowed;
+}
+
 /** Resume o andamento da etapa de documentação e análise no Portal do Cliente sem expor notas internas. */
 export function getPortalAnalysisTrackingSummary(
-  deal: Pick<DealDTO, "status" | "my_party_id" | "due_diligence">,
+  deal: Pick<DealDTO, "status" | "my_party_id" | "due_diligence" | "parties">,
   checklist: readonly ChecklistItemDTO[],
 ): PortalAnalysisTrackingSummary {
   const myPartyId = deal.my_party_id;
-  const mine = checklist.filter((c) => !c.party_id || !myPartyId || c.party_id === myPartyId);
+  const accessiblePartyIds = getAccessibleChecklistPartyIds(deal);
+  const mine = checklist.filter((c) => !c.party_id || !myPartyId || accessiblePartyIds.has(c.party_id));
   const total = mine.length;
   const required = mine.filter((c) => c.required).length;
   const approved = mine.filter((c) => c.status === "APPROVED").length;
@@ -189,9 +206,17 @@ export function getPortalAnalysisTrackingSummary(
   };
 }
 
-export function getChecklistProgress(items: ChecklistItemDTO[]) {
-  const requiredItems = items.filter((item) => item.required);
-  const basis = requiredItems.length > 0 ? requiredItems : items;
+export function getChecklistProgress(
+  items: ChecklistItemDTO[],
+  deal?: Pick<DealDTO, "my_party_id" | "parties">,
+) {
+  const myPartyId = deal?.my_party_id;
+  const accessiblePartyIds = deal ? getAccessibleChecklistPartyIds(deal) : null;
+  const scoped = accessiblePartyIds && myPartyId
+    ? items.filter((item) => !item.party_id || accessiblePartyIds.has(item.party_id))
+    : items;
+  const requiredItems = scoped.filter((item) => item.required);
+  const basis = requiredItems.length > 0 ? requiredItems : scoped;
   const approved = basis.filter((item) => item.status === "APPROVED").length;
   const awaitingReview = basis.filter((item) => item.status === "UPLOADED").length;
   const needsAction = basis.filter((item) => item.status === "PENDING" || item.status === "REJECTED").length;

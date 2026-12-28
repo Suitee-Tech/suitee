@@ -2,7 +2,8 @@ import { useState } from "react";
 import { Download, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../../../shared/ui/button";
-import { API_URL, getPortalAccessToken } from "../services/portal-api";
+import { API_URL } from "../services/portal-api";
+import { fetchPortalContent } from "../services/portal-content";
 
 interface PDFDownloadButtonProps {
   url: string;
@@ -26,21 +27,8 @@ export function PDFDownloadButton({
   const handleClick = async () => {
     setLoading(true);
     try {
-      const token = getPortalAccessToken() ?? "";
       const absoluteUrl = url.startsWith("http") ? url : `${API_URL}${url}`;
-      const res = await fetch(absoluteUrl, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: "application/pdf",
-        },
-      });
-      if (!res.ok) {
-        if (res.status === 401) {
-          throw new Error("UNAUTHORIZED");
-        }
-        throw new Error(`HTTP ${res.status}`);
-      }
-      const blob = await res.blob();
+      const { blob } = await fetchPortalContent(absoluteUrl);
       const blobUrl = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = blobUrl;
@@ -50,8 +38,9 @@ export function PDFDownloadButton({
       document.body.removeChild(a);
       URL.revokeObjectURL(blobUrl);
     } catch (err) {
+      const status = (err as { status?: number })?.status;
       const message =
-        err instanceof Error && err.message === "UNAUTHORIZED"
+        status === 401
           ? "Sua sessão expirou. Faça login novamente para baixar o PDF."
           : "Não foi possível baixar o PDF.";
       toast.error(message);

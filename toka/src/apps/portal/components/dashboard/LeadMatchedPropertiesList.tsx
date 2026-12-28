@@ -4,6 +4,7 @@
 import { Link } from "react-router";
 import { Heart } from "lucide-react";
 import type { PortalOverviewLead } from "../../services/portal.service";
+import { portalCopy, resolvePortalPersona } from "../../lib/portalPersona";
 import { formatPortalLocation } from "../../lib/portalRelationship";
 import { describeListingPrice, isRentListing } from "../../../../shared/utils/listingPrice";
 
@@ -12,7 +13,9 @@ export interface LeadMatchedPropertiesListProps {
 }
 
 export function LeadMatchedPropertiesList({ lead }: LeadMatchedPropertiesListProps) {
-  if (!lead.matched_properties?.length) return null;
+  const persona = resolvePortalPersona({ role: lead.role });
+  const copy = portalCopy(persona);
+  if (!copy.recommendationsTitle || !lead.matched_properties?.length) return null;
 
   return (
     <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">

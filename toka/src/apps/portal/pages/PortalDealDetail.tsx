@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router";
 import type { DealStatus } from "../../../shared/services/deal.service";
 import {
@@ -17,6 +18,7 @@ import { DealStageStepper } from "../components/DealStageStepper";
 import { AppointmentPickerDialog } from "../components/AppointmentPickerDialog";
 import { PropertyJourneyCard } from "../components/deal-detail/PropertyJourneyCard";
 import { PortalGuaranteeCard } from "../components/deal-detail/PortalGuaranteeCard";
+import type { PortalGuaranteeView } from "../services/portal.service";
 import { DealNextActionSidebar } from "../components/deal-detail/DealNextActionSidebar";
 import { DealStageTimeline } from "../components/deal-detail/DealStageTimeline";
 import { formatPortalLocation } from "../lib/portalRelationship";
@@ -40,6 +42,7 @@ export function PortalDealDetail() {
   const { id } = useParams<{ id: string }>();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const [guaranteeView, setGuaranteeView] = useState<PortalGuaranteeView | null>(null);
   const rawStageParam = (searchParams.get("etapa") || "").toUpperCase();
   const requestedStage: DealStatus | null =
     rawStageParam === "NEGOTIATION" ||
@@ -242,6 +245,7 @@ export function PortalDealDetail() {
             checklistProgress={checklistProgress}
             appointments={appointments}
             chatLoadingDeal={chatLoadingDeal}
+            canScheduleVisit={copy.visits.canSchedule}
             onNextAction={handleNextAction}
             onOpenChat={handleOpenChatDeal}
             onScrollToNegotiation={() => scrollToStage("NEGOTIATION")}
@@ -267,7 +271,11 @@ export function PortalDealDetail() {
             />
 
             {deal.type === "RENT" && (
-              <PortalGuaranteeCard dealId={deal.id} myRole={deal.my_role} />
+              <PortalGuaranteeCard
+                dealId={deal.id}
+                myRole={deal.my_role}
+                onLoaded={setGuaranteeView}
+              />
             )}
 
             <PortalSection
@@ -296,6 +304,7 @@ export function PortalDealDetail() {
                 isSubmittingProposal={isSubmittingProposal}
                 signatureRealtimeNonce={signatureRealtimeNonce}
                 signatureView={signatureView}
+                guaranteeView={guaranteeView}
                 appointmentPropertyLabel={appointmentPropertyLabel}
                 visitsCopy={copy.visits}
                 userEmail={user?.email}

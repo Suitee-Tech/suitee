@@ -244,6 +244,7 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 	{
 		clientPortal.GET("/channels", dealHandler.ListMyChannels)
 		clientPortal.GET("/deals/:id/channel", dealHandler.GetMyDealChannel)
+		clientPortal.POST("/deals/:id/broker-channel", dealHandler.OpenMyDealBrokerChannel)
 		clientPortal.GET("/deals", dealHandler.GetMyDeals)
 		clientPortal.GET("/leads", dealHandler.GetMyLeads)
 		clientPortal.GET("/deals/:id", dealHandler.GetMyDeal)
