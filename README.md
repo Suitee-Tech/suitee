@@ -10,10 +10,10 @@
 
 ![Fluxo principal do Suitee — Painel, CRM, Imóveis, Esteira Digital, Portal do Cliente, Assinatura Eletrônica e Financeiro](./docs/assets/suitee-main-flow-10s.gif)
 
-*Captura de 10 segundos do fluxo principal: painel executivo, CRM de leads, portfólio de imóveis, agenda, esteira digital com proposta e comissão, portal do cliente, assinatura eletrônica (Documenso) e painel financeiro.*
+*Captura de 10 segundos do fluxo principal: painel executivo, CRM de leads, portfólio de imóveis, agenda, esteira digital (Propostas, Documentos, Condições e Prévia Financeira), portal do cliente (com canal direto Falar com o corretor), assinatura eletrônica em 2 etapas e painel financeiro.*
 
 <details>
-<summary>📸 Ver capturas por etapa do fluxo principal (12 telas)</summary>
+<summary>📸 Ver capturas por etapa do fluxo principal (14 telas)</summary>
 
 | Etapa | Captura |
 |---|---|
@@ -23,12 +23,14 @@
 | **4. Detalhes do Imóvel** | ![Detalhes do Imóvel](./docs/assets/screenshots/04-imovel-detalhe.png) |
 | **5. Agenda de Visitas** | ![Agenda de Visitas](./docs/assets/screenshots/05-agenda-visitas.png) |
 | **6. Esteira Digital (Kanban)** | ![Esteira Digital Kanban](./docs/assets/screenshots/06-esteira-kanban.png) |
-| **7. Proposta e Split de Comissão** | ![Proposta e Split de Comissão](./docs/assets/screenshots/07-esteira-proposta.png) |
-| **8. Prévia Financeira** | ![Prévia Financeira](./docs/assets/screenshots/08-esteira-previa-financeira.png) |
-| **9. Portal do Cliente (Aceite)** | ![Portal do Cliente — Aceite da Proposta](./docs/assets/screenshots/09-portal-cliente-proposta.png) |
-| **10. Minuta e Assinatura** | ![Minuta e Assinatura Eletrônica](./docs/assets/screenshots/10-contrato-assinatura.png) |
-| **11. Contrato Assinado (`2/2`)** | ![Contrato Assinado no Portal](./docs/assets/screenshots/11-portal-contrato-assinado.png) |
-| **12. Painel Financeiro** | ![Painel Financeiro Executivo](./docs/assets/screenshots/12-financeiro-painel.png) |
+| **7. Propostas (7 abas com Condições)** | ![Propostas na Esteira](./docs/assets/screenshots/07-esteira-proposta.png) |
+| **8. Documentos por parte (Nova UX)** | ![Documentos por parte](./docs/assets/screenshots/13-esteira-documentos.png) |
+| **9. Condições (Garantia, Comissão e Plano)** | ![Condições do negócio](./docs/assets/screenshots/14-esteira-condicoes.png) |
+| **10. Prévia Financeira** | ![Prévia Financeira](./docs/assets/screenshots/08-esteira-previa-financeira.png) |
+| **11. Portal do Cliente (Jornada)** | ![Portal do Cliente — Jornada](./docs/assets/screenshots/09-portal-cliente-proposta.png) |
+| **12. Assinatura (2 etapas)** | ![Minuta e Assinatura Eletrônica](./docs/assets/screenshots/10-contrato-assinatura.png) |
+| **13. Portal — Falar com o corretor** | ![Portal do Cliente — Falar com o corretor](./docs/assets/screenshots/11-portal-contrato-assinado.png) |
+| **14. Painel Financeiro** | ![Painel Financeiro Executivo](./docs/assets/screenshots/12-financeiro-painel.png) |
 
 </details>
 
@@ -216,6 +218,25 @@ O painel estará disponível em `http://localhost:5173`.
 
 > **Alternativa com Docker:** `make up ENV=local` também constrói e inicia o
 > frontend em `http://localhost:3000`.
+
+## ☁️ Produção na AWS (`suitee-prod`)
+
+A operação de produção do Suitee roda na AWS em `sa-east-1`, provisionada via Terraform ([`infra/README.md`](./infra/README.md)):
+
+- **Compute & registry:** cluster ECS `suitee-prod` em EC2 `linux/arm64` com imagens publicadas no ECR (`suitee/*`).
+- **Entrada & segurança:** Application Load Balancer (`suitee-alb`) protegido por AWS WAF (`suitee-prod-web-acl`, incluindo `rate_limit` por IP e regras gerenciadas da AWS), TLS 1.3 via ACM e Cloud Map/Service Connect entre microsserviços.
+- **Domínios atendidos pelo ALB:** `app.suitee.com.br` (`toka`), `api.suitee.com.br` (`gateway`), `*.imoveis.suitee.com.br` (`toca-web`/`toca-sites`) e `sign.suitee.com.br` (`documenso`). O site institucional `suitee.com.br` é servido via Cloudflare.
+- **Dados, mensageria & auth:** RDS PostgreSQL 16, ElastiCache (Redis/Valkey), RabbitMQ com EFS criptografado, S3, Amazon Cognito e AWS Secrets Manager.
+- **Observabilidade:** logs de aplicação em `/ecs/suitee/<serviço>` e logs do WAF em `aws-waf-logs-suitee-prod` no CloudWatch.
+
+```bash
+# Exemplo: publicar uma nova revisão do frontend (arm64)
+export AWS_PROFILE=suitee AWS_REGION=sa-east-1
+aws ecr get-login-password --region sa-east-1 | docker login --username AWS --password-stdin <ACCOUNT_ID>.dkr.ecr.sa-east-1.amazonaws.com
+docker buildx build --platform linux/arm64 --provenance=false --sbom=false -t <ECR_URI>:<TAG> -f toka/Dockerfile --push toka
+```
+
+Consulte [`infra/README.md`](./infra/README.md) para a estrutura dos módulos Terraform (`network`, `database`, `cognito`, `storage`, `cache`, `messaging`, `compute`, `secrets`, `ecr`, `budgets`).
 
 ## ☁️ Testar e Hospedar na VPS (Hostinger)
 
