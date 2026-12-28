@@ -149,9 +149,10 @@ export function Reports() {
   const { agents } = useAgentsContext();
   const { transactions, charges, transfers } = useFinanceContext();
   const { deals } = useEsteiraDeals();
+  const loadCommissions = useCallback(() => listAllCommissions(), []);
   const commissionsRead = useFinancialRead(
     "reports.commissions",
-    () => listAllCommissions(),
+    loadCommissions,
     activeTab === "finance" || activeTab === "sales" || activeTab === "performance",
   );
   const commissions = commissionsRead.data ?? [];

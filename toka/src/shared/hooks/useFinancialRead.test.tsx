@@ -27,4 +27,17 @@ describe('selection-bound financial reads', () => {
     await waitFor(() => expect(result.current.data).toBe('recovered'));
     expect(result.current.error).toBeUndefined();
   });
+
+  it('does not re-fetch or loop when load identity changes for the same key', async () => {
+    const loadSpy = vi.fn().mockResolvedValue('stable data');
+    const { result, rerender } = renderHook(
+      ({ key }) => useFinancialRead(key, () => loadSpy()),
+      { initialProps: { key: 'reports.commissions' } },
+    );
+    await waitFor(() => expect(result.current.data).toBe('stable data'));
+    rerender({ key: 'reports.commissions' });
+    rerender({ key: 'reports.commissions' });
+    await act(async () => { await Promise.resolve(); });
+    expect(loadSpy).toHaveBeenCalledTimes(1);
+  });
 });
