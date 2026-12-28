@@ -15,7 +15,7 @@ O projeto segue uma arquitetura limpa (Clean Architecture) com separação de re
 
 ## Pré-requisitos
 
-- Go 1.25+
+- Go 1.27.5+
 
 ## Configuração
 

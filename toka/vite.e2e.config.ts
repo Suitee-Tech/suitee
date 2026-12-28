@@ -14,7 +14,7 @@ const localOnlyFonts: Plugin = {
   enforce: 'pre' as const,
   transform(source: string, id: string) {
     if (!id.endsWith('/src/styles/fonts.css')) return null;
-    return source.replace(/@import\s+url\(['"]https:\/\/fonts\.googleapis\.com\/[^;]+;/g, '');
+    return source.replace(/@import\s*(?:url\(\s*)?['"]https:\/\/fonts\.googleapis\.com\/[^'"]+['"]\s*\)?\s*;/g, '');
   },
   // Vite's CSS pipeline can inline nested imports without invoking transform
   // on the imported file. Strip remote fonts from final E2E CSS assets too.
@@ -23,7 +23,7 @@ const localOnlyFonts: Plugin = {
     handler(_options, bundle) {
       for (const output of Object.values(bundle)) {
         if (output.type === 'asset' && output.fileName.endsWith('.css') && typeof output.source === 'string') {
-          output.source = output.source.replace(/@import\s+(?:url\(\s*)?['"]https:\/\/fonts\.googleapis\.com\/[^;]+;/g, '');
+          output.source = output.source.replace(/@import\s*(?:url\(\s*)?['"]https:\/\/fonts\.googleapis\.com\/[^'"]+['"]\s*\)?\s*;/g, '');
         }
       }
     },

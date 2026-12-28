@@ -8,7 +8,7 @@ Service responsible for Operations management in the Suitee ecosystem.
 - **Inspections**: Manage property inspections.
 
 ## Stack
-- Go 1.25+
+- Go 1.27.5+
 - Gin Web Framework
 - Postgres (Supabase)
 - Docker

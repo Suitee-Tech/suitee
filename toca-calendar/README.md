@@ -7,7 +7,7 @@ Service responsible for Calendar and Scheduling in the Suitee ecosystem.
 - **Scheduling**: Coordination of schedules.
 
 ## Stack
-- Go 1.25+
+- Go 1.27.5+
 - Gin Web Framework
 - Postgres (Supabase)
 - Docker

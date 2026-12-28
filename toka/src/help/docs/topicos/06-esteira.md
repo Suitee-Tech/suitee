@@ -27,16 +27,30 @@ de cada negócio fica em `/esteira/deals/:id`.
 3. Arraste o card entre colunas para mudar o estágio — cada coluna tem
    **Ações do Estágio** no detalhe do card.
 4. Abra o card para trabalhar as abas: **Propostas**, **Partes**,
-   **Documentos**, **Análise**, **Assinatura** e **Financeiro**.
+   **Documentos**, **Análise**, **Condições**, **Assinatura** e
+   **Financeiro**.
 5. Em **Propostas**, envie a proposta digital; o cliente recebe no Portal
    e a resposta (aceita, recusada ou contraproposta) volta para a esteira.
-6. Em **Documentos**, solicite os itens do checklist; cada envio e
-   aprovação fica registrado.
+   Administradores e gestores também podem registrar aceite administrativo
+   quando necessário.
+6. Em **Documentos**, acompanhe as **pendências por parte** (com resumo de
+   obrigatórios aprovados, barra de progresso, busca e filtro), aplique o
+   checklist sugerido da garantia na locação e execute ações contextuais
+   (revisar dados, visualizar arquivo, aprovar, reprovar ou reenviar).
 7. Em **Análise**, use **Aprovar Análise** (exige permissão de aprovação)
-   para liberar a passagem ao **Contrato**; **Reprovar Análise (Perdido)**
+   para liberar a preparação contratual; **Reprovar Análise (Perdido)**
    encerra o negócio com motivo.
-8. Em **Assinatura**, acompanhe os signatários e o status do envelope;
-   com tudo assinado, o negócio avança para **Concluído**.
+8. Em **Condições**, conclua as sub-etapas antes da minuta:
+   - **Garantia** *(apenas locação)*: defina a garantia locatícia e simule o
+     pacote.
+   - **Comissão**: confira e ajuste o rateio por papel do corretor conforme
+     o tipo de negócio (**Venda** ou **Locação**).
+   - **Plano financeiro**: revise datas, prazo, taxa de administração e
+     intermediação (na locação) e confira o calendário de cobranças antes de
+     gerar o contrato.
+9. Em **Assinatura**, mantenha o foco em duas etapas: **Minuta & Contrato**
+   e **Assinantes & Envio**. Com tudo assinado, o negócio avança para
+   **Concluído**.
 
 ![](../img/esteira.png)
 

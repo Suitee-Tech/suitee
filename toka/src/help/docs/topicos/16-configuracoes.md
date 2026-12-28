@@ -22,14 +22,21 @@ da plataforma.
 
 ## Abas de Configurações
 
-- **Perfil** — seus dados pessoais, cargo e foto.
-- **Empresa** — dados da imobiliária: CNPJ, endereço e equipe.
-- **Aparência** — logotipo, cores e identidade visual do app.
-- **Permissões** — matriz de perfis da empresa (exclusiva do `admin`).
-- **Notificações** — preferências de avisos por e-mail e no app.
-- **Integrações** — conexões com serviços externos (assinatura eletrônica,
-  portais de imóveis, entre outros).
-- **Geral** — preferências gerais da empresa.
+As abas são divididas em dois grupos:
+
+### Aplicação & Conta
+- **Meu Perfil** — seus dados pessoais, cargo e foto.
+- **Empresa & Equipe** — dados da imobiliária (razão social, CNPJ, CRECI, endereço e equipe).
+- **Aparência & Marca** — logotipo, cores e identidade visual do app e do portal.
+- **Permissões & Acessos** — matriz de perfis da empresa (exclusiva de quem gerencia permissões).
+- **Notificações** — preferências de avisos por e-mail, WhatsApp e no app.
+- **Integrações & APIs** — conexões com serviços externos (assinatura eletrônica, portais de imóveis, webhooks, entre outros).
+- **Geral & Sistema** — idioma, fuso horário, formato de data, moeda e preferências gerais.
+
+### Regras de Negócio
+- **Comissões** *(requer `finance:write`)* — percentuais padrão de comissão de **Venda** e **Locação** (sobre o primeiro aluguel / intermediação), **taxa de administração** padrão da locação e **Distribuição por papel do corretor** configurável separadamente para **Venda** e **Locação** (na locação, quando não configurado pela imobiliária, o padrão é **100% para Fechamento**).
+- **Compra e Venda** — regras de análise e aprovação para negociações de venda.
+- **Locação** — regras de análise e **Garantias Locatícias — Política da Imobiliária** (modalidades permitidas e travas operacionais padrão; cada imóvel pode restringir essa lista).
 
 ![](../img/configuracoes.png)
 *Print: configurações da empresa.*
@@ -73,8 +80,9 @@ da plataforma.
 | Perfil | O que pode |
 |---|---|
 | `admin` | Todas as abas, inclusive Permissões e Integrações; gerencia a assinatura. |
-| `gestor` | Abas Perfil, Empresa, Aparência e Geral; vê o resumo da assinatura. |
-| `operacoes`, `marketing` | Aba Aparência (e Geral para `operacoes`), conforme a matriz da empresa. |
+| `gestor` | Aplicação & Conta (conforme permissões) e Regras de Negócio; vê o resumo da assinatura. |
+| `financeiro` | Aba **Comissões** (`finance:write`) e **Meu Perfil**, conforme a matriz da empresa. |
+| `operacoes`, `marketing` | Aba **Aparência & Marca** (e **Geral & Sistema** para `operacoes`), conforme a matriz da empresa. |
 | demais | Sem acesso, salvo liberação específica da empresa. |
 
 ## Veja também
