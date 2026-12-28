@@ -38,8 +38,8 @@ export default defineConfig({
         start_url: '/portal',
         scope: '/portal',
         display: 'standalone',
-        background_color: '#f8fafc',
-        theme_color: '#4f46e5',
+        background_color: '#F4F0E6',
+        theme_color: '#147D55',
         icons: [
           { src: '/icon-192x192.png', sizes: '192x192', type: 'image/png' },
           { src: '/icon-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' },

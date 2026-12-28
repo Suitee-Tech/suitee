@@ -59,7 +59,7 @@ export function PortalLogin() {
         <div className="text-center mb-8">
           <div className="inline-flex items-center gap-2 mb-2">
             <div className="w-10 h-10 rounded-xl flex items-center justify-center">
-              <CompanyLogo className="w-8 h-8 object-contain" />
+              <CompanyLogo variant="icon" alt="Suitee" className="w-8 h-8 object-contain" />
             </div>
             <span className="text-2xl font-bold text-foreground tracking-tight">suitee</span>
           </div>
