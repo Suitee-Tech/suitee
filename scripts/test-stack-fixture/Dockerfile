@@ -1,9 +1,9 @@
-FROM golang:1.26.0-alpine3.22 AS builder
+FROM golang:1.27.5-alpine3.24@sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868 AS builder
 WORKDIR /fixture
 COPY main.go .
 RUN CGO_ENABLED=0 go build -o /fixture-server main.go
 
-FROM alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce
+FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 COPY --from=builder /fixture-server /fixture-server
 ENTRYPOINT ["/fixture-server"]
 CMD ["serve"]

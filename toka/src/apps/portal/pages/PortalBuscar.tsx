@@ -76,7 +76,7 @@ export function PortalBuscar() {
           <EmptyState
             icon={Building2}
             title="Busca disponível apenas para quem procura imóvel"
-            description="Para acompanhar os imóveis vinculados ao seu atendimento ou contrato, acesse Meus imóveis."
+            message="Para acompanhar os imóveis vinculados ao seu atendimento ou contrato, acesse Meus imóveis."
             action={
               <Button asChild>
                 <Link to="/portal/imoveis">Ir para meus imóveis</Link>

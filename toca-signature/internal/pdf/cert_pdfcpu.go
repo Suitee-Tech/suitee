@@ -7,6 +7,7 @@ package pdf
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -19,14 +20,14 @@ import (
 
 // mergePDFsPdfcpu merges mainPDF and certPDF using pdfcpu MergeRaw (pure Go).
 // The cert page appears at the end.
-func mergePDFsPdfcpu(mainPDF, certPDF []byte) ([]byte, error) {
+func mergePDFsPdfcpu(ctx context.Context, mainPDF, certPDF []byte) ([]byte, error) {
 	rsc := []io.ReadSeeker{
 		bytes.NewReader(mainPDF),
 		bytes.NewReader(certPDF),
 	}
 	var out bytes.Buffer
 	conf := model.NewDefaultConfiguration()
-	if err := api.MergeRaw(rsc, &out, false, conf); err != nil {
+	if err := api.MergeRaw(ctx, rsc, &out, false, conf); err != nil {
 		return nil, fmt.Errorf("pdfcpu merge: %w", err)
 	}
 	return out.Bytes(), nil
@@ -34,7 +35,7 @@ func mergePDFsPdfcpu(mainPDF, certPDF []byte) ([]byte, error) {
 
 // generateCertPagePdfcpu creates a PDF certification page from info and
 // returns it as bytes. Pure Go, no CGO, no external process.
-func generateCertPagePdfcpu(info CertInfo) ([]byte, error) {
+func generateCertPagePdfcpu(ctx context.Context, info CertInfo) ([]byte, error) {
 	brt := time.FixedZone("BRT", -3*3600)
 
 	// --- build JSON page content -------------------------------------------------
@@ -237,7 +238,7 @@ func generateCertPagePdfcpu(info CertInfo) ([]byte, error) {
 	// ── Create PDF via pdfcpu ────────────────────────────────────────────────────
 	var out bytes.Buffer
 	conf := model.NewDefaultConfiguration()
-	if err := api.Create(nil, bytes.NewReader(jsonBytes), &out, conf); err != nil {
+	if err := api.Create(ctx, nil, bytes.NewReader(jsonBytes), &out, conf); err != nil {
 		return nil, fmt.Errorf("cert page: pdfcpu create: %w", err)
 	}
 	return out.Bytes(), nil

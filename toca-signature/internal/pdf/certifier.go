@@ -76,14 +76,14 @@ func SHA256OfPDF(pdfBytes []byte) string {
 // GenerateCertPage generates the certification page PDF using pdfcpu (pure Go).
 // The Gotenberg/Chromium path has been removed because Chromium cold-start
 // exceeds --chromium-start-timeout on constrained hosts.
-func (c *Certifier) GenerateCertPage(_ context.Context, info CertInfo) ([]byte, error) {
-	return generateCertPagePdfcpu(info)
+func (c *Certifier) GenerateCertPage(ctx context.Context, info CertInfo) ([]byte, error) {
+	return generateCertPagePdfcpu(ctx, info)
 }
 
 // StampPagesWithFooter stamps all pages of pdfBytes with a footer line using pdfcpu.
 // Falls back gracefully (returns pdfBytes unchanged) when pdfcpu is unavailable.
-func (c *Certifier) StampPagesWithFooter(_ context.Context, pdfBytes []byte, info CertInfo) ([]byte, error) {
-	return stampFooterPdfcpu(pdfBytes, info)
+func (c *Certifier) StampPagesWithFooter(ctx context.Context, pdfBytes []byte, info CertInfo) ([]byte, error) {
+	return stampFooterPdfcpu(ctx, pdfBytes, info)
 }
 
 // AppendCertPage merges mainPDF and certPDF into a single PDF.
@@ -92,7 +92,7 @@ func (c *Certifier) StampPagesWithFooter(_ context.Context, pdfBytes []byte, inf
 // gotenbergURL is set).
 func (c *Certifier) AppendCertPage(ctx context.Context, mainPDF, certPDF []byte) ([]byte, error) {
 	// Primary: pdfcpu pure-Go merge.
-	merged, err := mergePDFsPdfcpu(mainPDF, certPDF)
+	merged, err := mergePDFsPdfcpu(ctx, mainPDF, certPDF)
 	if err == nil {
 		return merged, nil
 	}

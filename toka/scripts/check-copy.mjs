@@ -196,9 +196,10 @@ function collectStrings(ast) {
 }
 
 export function findCopyIssues(source, file = 'unknown.tsx') {
+  const plugins = /\.[jt]sx$/i.test(file) ? ['typescript', 'jsx'] : ['typescript'];
   const ast = parse(source, {
     sourceType: 'unambiguous',
-    plugins: ['typescript', 'jsx'],
+    plugins,
     errorRecovery: true,
   });
   const issues = [];
