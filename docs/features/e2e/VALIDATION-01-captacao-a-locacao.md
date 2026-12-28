@@ -145,7 +145,7 @@ sem intervenção, ~10 itens precisam de implementação ou correção.
 
 ### Etapa 9 — Proposta enviada e aceita 🟡
 
-- **Frontend**: [PortalDealDetail.tsx:238-246](toka/src/app/pages/PortalDealDetail.tsx) usa `acceptProposal()`.
+- **Frontend**: [PortalDealDetail.tsx:238-246](toka/src/apps/portal/pages/PortalDealDetail.tsx) usa `acceptProposal()`.
 - **Backend**: [toca-deal](toca-deal/) `AcceptMyDealProposal` muda status para ACCEPTED.
 - **Gap (M4)**: Após accept, **`proposal_update` WebSocket NÃO é publicado**, então colaboradores não veem em tempo real.
 
@@ -173,7 +173,7 @@ sem intervenção, ~10 itens precisam de implementação ou correção.
 
 ### Etapa 14 — Cliente paga via PIX ✅⚠️
 
-- **Frontend**: [PortalFinance.tsx](toka/src/app/pages/PortalFinance.tsx) `openPayment()` funcional.
+- **Frontend**: [PortalFinance.tsx](toka/src/apps/portal/pages/PortalFinance.tsx) `openPayment()` funcional.
 - **Backend**: `chargeService.markPaid()` existe.
 - **Gap (M3)**: Webhook `POST /webhooks/pix` do banco **não encontrado** em toca-financial. Sem callback, o pagamento depende de marcação manual.
 

@@ -72,7 +72,7 @@ Suitee is a robust real estate management platform built upon a microservices ar
 - **API Documentation:** `github.com/swaggo/swag` and `github.com/swaggo/gin-swagger`
 
 ### Frontend Dependencies (`toka/package.json`)
-- **Core:** `react`, `react-dom`, `react-router` (v7)
+- **Core:** `react`, `react-dom`, `react-router` (v8)
 - **Styling:** `tailwindcss` (v4), `@radix-ui/react-*` (headless UI components), `lucide-react`
 - **State & Data Fetching:** Custom hooks (e.g., `useWebSocket.ts`), standard React Contexts (`AuthContext.tsx`, `CRMContext.tsx`)
 - **Document Processing:** `docxtemplater`, `pizzip`, `jspdf` for contract parsing and export.
@@ -82,8 +82,8 @@ Suitee is a robust real estate management platform built upon a microservices ar
 
 ### Prerequisites
 - Docker and Docker Compose
-- Go 1.25+ (for local backend development)
-- Node.js & npm (for local frontend development)
+- Go 1.27.5+ (for local backend development)
+- Node.js 26.15.1 & pnpm 10.33.0 (for local frontend development)
 - Make (optional but highly recommended)
 
 ### Step 1: Initial Configuration

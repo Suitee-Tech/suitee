@@ -17,24 +17,24 @@ O objetivo é **eliminar os bugs**, **alinhar o portal ao design system** (shadc
 ## Current State — Problemas Confirmados
 
 ### Bugs críticos
-- [toka/src/app/pages/PortalBuscar.tsx:56](toka/src/app/pages/PortalBuscar.tsx:56) chama `portalService.scheduleAppointment(...)` **que não existe** em [portal.service.ts](toka/src/app/services/portal.service.ts) — o botão "Agendar visita" quebra em runtime. O método correto é `createDealAppointment`, mas o payload é diferente (`{date, time, end_time}` vs `{scheduled_at, type, property_id}`).
-- [PortalDealDetail.tsx:395, 411](toka/src/app/pages/PortalDealDetail.tsx:395) usa `window.location.reload()` após aceitar/rejeitar proposta — perde o estado do portal, re-faz OTP-cache probe e pisca a tela.
-- [PortalDealDetail.tsx:116, 118, 120](toka/src/app/pages/PortalDealDetail.tsx:116) usa `window.prompt()` **três vezes em sequência** para data/hora/fim de visita — UX inaceitável.
-- [PortalDealDetail.tsx:406](toka/src/app/pages/PortalDealDetail.tsx:406) usa `window.prompt()` para motivo de contraproposta.
+- [toka/src/apps/portal/pages/PortalBuscar.tsx:56](toka/src/apps/portal/pages/PortalBuscar.tsx:56) chama `portalService.scheduleAppointment(...)` **que não existe** em [portal.service.ts](toka/src/apps/portal/services/portal.service.ts) — o botão "Agendar visita" quebra em runtime. O método correto é `createDealAppointment`, mas o payload é diferente (`{date, time, end_time}` vs `{scheduled_at, type, property_id}`).
+- [PortalDealDetail.tsx:395, 411](toka/src/apps/portal/pages/PortalDealDetail.tsx:395) usa `window.location.reload()` após aceitar/rejeitar proposta — perde o estado do portal, re-faz OTP-cache probe e pisca a tela.
+- [PortalDealDetail.tsx:116, 118, 120](toka/src/apps/portal/pages/PortalDealDetail.tsx:116) usa `window.prompt()` **três vezes em sequência** para data/hora/fim de visita — UX inaceitável.
+- [PortalDealDetail.tsx:406](toka/src/apps/portal/pages/PortalDealDetail.tsx:406) usa `window.prompt()` para motivo de contraproposta.
 
 ### Notificações falsas
-- [PortalDashboard.tsx:174–210](toka/src/app/pages/PortalDashboard.tsx:174) exibe `deal.history` como "notificações". Não é notificação — é histórico de estágio. O backend já tem notificações reais via `GET /api/v1/notifications/inapp` mas o portal não consome.
+- [PortalDashboard.tsx:174–210](toka/src/apps/portal/pages/PortalDashboard.tsx:174) exibe `deal.history` como "notificações". Não é notificação — é histórico de estágio. O backend já tem notificações reais via `GET /api/v1/notifications/inapp` mas o portal não consome.
 - [notification.service.ts](toka/src/app/services/notification.service.ts) existe mas usa o axios `api` (admin), não `portalApi`. Não serve ao portal.
 
 ### Design system inconsistente
-- Todas as páginas do portal declaram seu próprio `<Toaster position="top-center" richColors />` — duplicação desnecessária; deve viver em [PortalLayout](toka/src/app/components/portal/PortalLayout.tsx).
+- Todas as páginas do portal declaram seu próprio `<Toaster position="top-center" richColors />` — duplicação desnecessária; deve viver em [PortalLayout](toka/src/apps/portal/shell/PortalLayout.tsx).
 - Botões são `<button className="... bg-emerald-500 ...">` inline em vez de `<Button>` do shadcn com variante semântica.
 - Spinner custom (`w-10 h-10 border-4 border-emerald-200 border-t-emerald-600 animate-spin`) duplicado em 6+ lugares em vez de usar `<Skeleton />` ou `<Loader2 className="animate-spin" />`.
 - `<EmptyState />` existe em [components/ui/EmptyState.tsx](toka/src/app/components/ui/EmptyState.tsx) mas as páginas do portal escrevem `<p>Nenhum X encontrado</p>` à mão.
 - Vários `catch {}` vazios silenciosamente engolem erros (PortalDashboard L116-118, PortalBuscar L79-81).
 
 ### Stubs "Em breve"
-- [PortalMenu.tsx:65](toka/src/app/pages/PortalMenu.tsx:65) `notReady = () => toast.info("Em breve.")` — 9 itens de menu chamam isso: Dados pessoais, Notificações, Segurança, Reajuste, Extrato, IR, Falar com corretor, Ajuda, Avaliar.
+- [PortalMenu.tsx:65](toka/src/apps/portal/pages/PortalMenu.tsx:65) `notReady = () => toast.info("Em breve.")` — 9 itens de menu chamam isso: Dados pessoais, Notificações, Segurança, Reajuste, Extrato, IR, Falar com corretor, Ajuda, Avaliar.
 
 ### Sem tempo real
 - Existe [hooks/useWebSocket.ts](toka/src/app/hooks/useWebSocket.ts) para o admin, mas o portal não usa WS. Backend tem `/api/v1/ws` pronto.
@@ -48,19 +48,19 @@ O plano é executado em **4 frentes** que podem ser commitadas separadamente. Ca
 ### Frente 1 — Correções críticas (quebra de runtime, anti-patterns)
 
 #### 1.1 Fix `PortalBuscar.handleScheduleVisit`
-**Arquivo:** [toka/src/app/pages/PortalBuscar.tsx:50-67](toka/src/app/pages/PortalBuscar.tsx:50)
+**Arquivo:** [toka/src/apps/portal/pages/PortalBuscar.tsx:50-67](toka/src/apps/portal/pages/PortalBuscar.tsx:50)
 
 Substituir chamada a método inexistente por `createDealAppointment` com payload correto. Como o card de busca não coleta data/hora do usuário (só agenda "daqui a 2 dias"), abrir um **modal de agendamento** (ver 3.2) em vez de enviar data default. Se o PM preferir manter "solicitação rápida", mudar para um endpoint de solicitação de visita (não existe hoje — ficaria como scope creep). Decisão: **abrir modal** reusando `AppointmentPicker`.
 
 #### 1.2 Proposal accept/reject sem reload
-**Arquivo:** [toka/src/app/pages/PortalDealDetail.tsx:390-421](toka/src/app/pages/PortalDealDetail.tsx:390)
+**Arquivo:** [toka/src/apps/portal/pages/PortalDealDetail.tsx:390-421](toka/src/apps/portal/pages/PortalDealDetail.tsx:390)
 
 - Elevar `acceptProposal`/`rejectProposal` para handlers no componente pai (`PortalDealDetail`), não inline no `onClick`.
 - Após ação, re-chamar `portalService.getDealById(id)` e `setDeal(...)` — sem `window.location.reload`.
 - A lógica de rejeição deve abrir `<Dialog>` com `<Textarea>` para motivo, não `window.prompt`.
 
 #### 1.3 Agendamento de visita via modal
-**Arquivo:** [toka/src/app/pages/PortalDealDetail.tsx:114-137](toka/src/app/pages/PortalDealDetail.tsx:114)
+**Arquivo:** [toka/src/apps/portal/pages/PortalDealDetail.tsx:114-137](toka/src/apps/portal/pages/PortalDealDetail.tsx:114)
 
 Remover os 3 `window.prompt`. Abrir `<Dialog>` com `<Calendar>` (já existe em `ui/calendar.tsx`) + dois campos de horário (start/end). Usar react-hook-form + zod para validação.
 
@@ -97,7 +97,7 @@ Popover (shadcn `<Popover>`) acionado pelo ícone Bell no header. Estado:
 - Footer: "Marcar todas como lidas" + link "Ver todas" para `/portal/notificacoes` (nova rota, ver 4.2).
 
 #### 2.4 Substituir popup falso em `PortalDashboard`
-**Arquivo:** [toka/src/app/pages/PortalDashboard.tsx:79-90, 163-211](toka/src/app/pages/PortalDashboard.tsx:79)
+**Arquivo:** [toka/src/apps/portal/pages/PortalDashboard.tsx:79-90, 163-211](toka/src/apps/portal/pages/PortalDashboard.tsx:79)
 
 Remover todo o bloco `showNotifications` + `notificationsRef` + `handleClickOutside`. Substituir pelo `<NotificationCenter />` do 2.3. Remove ~50 linhas de estado manual.
 
@@ -106,7 +106,7 @@ Remover todo o bloco `showNotifications` + `notificationsRef` + `handleClickOuts
 ### Frente 3 — Design system consistente
 
 #### 3.1 `<Toaster />` global no portal
-**Arquivo:** [toka/src/app/components/portal/PortalLayout.tsx](toka/src/app/components/portal/PortalLayout.tsx)
+**Arquivo:** [toka/src/apps/portal/shell/PortalLayout.tsx](toka/src/apps/portal/shell/PortalLayout.tsx)
 
 Mover o `<Toaster position="top-center" richColors />` para o `PortalLayout`. Remover a importação e JSX de `<Toaster />` de todas as 8 páginas portal (`PortalDashboard`, `PortalDealDetail`, `PortalBuscar`, `PortalFinance`, `PortalChamados`, `PortalMenu`, `PortalMessages`, `PortalLogin` — este último fica fora porque é antes do Layout).
 
@@ -116,9 +116,9 @@ Mover o `<Toaster position="top-center" richColors />` para o `PortalLayout`. Re
 Props: `open`, `onOpenChange`, `onSubmit(data)`, `propertyLabel?`. Interior: `<Dialog>` com form zod-validated (data obrigatória, hora início < hora fim, data ≥ hoje), usando `<Calendar>`, `<Input type="time">` duas vezes, `<Textarea>` opcional para observação, `<Button>` para confirmar. Reusado em `PortalDealDetail` (1.3) e `PortalBuscar` (1.1).
 
 #### 3.3 Componente reutilizável `FileDropzone`
-**Novo arquivo:** `toka/src/app/components/portal/FileDropzone.tsx`
+**Novo arquivo:** `toka/src/apps/portal/components/FileDropzone.tsx`
 
-Props: `accept?`, `maxSize?`, `onUpload(file)`, `disabled?`, `currentFile?`. Suporte a drag-and-drop (`onDragOver`, `onDrop`) + click-to-select. Mostra preview (nome, tamanho, ícone por mime-type). Estados: idle, hovering, uploading (spinner), uploaded (check). Reusado em `ChecklistRow` ([PortalDealDetail.tsx:547-635](toka/src/app/pages/PortalDealDetail.tsx:547)).
+Props: `accept?`, `maxSize?`, `onUpload(file)`, `disabled?`, `currentFile?`. Suporte a drag-and-drop (`onDragOver`, `onDrop`) + click-to-select. Mostra preview (nome, tamanho, ícone por mime-type). Estados: idle, hovering, uploading (spinner), uploaded (check). Reusado em `ChecklistRow` ([PortalDealDetail.tsx:547-635](toka/src/apps/portal/pages/PortalDealDetail.tsx:547)).
 
 #### 3.4 Substituir spinner custom por `Skeleton` / `Loader2`
 Em `PortalDealDetail` L144-150, `PortalBuscar` L87-93, `PortalDashboard` L123-132, `PortalFinance`, `PortalChamados`, `PortalMessages`: trocar o spinner emerald por `<div className="flex flex-col gap-3 p-5"><Skeleton className="h-24 w-full rounded-2xl" /><Skeleton className="h-16 w-full rounded-xl" /><Skeleton className="h-16 w-full rounded-xl" /></div>` ou equivalente contextual.
@@ -134,20 +134,20 @@ Trocar os botões inline nas CTAs principais (header actions, dialog footers, ca
 ### Frente 4 — Avançar stubs prioritários do menu
 
 #### 4.1 Página `PortalProfile` — "Dados pessoais"
-**Novo arquivo:** `toka/src/app/pages/PortalProfile.tsx`
+**Novo arquivo:** `toka/src/apps/portal/pages/PortalProfile.tsx`
 **Nova rota:** `/portal/perfil` em [routes.tsx:71-79](toka/src/app/routes.tsx:71)
 
 Exibe `user` do `usePortalAuth()` (name, email, phone, role) em cards read-only com botão "Editar" chamando um `Dialog` de edição. Update ainda não existe no backend (`/auth/me` é GET). **Decisão**: implementar só a visualização + botão "Editar" desabilitado com tooltip "Em breve". É melhor que `toast.info("Em breve")` porque mostra os dados que o usuário já vê no token.
 
-Substitui `{ label: "Dados pessoais", icon: User }` em [PortalMenu.tsx:71](toka/src/app/pages/PortalMenu.tsx:71) (atualmente sem `onClick`, quebra silenciosamente) por `onClick: () => navigate("/portal/perfil")`.
+Substitui `{ label: "Dados pessoais", icon: User }` em [PortalMenu.tsx:71](toka/src/apps/portal/pages/PortalMenu.tsx:71) (atualmente sem `onClick`, quebra silenciosamente) por `onClick: () => navigate("/portal/perfil")`.
 
 #### 4.2 Página `PortalNotifications` — Central de notificações
-**Novo arquivo:** `toka/src/app/pages/PortalNotifications.tsx`
+**Novo arquivo:** `toka/src/apps/portal/pages/PortalNotifications.tsx`
 **Nova rota:** `/portal/notificacoes` em routes.tsx
 
 Lista paginada completa (reusa `portalNotificationService`), com filtros "Todas / Não lidas" (tabs). Cada item é clicável — se `link` presente, navega. Botão "Marcar todas como lidas" no header. Skeleton durante loading, `EmptyState` quando vazio.
 
-Trocar `{ label: "Notificações", ..., onClick: notReady }` em [PortalMenu.tsx:73](toka/src/app/pages/PortalMenu.tsx:73) por navegação a `/portal/notificacoes`.
+Trocar `{ label: "Notificações", ..., onClick: notReady }` em [PortalMenu.tsx:73](toka/src/apps/portal/pages/PortalMenu.tsx:73) por navegação a `/portal/notificacoes`.
 
 #### 4.3 Página `PortalSupport` — "Falar com o corretor"
 **Novo arquivo:** `toka/src/app/pages/PortalSupport.tsx`
@@ -159,7 +159,7 @@ Página simples com:
 - Atalho para abrir chamado (link para `/portal/chamados`).
 - FAQ estático curto (4-5 perguntas).
 
-Substitui o stub em [PortalMenu.tsx:102](toka/src/app/pages/PortalMenu.tsx:102).
+Substitui o stub em [PortalMenu.tsx:102](toka/src/apps/portal/pages/PortalMenu.tsx:102).
 
 #### 4.4 Stubs que ficam "Em breve" mas mais honestos
 Para os 5 restantes (Segurança, Reajuste, Extrato, IR, Avaliar): em vez de `toast.info("Em breve")`, remover o `onClick` e adicionar visualmente um badge `<Badge variant="secondary">Em breve</Badge>` ao lado do label, com o botão `disabled`. Comunica expectativa sem sugerir ação quebrada.
@@ -171,15 +171,15 @@ Para os 5 restantes (Segurança, Reajuste, Extrato, IR, Avaliar): em vez de `toa
 ### Para modificar
 | Arquivo | Mudanças |
 |---|---|
-| [toka/src/app/pages/PortalBuscar.tsx](toka/src/app/pages/PortalBuscar.tsx) | Fix 1.1, substituir spinner 3.4, EmptyState 3.5 |
-| [toka/src/app/pages/PortalDealDetail.tsx](toka/src/app/pages/PortalDealDetail.tsx) | Fix 1.2, 1.3; substituir ChecklistRow upload por FileDropzone 3.3; spinner 3.4 |
-| [toka/src/app/pages/PortalDashboard.tsx](toka/src/app/pages/PortalDashboard.tsx) | Substituir popup falso pelo NotificationCenter (2.4), spinner 3.4 |
-| [toka/src/app/pages/PortalMenu.tsx](toka/src/app/pages/PortalMenu.tsx) | Wire up 4.1, 4.2, 4.3; badges 4.4; catch silencioso 1.4 |
-| [toka/src/app/pages/PortalFinance.tsx](toka/src/app/pages/PortalFinance.tsx) | Remover `<Toaster />` 3.1, spinner 3.4, EmptyState 3.5 |
-| [toka/src/app/pages/PortalChamados.tsx](toka/src/app/pages/PortalChamados.tsx) | Remover `<Toaster />` 3.1, spinner 3.4, EmptyState 3.5 |
-| [toka/src/app/pages/PortalMessages.tsx](toka/src/app/pages/PortalMessages.tsx) | Remover `<Toaster />` 3.1 |
-| [toka/src/app/components/portal/PortalLayout.tsx](toka/src/app/components/portal/PortalLayout.tsx) | Adicionar `<Toaster />` global 3.1 |
-| [toka/src/app/services/portal.service.ts](toka/src/app/services/portal.service.ts) | Opcional: adicionar tipo `ScheduleVisitRequest` wrapper para consistência com 1.1 |
+| [toka/src/apps/portal/pages/PortalBuscar.tsx](toka/src/apps/portal/pages/PortalBuscar.tsx) | Fix 1.1, substituir spinner 3.4, EmptyState 3.5 |
+| [toka/src/apps/portal/pages/PortalDealDetail.tsx](toka/src/apps/portal/pages/PortalDealDetail.tsx) | Fix 1.2, 1.3; substituir ChecklistRow upload por FileDropzone 3.3; spinner 3.4 |
+| [toka/src/apps/portal/pages/PortalDashboard.tsx](toka/src/apps/portal/pages/PortalDashboard.tsx) | Substituir popup falso pelo NotificationCenter (2.4), spinner 3.4 |
+| [toka/src/apps/portal/pages/PortalMenu.tsx](toka/src/apps/portal/pages/PortalMenu.tsx) | Wire up 4.1, 4.2, 4.3; badges 4.4; catch silencioso 1.4 |
+| [toka/src/apps/portal/pages/PortalFinance.tsx](toka/src/apps/portal/pages/PortalFinance.tsx) | Remover `<Toaster />` 3.1, spinner 3.4, EmptyState 3.5 |
+| [toka/src/apps/portal/pages/PortalChamados.tsx](toka/src/apps/portal/pages/PortalChamados.tsx) | Remover `<Toaster />` 3.1, spinner 3.4, EmptyState 3.5 |
+| [toka/src/apps/portal/pages/PortalMessages.tsx](toka/src/apps/portal/pages/PortalMessages.tsx) | Remover `<Toaster />` 3.1 |
+| [toka/src/apps/portal/shell/PortalLayout.tsx](toka/src/apps/portal/shell/PortalLayout.tsx) | Adicionar `<Toaster />` global 3.1 |
+| [toka/src/apps/portal/services/portal.service.ts](toka/src/apps/portal/services/portal.service.ts) | Opcional: adicionar tipo `ScheduleVisitRequest` wrapper para consistência com 1.1 |
 | [toka/src/app/routes.tsx](toka/src/app/routes.tsx) | Adicionar rotas 4.1, 4.2, 4.3 |
 
 ### Para criar
@@ -189,9 +189,9 @@ Para os 5 restantes (Segurança, Reajuste, Extrato, IR, Avaliar): em vez de `toa
 | `toka/src/app/hooks/usePortalWebSocket.ts` | WebSocket hook com token do portal (2.2) |
 | `toka/src/app/components/portal/NotificationCenter.tsx` | Popover de notificações no header (2.3) |
 | `toka/src/app/components/portal/AppointmentPickerDialog.tsx` | Modal reutilizável de agendamento (3.2) |
-| `toka/src/app/components/portal/FileDropzone.tsx` | Upload drag-and-drop (3.3) |
-| `toka/src/app/pages/PortalProfile.tsx` | Página de dados pessoais (4.1) |
-| `toka/src/app/pages/PortalNotifications.tsx` | Central de notificações (4.2) |
+| `toka/src/apps/portal/components/FileDropzone.tsx` | Upload drag-and-drop (3.3) |
+| `toka/src/apps/portal/pages/PortalProfile.tsx` | Página de dados pessoais (4.1) |
+| `toka/src/apps/portal/pages/PortalNotifications.tsx` | Central de notificações (4.2) |
 | `toka/src/app/pages/PortalSupport.tsx` | Falar com corretor / FAQ (4.3) |
 
 ---
@@ -202,8 +202,8 @@ Para os 5 restantes (Segurança, Reajuste, Extrato, IR, Avaliar): em vez de `toa
 - **Sonner toast**: `import { toast } from "sonner"` — usar para feedback imediato.
 - **Icons**: `lucide-react` já importado em todas as páginas.
 - **Date utils**: `date-fns` (já em deps) — usar `formatDistanceToNow`, `format` para timestamps.
-- **Axios isolado**: [services/portal-api.ts](toka/src/app/services/portal-api.ts) — todos os novos services devem usá-lo (nunca `api.ts` do admin).
-- **Auth context**: [context/PortalAuthContext.tsx](toka/src/app/context/PortalAuthContext.tsx) — `usePortalAuth()` expõe `user`, `logout`, `isAuthenticated`.
+- **Axios isolado**: [services/portal-api.ts](toka/src/apps/portal/services/portal-api.ts) — todos os novos services devem usá-lo (nunca `api.ts` do admin).
+- **Auth context**: [context/PortalAuthContext.tsx](toka/src/apps/portal/context/PortalAuthContext.tsx) — `usePortalAuth()` expõe `user`, `logout`, `isAuthenticated`.
 - **Gateway URL helper**: `toGatewayUrl` em [services/api.ts](toka/src/app/services/api.ts) para URLs de mídia.
 
 ### Backend (nada a criar)

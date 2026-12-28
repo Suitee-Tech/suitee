@@ -131,7 +131,7 @@ toca-deal/internal/domain/contract. O teste frontend inspectionDiff também pass
 ### Etapas 5-6 — Chamado de manutenção + agendamento ✅⚠️
 
 - **Frontend**:
-  - Portal: ✅ [PortalChamados.tsx](toka/src/app/pages/PortalChamados.tsx) cobre criação (mapeado em J07).
+  - Portal: ✅ [PortalChamados.tsx](toka/src/apps/portal/pages/PortalChamados.tsx) cobre criação (mapeado em J07).
   - Admin: ✅ [Maintenance.tsx:837-910](toka/src/app/pages/Maintenance.tsx) modal "Gestão da Locação" com Profissional/Fornecedor, Data, Horário, Instruções, checkbox WhatsApp.
 - **Backend**:
   - [maintenance.go](toca-ops/internal/domain/maintenance/maintenance.go) modelo OK.
@@ -151,7 +151,7 @@ toca-deal/internal/domain/contract. O teste frontend inspectionDiff também pass
 
 ### Etapa 8 — Solicitar encerramento antecipado pelo cliente ❌
 
-- **Frontend**: ❌ Nenhum botão "Solicitar Encerramento" em [PortalRentalDetails.tsx](toka/src/app/pages/PortalRentalDetails.tsx) ou [PortalDealDetail.tsx](toka/src/app/pages/PortalDealDetail.tsx).
+- **Frontend**: ❌ Nenhum botão "Solicitar Encerramento" em [PortalRentalDetails.tsx](toka/src/apps/portal/pages/PortalRentalDetails.tsx) ou [PortalDealDetail.tsx](toka/src/apps/portal/pages/PortalDealDetail.tsx).
 - **Backend**: ❌ Nenhum endpoint `POST /client-portal/rentals/:id/terminate-request`.
 - **Cálculo de multa 3 meses decrescentes**: ❌ Não implementado.
 - **Gap (A4, A5, A8) CRÍTICO**: Fluxo end-to-end ausente. Inquilino não consegue iniciar o processo via portal.

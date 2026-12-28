@@ -87,7 +87,7 @@ A5 continua parcial. Lacunas parciais permanecem contadas na severidade original
 
 | # | Gap | Camada | Etapa BDD | Recomendação |
 |---|---|---|---|---|
-| M1 | PortalFinance mostra "Vence em X dias" para OVERDUE (deveria ser "Vencida há X dias") | Frontend ([PortalFinance.tsx:95-97](toka/src/app/pages/PortalFinance.tsx)) | 2 | Calcular `differenceInDays` com sinal e formatar dinamicamente. |
+| M1 | PortalFinance mostra "Vence em X dias" para OVERDUE (deveria ser "Vencida há X dias") | Frontend ([PortalFinance.tsx:95-97](toka/src/apps/portal/pages/PortalFinance.tsx)) | 2 | Calcular `differenceInDays` com sinal e formatar dinamicamente. |
 | M2 | Régua de cobrança **não tem visualização** em RentalDetails | Frontend ([RentalDetails.tsx](toka/src/app/pages/RentalDetails.tsx)) | 1 | Adicionar aba "Lembretes" mostrando regras configuradas + histórico de disparos. |
 | M3 | **Sem cálculo visual** de juros + multa no PortalFinance | Frontend (PortalFinance) | 2 | Backend já calcula (`charge.calculate_late_fees`). Frontend precisa exibir breakdown: valor original + juros + multa = total. |
 | M4 | Divergência de naming: BDD usa `LEGAL_ACTION`, implementação usa `JUDICIAL` | Backend/Frontend | 3, Var. B | Decidir um padrão e alinhar. Frontend já tem ambos no `STATUS_MAP`. |
@@ -121,7 +121,7 @@ A5 continua parcial. Lacunas parciais permanecem contadas na severidade original
 
 ### Etapa 2 — Cliente vê alerta no Portal ⚠️
 
-- **Frontend**: [PortalFinance.tsx:95-97](toka/src/app/pages/PortalFinance.tsx) — Card "Próximo vencimento" exibe valor + dias.
+- **Frontend**: [PortalFinance.tsx:95-97](toka/src/apps/portal/pages/PortalFinance.tsx) — Card "Próximo vencimento" exibe valor + dias.
 - **Gap (M1)**: Texto "Vence em X dias" não diferencia OVERDUE (passado). BDD espera "Vencida há X dias".
 - **Gap (M3)**: Sem breakdown visual de juros + multa.
 

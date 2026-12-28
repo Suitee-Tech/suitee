@@ -129,7 +129,7 @@ M4, M5, M6, M7, M8, M9 e M10. Não há gap baixo residual.
 
 - **Frontend**:
   - [ProposalTab.tsx:48](toka/src/app/components/esteira/ProposalTab.tsx) — status COUNTER_OFFER = "Contraproposta" (tone: warning).
-  - [PortalDealDetail.tsx:654-661](toka/src/app/pages/PortalDealDetail.tsx) — exibição de counter_value em aviso amarelo.
+  - [PortalDealDetail.tsx:654-661](toka/src/apps/portal/pages/PortalDealDetail.tsx) — exibição de counter_value em aviso amarelo.
 - **Backend**: [toca-deal/.../deal_service.go `RejectMyDealProposal`](toca-deal/internal/services/deal_service.go) com `counterValue *float64`. Persiste `ProposalStatusCounter` e publica evento `proposal.responded(counter_offer)`.
 - **Gap (M1)**: Card Kanban não exibe alerta visual.
 - **Gap (M2)**: Botão "Aceitar" genérico.

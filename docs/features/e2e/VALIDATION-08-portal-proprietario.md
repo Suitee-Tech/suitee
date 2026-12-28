@@ -79,8 +79,8 @@ A1, A2 e B1 foram encerradas; B2 continua parcial e contado na severidade origin
 | # | Gap | Camada | Etapa BDD | Recomendação |
 |---|---|---|---|---|
 | M1 | Dashboard owner sem widgets específicos (lista de imóveis, último repasse) | Frontend | 2 | Adicionar widgets para perfil owner: "Próximo repasse", "Inadimplência da carteira" |
-| M2 | PortalFinance **não lê query param `rental_id`** | Frontend ([PortalFinance.tsx](toka/src/app/pages/PortalFinance.tsx)) | 5 | Usar `useSearchParams` para filtrar por `rental_id` quando vier do PortalRentalDetails |
-| M3 | Notificação de repasse não validada na lista | Frontend ([PortalNotifications.tsx](toka/src/app/pages/PortalNotifications.tsx)) | 7 | Adicionar badge "Financeiro" para `type="transfer_processed"`. Hoje depende do backend enviar `type` correto (gap A7) |
+| M2 | PortalFinance **não lê query param `rental_id`** | Frontend ([PortalFinance.tsx](toka/src/apps/portal/pages/PortalFinance.tsx)) | 5 | Usar `useSearchParams` para filtrar por `rental_id` quando vier do PortalRentalDetails |
+| M3 | Notificação de repasse não validada na lista | Frontend ([PortalNotifications.tsx](toka/src/apps/portal/pages/PortalNotifications.tsx)) | 7 | Adicionar badge "Financeiro" para `type="transfer_processed"`. Hoje depende do backend enviar `type` correto (gap A7) |
 | M4 | Evento `rental.termination_requested` ausente | Backend | 12 | Gap herdado J04 A5 (endpoint não existe). Quando criar, publicar evento + notificar owner |
 | M5 | Endpoint de KPIs portfolio ausente | Backend | Var. A | `GET /client-portal/portfolio/kpis` retornando receita total, inadimplência, vacância |
 
@@ -99,12 +99,12 @@ A1, A2 e B1 foram encerradas; B2 continua parcial e contado na severidade origin
 
 ### Etapa 2 — Dashboard do proprietário ⚠️
 
-- **Frontend**: [PortalDashboard.tsx:50](toka/src/app/pages/PortalDashboard.tsx) — `ROLE_LABELS` mostra "Proprietário".
+- **Frontend**: [PortalDashboard.tsx:50](toka/src/apps/portal/pages/PortalDashboard.tsx) — `ROLE_LABELS` mostra "Proprietário".
 - **Gap (M1)**: Sem widgets específicos para owner (receita mensal, repasse próximo, inadimplência da carteira).
 
 ### Etapa 3 — Meus Imóveis ✅
 
-- **Frontend**: [PortalImoveis.tsx](toka/src/app/pages/PortalImoveis.tsx):
+- **Frontend**: [PortalImoveis.tsx](toka/src/apps/portal/pages/PortalImoveis.tsx):
   - ✅ Filtro `my_role === "owner" || my_role === "both"` (linha 34)
   - ✅ Título "Meus Imóveis"
   - ✅ Card com ícone Building2, ID curto, "Locação ativa desde {data}", status badge
@@ -113,7 +113,7 @@ A1, A2 e B1 foram encerradas; B2 continua parcial e contado na severidade origin
 
 ### Etapa 4 — Detalhe da locação como proprietário ✅
 
-- **Frontend**: [PortalRentalDetails.tsx](toka/src/app/pages/PortalRentalDetails.tsx):
+- **Frontend**: [PortalRentalDetails.tsx](toka/src/apps/portal/pages/PortalRentalDetails.tsx):
   - ✅ Subtítulo adapta (linha 97): "Inquilino e proprietário" / "Você é o inquilino" / "Você é o proprietário"
   - ✅ `RentalSummaryCard` com 4 campos (Aluguel, Início, Fim previsto, Imóvel)
   - ✅ 3 cartões de navegação: Cobranças (Wallet), Manutenção (Wrench), Negócio (Building2)
@@ -121,7 +121,7 @@ A1, A2 e B1 foram encerradas; B2 continua parcial e contado na severidade origin
 
 ### Etapa 5 — Acompanhar pagamentos ✅⚠️
 
-- **Frontend**: [PortalFinance.tsx](toka/src/app/pages/PortalFinance.tsx) — filtros "Em aberto/Pagos/Todos" funcionam e recibo PDF fica disponível quando `status=PAID`.
+- **Frontend**: [PortalFinance.tsx](toka/src/apps/portal/pages/PortalFinance.tsx) — filtros "Em aberto/Pagos/Todos" funcionam e recibo PDF fica disponível quando `status=PAID`.
 - **Backend**: endpoints do portal para cobranças/recibos existem em `toca-financial`:
   - `GET /api/v1/client-portal/charges` (listagem por `account_id`)
   - `GET /api/v1/client-portal/charges/:id/receipt` (PDF com guard LGPD)
@@ -141,7 +141,7 @@ A1, A2 e B1 foram encerradas; B2 continua parcial e contado na severidade origin
 
 ### Etapa 7 — Notificação push de repasse ✅⚠️
 
-- **Frontend**: [PortalNotifications.tsx](toka/src/app/pages/PortalNotifications.tsx) renderiza notificações genéricas.
+- **Frontend**: [PortalNotifications.tsx](toka/src/apps/portal/pages/PortalNotifications.tsx) renderiza notificações genéricas.
 - **Backend**:
   - ✅ `transfer.processed` é publicado no `Process()` do serviço de transfers (best-effort) e registra audit do before/after de status.
 - **Gap (M3)**: Frontend ainda pode precisar de padronização/UX de badge/tipo de notificação.
@@ -154,7 +154,7 @@ A1, A2 e B1 foram encerradas; B2 continua parcial e contado na severidade origin
 
 ### Etapas 10-11 — Informe de Rendimentos anual ✅⚠️
 
-- **Frontend**: item habilitado no menu e tela dedicada em [PortalInformeRendimentos.tsx](toka/src/app/pages/PortalInformeRendimentos.tsx).
+- **Frontend**: item habilitado no menu e tela dedicada em [PortalInformeRendimentos.tsx](toka/src/apps/portal/pages/PortalInformeRendimentos.tsx).
 - **Backend**: `GET /api/v1/client-portal/informes` + `GET /api/v1/client-portal/informes/:id/pdf` com guard por `account_id`.
 - **Gap**: validar em produção/staging o conteúdo do PDF (layout fiscal + campos esperados) e se a geração anual está operacionalizada.
 
@@ -164,7 +164,7 @@ A1, A2 e B1 foram encerradas; B2 continua parcial e contado na severidade origin
 
 ### Etapa 13 — Atualizar dados bancários ❌
 
-- **Frontend**: [PortalProfile.tsx](toka/src/app/pages/PortalProfile.tsx) edita nome, telefone, endereço, notificações. **Sem campos bancários**.
+- **Frontend**: [PortalProfile.tsx](toka/src/apps/portal/pages/PortalProfile.tsx) edita nome, telefone, endereço, notificações. **Sem campos bancários**.
 - **Backend**: [toca-auth UpdateProfile](toca-auth/internal/api/v1/handlers/settings_handler.go) aceita schema `User` mas sem campo `banking`.
 - **Gap (A8 + A9) CRÍTICO**: End-to-end ausente.
 - **Gap (B2)**: Sem flag de "Pendente validação" após mudança (recomendação BDD).
@@ -175,7 +175,7 @@ A1, A2 e B1 foram encerradas; B2 continua parcial e contado na severidade origin
 
 ### Variação B — Dual role ✅
 
-- **Frontend**: [PortalRentals.tsx:50-100](toka/src/app/pages/PortalRentals.tsx) renderiza 2 seções separadas.
+- **Frontend**: [PortalRentals.tsx:50-100](toka/src/apps/portal/pages/PortalRentals.tsx) renderiza 2 seções separadas.
 - **Backend**: `my_role` correto via lead lookup.
 
 ---
@@ -254,11 +254,11 @@ A J08 é a **menos madura no backend** entre as auditadas. Frontend tem boa cobe
 
 - BDD: [08-portal-proprietario.feature](./08-portal-proprietario.feature)
 - Auditorias anteriores: [VALIDATION-01](./VALIDATION-01-captacao-a-locacao.md) a [VALIDATION-07](./VALIDATION-07-portal-cliente.md)
-- Frontend PortalMenu: [toka/src/app/pages/PortalMenu.tsx](../../toka/src/app/pages/PortalMenu.tsx)
-- Frontend PortalProfile: [toka/src/app/pages/PortalProfile.tsx](../../toka/src/app/pages/PortalProfile.tsx)
-- Frontend PortalFinance: [toka/src/app/pages/PortalFinance.tsx](../../toka/src/app/pages/PortalFinance.tsx)
-- Frontend PortalImoveis: [toka/src/app/pages/PortalImoveis.tsx](../../toka/src/app/pages/PortalImoveis.tsx)
-- Frontend PortalRentalDetails: [toka/src/app/pages/PortalRentalDetails.tsx](../../toka/src/app/pages/PortalRentalDetails.tsx)
+- Frontend PortalMenu: [toka/src/apps/portal/pages/PortalMenu.tsx](../../../toka/src/apps/portal/pages/PortalMenu.tsx)
+- Frontend PortalProfile: [toka/src/apps/portal/pages/PortalProfile.tsx](../../../toka/src/apps/portal/pages/PortalProfile.tsx)
+- Frontend PortalFinance: [toka/src/apps/portal/pages/PortalFinance.tsx](../../../toka/src/apps/portal/pages/PortalFinance.tsx)
+- Frontend PortalImoveis: [toka/src/apps/portal/pages/PortalImoveis.tsx](../../../toka/src/apps/portal/pages/PortalImoveis.tsx)
+- Frontend PortalRentalDetails: [toka/src/apps/portal/pages/PortalRentalDetails.tsx](../../../toka/src/apps/portal/pages/PortalRentalDetails.tsx)
 - Backend portal_rental_handler: [toca-financial/internal/api/v1/handlers/portal_rental_handler.go](../../toca-financial/internal/api/v1/handlers/portal_rental_handler.go)
 - Backend transfer_handler: [toca-financial/internal/api/v1/handlers/transfer_handler.go](../../toca-financial/internal/api/v1/handlers/transfer_handler.go)
 - Backend fiscal_service (informe placeholder): [toca-financial/internal/service/fiscal_service.go](../../toca-financial/internal/service/fiscal_service.go)
