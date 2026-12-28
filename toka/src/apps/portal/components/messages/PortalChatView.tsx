@@ -11,7 +11,7 @@ interface PortalChatViewProps {
   messages: UIMessage[];
   visibleMessages: UIMessage[];
   myAccountId: string | null;
-  brokerInfo: { name?: string; avatar?: string } | null;
+  brokerInfo: { name?: string; avatar?: string; leadId?: string; dealId?: string } | null;
   typingUsers: Record<string, string>;
   isLoadingMessages: boolean;
   messagesError: unknown;
@@ -62,6 +62,7 @@ export function PortalChatView({
   messages,
   visibleMessages,
   myAccountId,
+  brokerInfo,
   typingUsers,
   isLoadingMessages,
   messagesError,
@@ -129,6 +130,7 @@ export function PortalChatView({
       <PortalChatHeader
         channel={channel}
         myAccountId={myAccountId}
+        brokerAvatar={brokerInfo?.avatar}
         channelName={channelName}
         channelSubtitle={channelSubtitle}
         isConnected={isConnected}

@@ -14,11 +14,11 @@ func TestLeadLookupQuery_CoversCRMLeadsAndDealParties(t *testing.T) {
 		"FROM crm.leads",
 		"tenant_id = $1",
 		"metadata->>'AccountID' = $2",
-		"lower(metadata->>'Email') = lower($3)",
+		"lower(btrim(COALESCE(metadata->>'Email', metadata->>'email', ''))) = lower(btrim($3))",
 		"FROM deal.deals d",
 		"d.tenant_id = $1",
 		"p->>'account_id' = $2",
-		"lower(COALESCE(p->>'email', '')) = lower($3)",
+		"lower(btrim(COALESCE(p->>'email', ''))) = lower(btrim($3))",
 	} {
 		if !strings.Contains(tenantScoped, want) {
 			t.Fatalf("tenant-scoped query missing %q:\n%s", want, tenantScoped)
@@ -29,9 +29,9 @@ func TestLeadLookupQuery_CoversCRMLeadsAndDealParties(t *testing.T) {
 	for _, want := range []string{
 		"SELECT DISTINCT tenant_id, lead_id",
 		"metadata->>'AccountID' = $1",
-		"lower(metadata->>'Email') = lower($2)",
+		"lower(btrim(COALESCE(metadata->>'Email', metadata->>'email', ''))) = lower(btrim($2))",
 		"p->>'account_id' = $1",
-		"lower(COALESCE(p->>'email', '')) = lower($2)",
+		"lower(btrim(COALESCE(p->>'email', ''))) = lower(btrim($2))",
 	} {
 		if !strings.Contains(crossTenant, want) {
 			t.Fatalf("cross-tenant scope query missing %q:\n%s", want, crossTenant)

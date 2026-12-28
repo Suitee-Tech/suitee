@@ -14,6 +14,7 @@ export interface UsePortalRepassesReturn {
   downloadingId: string | null;
   availableYears: number[];
   handleDownload: (transfer: PortalTransfer) => Promise<void>;
+  refetch: () => void;
 }
 
 export function usePortalRepasses(): UsePortalRepassesReturn {
@@ -23,6 +24,7 @@ export function usePortalRepasses(): UsePortalRepassesReturn {
   const [statusFilter, setStatusFilter] = useState<"" | PortalTransferStatus>("");
   const [yearFilter, setYearFilter] = useState<number | "">("");
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
 
   const availableYears = useMemo(() => {
     const set = new Set<number>();
@@ -59,7 +61,9 @@ export function usePortalRepasses(): UsePortalRepassesReturn {
     return () => {
       cancelled = true;
     };
-  }, [statusFilter, yearFilter]);
+  }, [statusFilter, yearFilter, reloadKey]);
+
+  const refetch = () => setReloadKey((k) => k + 1);
 
   const handleDownload = async (transfer: PortalTransfer): Promise<void> => {
     setDownloadingId(transfer.id);
@@ -92,5 +96,6 @@ export function usePortalRepasses(): UsePortalRepassesReturn {
     downloadingId,
     availableYears,
     handleDownload,
+    refetch,
   };
 }

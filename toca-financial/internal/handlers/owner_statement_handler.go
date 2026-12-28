@@ -119,6 +119,7 @@ func (h *OwnerStatementHandler) GetMine(c *gin.Context) {
 		return
 	}
 	var first *service.MonthlyStatement
+	seenTenants := map[string]bool{}
 	for _, sc := range scopes {
 		for _, lid := range sc.LeadIDs {
 			stmt, err := h.service.GenerateMonthly(ctx, sc.TenantID, lid, year, month)
@@ -126,6 +127,7 @@ func (h *OwnerStatementHandler) GetMine(c *gin.Context) {
 				respondInternalError(c, err)
 				return
 			}
+			seenTenants[sc.TenantID] = true
 			if first == nil {
 				first = stmt
 				continue
@@ -135,6 +137,9 @@ func (h *OwnerStatementHandler) GetMine(c *gin.Context) {
 			first.MaintenanceDeductions += stmt.MaintenanceDeductions
 			first.OtherDeductions += stmt.OtherDeductions
 			first.NetAmount += stmt.NetAmount
+			first.IntermediationAmount += stmt.IntermediationAmount
+			first.IntermediationCommissionFundedAmount += stmt.IntermediationCommissionFundedAmount
+			first.IntermediationOutstandingAmount += stmt.IntermediationOutstandingAmount
 			first.OwnerBalanceTotal += stmt.OwnerBalanceTotal
 			first.ReservedAmount += stmt.ReservedAmount
 			first.BlockedAmount += stmt.BlockedAmount
@@ -155,10 +160,13 @@ func (h *OwnerStatementHandler) GetMine(c *gin.Context) {
 	}
 	first.RebuildFlowSummaries()
 	// OwnerLeadID na resposta agregada vira o do account (não há um
-	// único lead "primário"); para o PDF, mostramos a soma e citamos
-	// "Account ID" no header.
+	// único lead "primário"); quando há mais de uma imobiliária, zera TenantID
+	// para não imprimir o nome de uma agência como se cobrisse todas.
+	if len(seenTenants) > 1 {
+		first.TenantID = ""
+	}
 	first.OwnerLeadID = "account:" + accountID
-	h.respondStatement(c, first)
+	h.respondStatementForPortal(c, first, len(seenTenants) == 1)
 }
 
 // GetBalance godoc
@@ -193,11 +201,23 @@ func (h *OwnerStatementHandler) GetBalance(c *gin.Context) {
 }
 
 func (h *OwnerStatementHandler) respondStatement(c *gin.Context, stmt *service.MonthlyStatement) {
+	h.respondStatementWithOptions(c, stmt, false, true)
+}
+
+func (h *OwnerStatementHandler) respondStatementForPortal(c *gin.Context, stmt *service.MonthlyStatement, singleTenant bool) {
+	h.respondStatementWithOptions(c, stmt, true, singleTenant)
+}
+
+func (h *OwnerStatementHandler) respondStatementWithOptions(c *gin.Context, stmt *service.MonthlyStatement, portalView bool, singleTenant bool) {
 	format := strings.ToLower(strings.TrimSpace(c.Query("format")))
 	if format == "" {
 		format = "json"
 	}
 	if format == "json" {
+		if portalView {
+			response.Success(c, "Owner statement retrieved successfully", toPortalMonthlyStatementDTO(stmt))
+			return
+		}
 		response.Success(c, "Owner statement retrieved successfully", stmt)
 		return
 	}
@@ -206,7 +226,7 @@ func (h *OwnerStatementHandler) respondStatement(c *gin.Context, stmt *service.M
 		return
 	}
 	rctx := service.OwnerStatementPDFContext{Statement: stmt}
-	if tenantID, err := context.GetTenantID(c.Request.Context()); err == nil {
+	if tenantID, err := context.GetTenantID(c.Request.Context()); err == nil && singleTenant {
 		// Best-effort: o nome da imobiliária é enriquecimento; se a leitura
 		// falhar, o renderer omite o emissor em vez de imprimir "Toca".
 		if h.tenantCompany != nil {

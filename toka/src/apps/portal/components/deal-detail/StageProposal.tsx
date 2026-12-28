@@ -4,7 +4,10 @@ import { Button } from "../../../../shared/ui/button";
 import type { DealDTO } from "../../../../shared/services/deal.service";
 import { ProposalNotesContent } from "../../../../shared/components/proposals/ProposalNotesContent";
 import { getProposalAcceptanceSummary } from "../../lib/proposalAcceptance";
-import { formatPortalDateTime } from "../../pages/PortalDealDetail.presentation";
+import {
+  formatPortalDateTime,
+  sortProposalsNewestFirst,
+} from "../../pages/PortalDealDetail.presentation";
 
 function formatDate(date: string | Date | undefined): string {
   if (!date) return "";
@@ -37,11 +40,13 @@ export function StageProposal({
   isSubmittingProposal: boolean;
 }) {
   const proposals = deal.proposals || [];
-  const latestProposal = proposals.length > 0 ? proposals[proposals.length - 1] : null;
+  const latestProposal = proposals.length > 0 ? sortProposalsNewestFirst(proposals)[0] : null;
   const acceptance = getProposalAcceptanceSummary(latestProposal, deal);
+  const isRequiredParty = acceptance.partyStatuses.some((p) => p.isMe);
   const canRespond =
     latestProposal != null &&
     (latestProposal.status === "SENT" || latestProposal.status === "COUNTER_OFFER") &&
+    isRequiredParty &&
     !acceptance.myAccepted;
   const progressPercent =
     acceptance.requiredCount > 0

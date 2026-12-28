@@ -9,10 +9,12 @@ import { AppointmentPickerDialog } from "../components/AppointmentPickerDialog";
 import { PortalPage } from "../shell/PortalPage";
 import { PortalPageHeader } from "../shell/PortalPageHeader";
 import { usePortalBuscar } from "../hooks/usePortalBuscar";
+import { usePortalPersona } from "../hooks/usePortalPersona";
 import { PropertyCard } from "../components/buscar/PropertyCard";
 import { PropertySearchFilters } from "../components/buscar/PropertySearchFilters";
 
 export function PortalBuscar() {
+  const { persona } = usePortalPersona();
   const {
     deals,
     activeDealId,
@@ -62,6 +64,30 @@ export function PortalBuscar() {
     );
   }
 
+  if (
+    persona.isOwnerSide ||
+    persona.actor === "guarantor" ||
+    persona.actor === "witness"
+  ) {
+    return (
+      <PortalPage width="xl" className="px-5 py-8">
+        <PortalPageHeader title="Imóveis" />
+        <div className="mt-6">
+          <EmptyState
+            icon={Building2}
+            title="Busca disponível apenas para quem procura imóvel"
+            description="Para acompanhar os imóveis vinculados ao seu atendimento ou contrato, acesse Meus imóveis."
+            action={
+              <Button asChild>
+                <Link to="/portal/imoveis">Ir para meus imóveis</Link>
+              </Button>
+            }
+          />
+        </div>
+      </PortalPage>
+    );
+  }
+
   return (
     <PortalPage width="wide" className="overflow-x-hidden">
       <PortalPageHeader title="Imóveis" />
@@ -82,7 +108,7 @@ export function PortalBuscar() {
             {dealId ? <Building2 className="size-3.5" aria-hidden="true" /> : <Sparkles className="size-3.5" aria-hidden="true" />}
             {dealId ? "Sua busca" : "Seleções para você"}
           </span>
-          <h1 className="mt-2 text-2xl font-bold tracking-tight text-foreground sm:text-3xl">Encontre seu próximo imóvel</h1>
+          <h2 className="mt-2 text-2xl font-bold tracking-tight text-foreground sm:text-3xl">Encontre seu próximo imóvel</h2>
           <p className="mt-2 text-sm leading-6 text-muted-foreground sm:text-base">
             {dealId
               ? "Explore as opções da imobiliária, salve seus favoritos e solicite uma visita."

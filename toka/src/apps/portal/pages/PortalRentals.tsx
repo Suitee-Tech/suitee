@@ -6,7 +6,7 @@ import { Button } from "../../../shared/ui/button";
 import { MetricValue } from "../../../shared/ui/metric-value";
 import { PortalEmpty, PortalError } from "../components/PortalState";
 import { portalService, type PortalRentalDTO } from "../services/portal.service";
-import { formatCurrencyBRL0 } from "../../../shared/utils/format";
+import { formatCurrencyBRL0, formatISODateBR } from "../../../shared/utils/format";
 import { PortalPage } from "../shell/PortalPage";
 import { PortalPageHeader } from "../shell/PortalPageHeader";
 import { AgencyIdentity } from "../components/AgencyIdentity";
@@ -16,10 +16,12 @@ export function PortalRentals() {
   const [items, setItems] = useState<PortalRentalDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
+    setError(null);
     portalService
       .getMyRentals()
       .then((data) => {
@@ -37,7 +39,7 @@ export function PortalRentals() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [reloadKey]);
 
   const tenantOf = items.filter((i) => i.my_role === "tenant" || i.my_role === "both");
   const ownerOf = items.filter((i) => i.my_role === "owner" || i.my_role === "both");
@@ -53,7 +55,7 @@ export function PortalRentals() {
           </div>
         )}
 
-        {error && <PortalError description={error} />}
+        {error && <PortalError description={error} onRetry={() => setReloadKey((k) => k + 1)} />}
 
         {!loading && !error && items.length === 0 && (
           <PortalEmpty icon={Home} title="Sem locações" description="Você ainda não tem locações vinculadas à sua conta." />
@@ -126,7 +128,7 @@ function RentalSection({
             </div>
             <div className="grid grid-cols-2 gap-3 text-sm">
               <Fact icon={DollarSign} label="Aluguel mensal" value={formatCurrencyBRL0((r.monthly_value_cents || 0) / 100)} />
-              <Fact icon={Calendar} label="Início" value={r.start_date ? new Date(r.start_date).toLocaleDateString("pt-BR") : "—"} />
+              <Fact icon={Calendar} label="Início" value={r.start_date ? formatISODateBR(r.start_date) : "—"} />
             </div>
           </Link>
         ))}

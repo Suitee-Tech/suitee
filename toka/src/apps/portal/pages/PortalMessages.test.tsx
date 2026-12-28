@@ -8,6 +8,9 @@ import { PortalMessages } from './PortalMessages';
 
 const mocks = vi.hoisted(() => ({
   emptyChannels: false,
+  brokerInfoOverride: null as { name?: string; avatar?: string; leadId?: string; dealId?: string } | null,
+  openDirectChannel: vi.fn(),
+  openDealBrokerChannel: vi.fn(),
   channelOverrides: {} as Partial<Channel>,
   messagesOverride: null as UIMessage[] | null,
   setActiveChannel: vi.fn(),
@@ -24,6 +27,16 @@ const mocks = vi.hoisted(() => ({
   togglePinChannel: vi.fn(),
   toggleMuteChannel: vi.fn(),
   sendTyping: vi.fn(),
+}));
+
+vi.mock('../services/portal.service', () => ({
+  portalService: {
+    openDirectChannel: mocks.openDirectChannel,
+    openDealBrokerChannel: mocks.openDealBrokerChannel,
+    openDealChannel: vi.fn(),
+    getOverview: vi.fn().mockResolvedValue([]),
+    getDeals: vi.fn().mockResolvedValue([]),
+  },
 }));
 
 vi.mock('../hooks/usePortalChannels', () => ({
@@ -89,7 +102,7 @@ vi.mock('../hooks/usePortalChannels', () => ({
     sendTyping: mocks.sendTyping,
     myAccountId: 'portal-client',
     typingUsers: {},
-    brokerInfo: { name: 'Maria Corretora', avatar: '/maria.png' },
+    brokerInfo: mocks.brokerInfoOverride ?? { name: 'Maria Corretora', avatar: '/maria.png' },
     isConnected: true,
   }),
 }));
@@ -98,6 +111,10 @@ describe('PortalMessages', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.emptyChannels = false;
+    mocks.brokerInfoOverride = null;
+    mocks.openDirectChannel.mockResolvedValue({ channel_id: 'direct-1' });
+    mocks.openDealBrokerChannel.mockResolvedValue({ channel_id: 'direct-from-deal', id: 'direct-from-deal' });
+    mocks.refreshChannels.mockResolvedValue([]);
     mocks.channelOverrides = {};
     mocks.messagesOverride = null;
     mocks.sendMessage.mockResolvedValue({ id: 'sent-message' });
@@ -230,6 +247,28 @@ describe('PortalMessages', () => {
     fireEvent.click(within(row).getByRole('button', { name: 'Ações da mensagem' }));
     expect(screen.queryByRole('button', { name: 'Editar' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Apagar' })).not.toBeInTheDocument();
+  });
+
+  it('shows the broker avatar and direct starter row when only a deal channel exists', async () => {
+    mocks.brokerInfoOverride = { name: 'Maria Corretora', avatar: '/maria.png', leadId: 'lead-1' };
+    mocks.channelOverrides = { id: 'deal-1', type: 'deal', name: 'Negociação #8adce5be' };
+    render(page());
+
+    const starter = screen.getByRole('button', { name: /Maria Corretora.*Iniciar conversa direta/i });
+    expect(starter.querySelector('img')).toHaveAttribute('src', '/maria.png');
+    fireEvent.click(starter);
+    await waitFor(() => expect(mocks.openDirectChannel).toHaveBeenCalledWith('lead-1'));
+  });
+
+  it('opens the direct deal-broker channel when brokerInfo only has dealId', async () => {
+    mocks.brokerInfoOverride = { name: 'Carlos Corretor', avatar: '/carlos.png', dealId: 'deal-1' };
+    mocks.channelOverrides = { id: 'deal-1', type: 'deal', name: 'Negociação #8adce5be' };
+    render(page());
+
+    const starter = screen.getByRole('button', { name: /Carlos Corretor.*Iniciar conversa direta/i });
+    expect(starter.querySelector('img')).toHaveAttribute('src', '/carlos.png');
+    fireEvent.click(starter);
+    await waitFor(() => expect(mocks.openDealBrokerChannel).toHaveBeenCalledWith('deal-1'));
   });
 
   it('never gives an unresolved deal participant the overview broker name or photo', () => {

@@ -6,7 +6,7 @@ import { Button } from "../../../shared/ui/button";
 import { PortalEmpty, PortalError } from "../components/PortalState";
 import { portalService, type PortalRental, type PortalRentalDTO } from "../services/portal.service";
 import { ContractGuaranteeCard } from "../../../shared/components/contracts/ContractGuaranteeCard";
-import { formatCurrencyBRL0 } from "../../../shared/utils/format";
+import { formatCurrencyBRL0, formatISODateBR } from "../../../shared/utils/format";
 import { PortalPage } from "../shell/PortalPage";
 import { PortalPageHeader } from "../shell/PortalPageHeader";
 import { rentalRoleLabel } from "../lib/portalPersona";
@@ -17,11 +17,13 @@ export function PortalRentalDetails() {
   const [item, setItem] = useState<PortalRentalDTO | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     if (!id) return;
     let cancelled = false;
     setLoading(true);
+    setError(null);
     portalService
       .getMyRentals()
       .then((data) => {
@@ -39,7 +41,7 @@ export function PortalRentalDetails() {
     return () => {
       cancelled = true;
     };
-  }, [id]);
+  }, [id, reloadKey]);
 
   if (loading) {
     return (
@@ -52,7 +54,7 @@ export function PortalRentalDetails() {
   if (error) {
     return (
       <PortalPage className="px-5 pt-8">
-        <PortalError description={error} />
+        <PortalError description={error} onRetry={() => setReloadKey((k) => k + 1)} />
       </PortalPage>
     );
   }
@@ -144,8 +146,8 @@ function RentalSummaryCard({ rental: r }: { rental: PortalRental }) {
       </div>
       <div className="grid grid-cols-2 gap-4">
         <Field icon={DollarSign} label="Aluguel" value={formatCurrencyBRL0(monthly)} />
-        <Field icon={Calendar} label="Início" value={r.start_date ? new Date(r.start_date).toLocaleDateString("pt-BR") : "—"} />
-        <Field icon={Calendar} label="Fim previsto" value={r.end_date ? new Date(r.end_date).toLocaleDateString("pt-BR") : "—"} />
+        <Field icon={Calendar} label="Início" value={r.start_date ? formatISODateBR(r.start_date) : "—"} />
+        <Field icon={Calendar} label="Fim previsto" value={r.end_date ? formatISODateBR(r.end_date) : "—"} />
         <Field icon={Building2} label="Imóvel" value="Imóvel da locação" />
       </div>
     </div>

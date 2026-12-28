@@ -1,15 +1,18 @@
 import { ArrowRight } from "lucide-react";
 import { Link } from "react-router";
 import type { PortalOverviewLead } from "../../services/portal.service";
+import { portalCopy, resolvePortalPersona } from "../../lib/portalPersona";
 
 interface Props {
   lead: PortalOverviewLead;
 }
 
 export function LeadMatchedSection({ lead }: Props) {
+  const persona = resolvePortalPersona({ role: lead.role });
+  const copy = portalCopy(persona);
   const matches = lead.matched_properties.slice(0, 4);
 
-  if (matches.length === 0) return null;
+  if (!copy.recommendationsTitle || matches.length === 0) return null;
 
   return (
     <section className="rounded-2xl border border-border bg-card p-5 shadow-sm">

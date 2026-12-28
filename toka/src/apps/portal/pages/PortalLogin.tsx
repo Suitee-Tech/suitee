@@ -54,7 +54,7 @@ export function PortalLogin() {
   } = usePortalLogin();
 
   return (
-    <div className="min-h-screen flex items-center justify-center px-4 py-12 bg-gradient-to-br from-muted via-background to-muted font-sans">
+    <div className="min-h-dvh flex items-center justify-center px-4 py-12 bg-gradient-to-br from-muted via-background to-muted font-sans">
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
           <div className="inline-flex items-center gap-2 mb-2">
@@ -163,6 +163,7 @@ export function PortalLogin() {
                       <input
                         id="portal-login-email"
                         type="email"
+                        autoComplete="email"
                         value={contact}
                         onChange={(e) => setContact(e.target.value)}
                         placeholder="Ex: carlos@email.com"
@@ -220,6 +221,7 @@ export function PortalLogin() {
                       <input
                         id="portal-forgot-email"
                         type="email"
+                        autoComplete="email"
                         value={contact}
                         onChange={(e) => setContact(e.target.value)}
                         placeholder="Ex: carlos@email.com"
@@ -421,18 +423,6 @@ export function PortalLogin() {
                 </Button>
 
                 <p className="text-xs text-muted-foreground text-center">Você receberá um código para verificar sua identidade.</p>
-
-                <p className="text-caption text-muted-foreground text-center">
-                  Antes de continuar, leia os{" "}
-                  <a href="/portal/terms" className="underline text-primary hover:opacity-80">
-                    Termos de Uso
-                  </a>{" "}
-                  e a{" "}
-                  <a href="/portal/privacy" className="underline text-primary hover:opacity-80">
-                    Política de Privacidade
-                  </a>
-                  .
-                </p>
               </div>
             ) : (
               <div className="space-y-6">
@@ -520,6 +510,17 @@ export function PortalLogin() {
             )}
               </>
             )}
+            <p className="mt-5 pt-4 border-t border-border/60 text-caption text-muted-foreground text-center">
+              Ao continuar, você concorda com os{" "}
+              <a href="/portal/terms" className="underline text-primary hover:opacity-80">
+                Termos de Uso
+              </a>{" "}
+              e a{" "}
+              <a href="/portal/privacy" className="underline text-primary hover:opacity-80">
+                Política de Privacidade
+              </a>
+              .
+            </p>
           </div>
         </div>
       </div>

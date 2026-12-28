@@ -710,6 +710,7 @@ func (s *AuthService) OAuthLogin(ctx context.Context, req *auth.OAuthLoginReques
 var (
 	ErrAccountInactive         = auth.ErrAccountInactive
 	ErrMembershipInactive      = errors.New("membership suspended")
+	ErrPortalRefreshForbidden  = errors.New("portal refresh requires client role")
 	ErrAuthUpstreamUnavailable = errors.New("auth upstream unavailable")
 )
 
@@ -750,10 +751,25 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshTokenStr string, 
 	}
 
 	// Checa se a conta pessoal foi anonimizada/desativada em TODOS os contextos
-	// (portal e operador) antes de renovar a sessão; operadores também validam o
-	// vínculo vigente na empresa selecionada.
+	// (portal e operador) antes de renovar a sessão.
+	// Portal (/auth/portal/refresh) exige functional_role="cliente" e impede
+	// que operadores removidos/rebaixados renovem tokens antigos ignorando
+	// assertMembershipOnRefresh.
 	portal := len(isPortal) > 0 && isPortal[0]
 	checkErr := s.assertAccountActiveOnRefresh(ctx, session)
+	if checkErr == nil && portal {
+		tok, ok := accessTokenContext(session.AccessToken)
+		perm := strings.ToLower(strings.TrimSpace(tok.Permission))
+		role := strings.ToLower(strings.TrimSpace(tok.FunctionalRole))
+		if !ok || role != "cliente" || (perm != "" && perm != "member" && perm != "cliente") {
+			logger.Warn("auth.portal_refresh_denied_non_client",
+				"event", "auth.portal_refresh_denied_non_client",
+				"user_id", session.UserID,
+				"token_role", tok.FunctionalRole,
+				"token_permission", tok.Permission)
+			return nil, ErrPortalRefreshForbidden
+		}
+	}
 	if checkErr == nil && !portal {
 		checkErr = s.assertMembershipOnRefresh(ctx, session)
 	}
@@ -1148,6 +1164,23 @@ func (s *AuthService) RequestOTP(ctx context.Context, contact, method string) er
 			s.recordUnknownContactSkip(ctx, contact, method)
 			return nil
 		}
+		if s.hasNonClientCompanyMembership(ctx, acc.ID) {
+			contactHash := contactRateLimitKey(contact)
+			audit.Record(ctx, audit.Entry{
+				Action:     "auth.otp_skipped_non_client_account",
+				EntityType: "auth",
+				EntityID:   contactHash,
+				Metadata: map[string]any{
+					"method":       method,
+					"reason":       "non_client_membership",
+					"contact_hash": contactHash,
+				},
+			})
+			logger.Warn("auth.otp_skipped_non_client_account",
+				"event", "auth.otp_skipped_non_client_account",
+				"method", method, "contact_hash", contactHash)
+			return nil
+		}
 		if s.eventBus == nil {
 			return errors.New("event bus unavailable, cannot deliver OTP")
 		}
@@ -1193,6 +1226,23 @@ func (s *AuthService) RequestOTP(ctx context.Context, contact, method string) er
 			s.recordUnknownContactSkip(ctx, contact, method)
 			return nil
 		}
+		if s.hasNonClientCompanyMembership(ctx, acc.ID) {
+			contactHash := contactRateLimitKey(contact)
+			audit.Record(ctx, audit.Entry{
+				Action:     "auth.otp_skipped_non_client_account",
+				EntityType: "auth",
+				EntityID:   contactHash,
+				Metadata: map[string]any{
+					"method":       method,
+					"reason":       "non_client_membership",
+					"contact_hash": contactHash,
+				},
+			})
+			logger.Warn("auth.otp_skipped_non_client_account",
+				"event", "auth.otp_skipped_non_client_account",
+				"method", method, "contact_hash", contactHash)
+			return nil
+		}
 		// `create_user=false`: a conta já existe, então o Supabase não deve criar
 		// outra identidade para o mesmo telefone.
 		return s.supabaseAuth.SendOTP(ctx, "", phone, "whatsapp", false)
@@ -1229,6 +1279,22 @@ func (s *AuthService) VerifyOTP(ctx context.Context, contact, code string) (*aut
 			}
 			if preloadedAcc != nil && preloadedAcc.Individual != nil && !preloadedAcc.Individual.IsActive {
 				return nil, ErrAccountInactive
+			}
+			if preloadedAcc != nil && s.hasNonClientCompanyMembership(ctx, preloadedAcc.ID) {
+				contactHash := contactRateLimitKey(emailLower)
+				audit.Record(ctx, audit.Entry{
+					Action:     "auth.otp_denied_non_client_account",
+					EntityType: "auth",
+					EntityID:   preloadedAcc.ID,
+					Metadata: map[string]any{
+						"method":       otpMethod,
+						"contact_hash": contactHash,
+					},
+				})
+				logger.Warn("auth.otp_denied_non_client_account",
+					"event", "auth.otp_denied_non_client_account",
+					"method", otpMethod, "contact_hash", contactHash)
+				return nil, errors.New("invalid or expired code")
 			}
 			if verifier, ok := s.supabaseAuth.(emailVerifier); ok {
 				_ = verifier.MarkEmailVerified(ctx, emailLower)
@@ -1281,25 +1347,35 @@ func (s *AuthService) VerifyOTP(ctx context.Context, contact, code string) (*aut
 		}
 	}
 	if acc == nil {
-		acc = &account.Account{
-			ID:        sess.UserID,
-			Type:      account.AccountTypeIndividual,
-			CreatedAt: time.Now(),
-			UpdatedAt: time.Now(),
-			Individual: &user.User{
-				ID:       sess.UserID,
-				Email:    sess.Email,
-				Role:     "user",
-				IsActive: true,
+		audit.Record(ctx, audit.Entry{
+			Action:     "auth.otp_denied_unknown_account",
+			EntityType: "auth",
+			EntityID:   contactRateLimitKey(contact),
+			Metadata: map[string]any{
+				"method": otpMethod,
 			},
-		}
-		if err := s.accountServiceRepo.CreateService(ctx, acc); err != nil {
-			return nil, err
-		}
+		})
+		return nil, errors.New("invalid or expired code")
 	}
 
 	if acc.Individual != nil && !acc.Individual.IsActive {
 		return nil, ErrAccountInactive
+	}
+	if s.hasNonClientCompanyMembership(ctx, acc.ID) {
+		contactHash := contactRateLimitKey(contact)
+		audit.Record(ctx, audit.Entry{
+			Action:     "auth.otp_denied_non_client_account",
+			EntityType: "auth",
+			EntityID:   acc.ID,
+			Metadata: map[string]any{
+				"method":       otpMethod,
+				"contact_hash": contactHash,
+			},
+		})
+		logger.Warn("auth.otp_denied_non_client_account",
+			"event", "auth.otp_denied_non_client_account",
+			"method", otpMethod, "contact_hash", contactHash)
+		return nil, errors.New("invalid or expired code")
 	}
 	passwordless := false
 	ensureCredentialRecordWithPassword(ctx, s.credentialServiceRepo, acc, &passwordless)
@@ -1371,6 +1447,9 @@ func (s *AuthService) RequestPortalActivation(ctx context.Context, email string)
 		cred, _ = s.credentialServiceRepo.GetByAccountIDService(ctx, acc.ID)
 	}
 	isClientRole := acc.Individual != nil && (strings.EqualFold(acc.Individual.Role, "client") || strings.EqualFold(acc.Individual.Role, "cliente") || strings.EqualFold(acc.Individual.Role, "user"))
+	if !isClientRole || s.hasNonClientCompanyMembership(ctx, acc.ID) {
+		return nil
+	}
 	pending := false
 	if cred != nil {
 		pending = !s.ResolveHasPassword(ctx, acc, cred)
@@ -1409,6 +1488,9 @@ func (s *AuthService) ConfirmPortalActivation(ctx context.Context, email, code, 
 	if emailLower == "" {
 		return nil, errors.New("email is required")
 	}
+	if !s.portalActLimiterOrDefault().Allow(ctx, emailLower) {
+		return nil, ErrOTPRateLimited
+	}
 	if err := auth.ValidatePasswordComplexity(password); err != nil {
 		return nil, err
 	}
@@ -1434,6 +1516,9 @@ func (s *AuthService) ConfirmPortalActivation(ctx context.Context, email, code, 
 		cred, _ = s.credentialServiceRepo.GetByAccountIDService(ctx, acc.ID)
 	}
 	isClientRole := acc.Individual != nil && (strings.EqualFold(acc.Individual.Role, "client") || strings.EqualFold(acc.Individual.Role, "cliente") || strings.EqualFold(acc.Individual.Role, "user"))
+	if !isClientRole || s.hasNonClientCompanyMembership(ctx, acc.ID) {
+		return nil, errors.New("account not eligible for activation")
+	}
 	pending := false
 	if cred != nil {
 		pending = !s.ResolveHasPassword(ctx, acc, cred)
@@ -1570,14 +1655,49 @@ func (s *AuthService) EnsureClientAccount(ctx context.Context, email, name, phon
 	return acc.ID, nil
 }
 
+type refreshTokenRevoker interface {
+	RevokeRefreshToken(ctx context.Context, refreshToken string) error
+}
+
+// VerifyStepUpSecurityCode delegates step-up verification (TOTP or e-mail
+// security code) for sensitive account actions such as banking updates and LGPD
+// account deletion.
+func (s *AuthService) VerifyStepUpSecurityCode(ctx context.Context, accountID, securityCode string) error {
+	if s == nil || s.mfaSvc == nil {
+		return ErrAuthUpstreamUnavailable
+	}
+	return s.mfaSvc.VerifyStepUpSecurityCode(ctx, accountID, securityCode)
+}
+
 func (s *AuthService) Logout(ctx context.Context, accessToken string) error {
+	if strings.TrimSpace(accessToken) != "" {
+		revokeAccessTokenMark(ctx, s.membershipRevoker, accessToken, pkgAuth.MembershipRevocationTTL())
+	}
 	if s.supabaseAuth == nil {
 		return nil
 	}
-	if err := s.supabaseAuth.Logout(ctx, accessToken); err != nil {
-		return err
+	return s.supabaseAuth.Logout(ctx, accessToken)
+}
+
+// LogoutPortal revokes only the portal session (refresh token when supported +
+// access token revocation mark in Redis) without calling GlobalSignOut so an
+// operator CRM session for the same user stays intact.
+func (s *AuthService) LogoutPortal(ctx context.Context, accessToken, refreshToken string) error {
+	if strings.TrimSpace(accessToken) != "" {
+		revokeAccessTokenMark(ctx, s.membershipRevoker, accessToken, pkgAuth.MembershipRevocationTTL())
 	}
-	revokeAccessTokenMark(ctx, s.membershipRevoker, accessToken, pkgAuth.MembershipRevocationTTL())
+	if s.supabaseAuth == nil {
+		return nil
+	}
+	if revoker, ok := s.supabaseAuth.(refreshTokenRevoker); ok {
+		if strings.TrimSpace(refreshToken) != "" {
+			return revoker.RevokeRefreshToken(ctx, refreshToken)
+		}
+		return nil
+	}
+	if strings.TrimSpace(accessToken) != "" {
+		return s.supabaseAuth.Logout(ctx, accessToken)
+	}
 	return nil
 }
 

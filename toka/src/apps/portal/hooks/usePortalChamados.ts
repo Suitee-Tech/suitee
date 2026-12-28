@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -124,14 +124,50 @@ export function usePortalChamados() {
     setMaintenancePreviews([]);
   }, [dealId]);
 
-  // Sync tab from URL query param
+  // Sync tab and optional ?ticket= deep-link from URL query param
   useEffect(() => {
-    const raw = new URLSearchParams(location.search).get("tab");
+    const params = new URLSearchParams(location.search);
+    const raw = params.get("tab");
     if (raw === "all" || raw === "support" || raw === "maintenance" || raw === "billing") {
       setTab(raw);
       if (raw === "support" || raw === "billing") setForm((p) => ({ ...p, type: raw }));
     }
+    const ticketParam = params.get("ticket");
+    if (ticketParam) {
+      setSelectedTicketId(ticketParam);
+    }
   }, [location.search]);
+
+  // Deep-link ?rental_id= (links vindos de PortalRentalDetails)
+  const rentalIdFromUrl = useMemo(() => {
+    try {
+      return new URLSearchParams(location.search).get("rental_id");
+    } catch {
+      return null;
+    }
+  }, [location.search]);
+  const appliedRentalIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!rentalIdFromUrl || appliedRentalIdRef.current === rentalIdFromUrl) return;
+    let cancelled = false;
+    portalService
+      .getMyRentals()
+      .then((rentals) => {
+        if (cancelled) return;
+        const match = (rentals ?? []).find((item) => item.rental.id === rentalIdFromUrl);
+        if (match?.rental.deal_id) {
+          appliedRentalIdRef.current = rentalIdFromUrl;
+          setActiveDealId(match.rental.deal_id);
+          setTab("maintenance");
+        }
+      })
+      .catch(() => {
+        // Best-effort deep-link resolution.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [rentalIdFromUrl, setActiveDealId]);
 
   // WebSocket invalidation
   useEffect(() => {

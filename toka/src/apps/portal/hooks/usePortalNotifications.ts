@@ -79,22 +79,27 @@ export function usePortalNotifications(): UsePortalNotificationsReturn {
 
   const handleMarkAsRead = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
+    const target = notifications.find((n) => n.id === id);
+    if (!target || target.is_read) return;
+    setNotifications((prev) =>
+      prev.map((n) => (n.id === id ? { ...n, is_read: true } : n)),
+    );
     try {
       await portalNotificationService.markAsRead(id);
+    } catch {
       setNotifications((prev) =>
-        prev.map((n) => (n.id === id ? { ...n, is_read: true } : n)),
+        prev.map((n) => (n.id === id ? { ...n, is_read: false } : n)),
       );
-    } catch (error: unknown) {
-      // markAsRead é best-effort — a UI já atualizou otimisticamente
     }
   };
 
   const handleMarkAllAsRead = async () => {
+    const previous = notifications;
+    setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
     try {
       await portalNotificationService.markAllAsRead();
-      setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
-    } catch (error: unknown) {
-      // markAllAsRead é best-effort
+    } catch {
+      setNotifications(previous);
     }
   };
 

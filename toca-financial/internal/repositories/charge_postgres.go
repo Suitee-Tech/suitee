@@ -356,7 +356,7 @@ func (r *chargePostgresRepository) ListByLeadIDs(ctx context.Context, tenantID s
 
 	args = append(args, limit, offset)
 	query := fmt.Sprintf(
-		"SELECT metadata FROM financial.charges %s ORDER BY (metadata->>'due_date') DESC, created_at DESC LIMIT $%d OFFSET $%d",
+		"SELECT metadata FROM financial.charges %s ORDER BY NULLIF(metadata->>'due_date', '')::timestamptz DESC NULLS LAST, created_at DESC LIMIT $%d OFFSET $%d",
 		whereSQL, argN, argN+1,
 	)
 	rows, err := r.db.Query(ctx, query, args...)

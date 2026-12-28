@@ -105,7 +105,10 @@ export function PortalChargeBreakdown({
   const interest = money(charge.interest);
   const discount = money(charge.discount);
   const originalAmount = money(charge.amount);
-  const total = money(charge.total_amount) || originalAmount;
+  const total =
+    typeof charge.total_amount === "number" && Number.isFinite(charge.total_amount)
+      ? charge.total_amount
+      : originalAmount;
   const days = chargeDaysOverdue(charge);
 
   const rows: Array<{ label: string; value: string }> = [

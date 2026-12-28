@@ -1,13 +1,15 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
-import { AlertTriangle, Loader2, Trash2 } from "lucide-react";
+import { AlertTriangle, Loader2, ShieldCheck, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../../../shared/ui/dialog";
 import { Button } from "../../../shared/ui/button";
 import { Input } from "../../../shared/ui/input";
 import { Textarea } from "../../../shared/ui/textarea";
+import portalApi from "../services/portal-api";
 import { portalService } from "../services/portal.service";
 import { usePortalAuth } from "../context/PortalAuthContext";
+import { extractPortalErrorMessage } from "../lib/portalErrors";
 
 const EXPECTED_CONFIRM = "EXCLUIR MINHA CONTA";
 
@@ -17,15 +19,45 @@ export function DeleteAccountCard() {
   const [open, setOpen] = useState(false);
   const [confirmText, setConfirmText] = useState("");
   const [reason, setReason] = useState("");
+  const [securityCode, setSecurityCode] = useState("");
+  const [sendingCode, setSendingCode] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
   const [submitting, setSubmitting] = useState(false);
 
-  const canSubmit = confirmText.trim() === EXPECTED_CONFIRM && !submitting;
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const t = window.setTimeout(() => setCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => window.clearTimeout(t);
+  }, [cooldown]);
+
+  const canSubmit =
+    confirmText.trim() === EXPECTED_CONFIRM &&
+    securityCode.trim().length >= 6 &&
+    !submitting;
+
+  const handleSendCode = async () => {
+    if (sendingCode || cooldown > 0) return;
+    setSendingCode(true);
+    try {
+      await portalApi.post("/auth/security-code/request", {});
+      setCooldown(60);
+      toast.success("Código de segurança enviado para seu e-mail.");
+    } catch (err) {
+      toast.error(extractPortalErrorMessage(err, "Não foi possível enviar o código de segurança."));
+    } finally {
+      setSendingCode(false);
+    }
+  };
 
   const handleDelete = async () => {
     if (!canSubmit) return;
     setSubmitting(true);
     try {
-      const result = (await portalService.deleteMyAccount(EXPECTED_CONFIRM, reason.trim() || undefined)) as {
+      const result = (await portalService.deleteMyAccount(
+        EXPECTED_CONFIRM,
+        reason.trim() || undefined,
+        securityCode.trim(),
+      )) as {
         failed?: string[];
       };
       if (result?.failed?.length) {
@@ -106,6 +138,34 @@ export function DeleteAccountCard() {
                 placeholder={EXPECTED_CONFIRM}
                 autoComplete="off"
               />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">
+                Código de segurança (e-mail ou TOTP)
+              </label>
+              <div className="flex gap-2">
+                <Input
+                  value={securityCode}
+                  onChange={(e) => setSecurityCode(e.target.value)}
+                  placeholder="6 dígitos"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => void handleSendCode()}
+                  disabled={sendingCode || cooldown > 0}
+                  className="shrink-0"
+                >
+                  <ShieldCheck className="w-4 h-4 mr-1.5" />
+                  {cooldown > 0 ? `${cooldown}s` : "Enviar código"}
+                </Button>
+              </div>
+              <p className="text-caption text-muted-foreground mt-1">
+                Por segurança, exigimos um código enviado ao seu e-mail ou do seu app autenticador.
+              </p>
             </div>
 
             <div>

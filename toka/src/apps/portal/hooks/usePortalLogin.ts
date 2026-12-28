@@ -105,12 +105,16 @@ export function usePortalLogin(): UsePortalLoginReturn {
     }
   }, []);
 
-  // Redirecionar para o destino após autenticação bem-sucedida
+  // Redirecionar para o destino após autenticação bem-sucedida (preservando search e hash)
   useEffect(() => {
     if (isAuthenticated) {
-      const locationState = location.state as { from?: { pathname?: string } } | null;
-      const from = locationState?.from?.pathname || "/portal";
-      navigate(from, { replace: true });
+      const locationState = location.state as {
+        from?: { pathname?: string; search?: string; hash?: string };
+      } | null;
+      const pathname = locationState?.from?.pathname || "/portal";
+      const search = locationState?.from?.search || "";
+      const hash = locationState?.from?.hash || "";
+      navigate(`${pathname}${search}${hash}`, { replace: true });
     }
   }, [isAuthenticated, location.state, navigate]);
 
@@ -139,11 +143,10 @@ export function usePortalLogin(): UsePortalLoginReturn {
         (window.location.hostname === "localhost" ||
           window.location.hostname === "127.0.0.1");
       toast.success(
-        "Código de verificação enviado via " + via + " para " + contact,
+        "Código enviado via " + via,
         isLocal
           ? {
-              description:
-                "No ambiente local, o código fica no Mailpit (não vai para a caixa real).",
+              description: "Ambiente local: consulte o Mailpit.",
               action: {
                 label: "Abrir Mailpit",
                 onClick: () =>
@@ -154,7 +157,7 @@ export function usePortalLogin(): UsePortalLoginReturn {
                   ),
               },
             }
-          : undefined,
+          : { description: contact },
       );
       setStep("verify");
       setCode("");

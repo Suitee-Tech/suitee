@@ -233,6 +233,10 @@ func (h *GuaranteeHandler) GetMyDealGuarantee(c *gin.Context) {
 		response.Error(c, http.StatusNotFound, "negócio não encontrado")
 		return
 	}
+	if my := findMyParty(found, accountID, email); my != nil && my.Role == deal.PartyRoleWitness {
+		response.Forbidden(c, "garantia locatícia indisponível para este papel")
+		return
+	}
 	view, err := h.service.GetPortalView(c.Request.Context(), found.TenantID, found.ID)
 	if err != nil {
 		respondGuaranteeError(c, err)

@@ -53,8 +53,12 @@ func main() {
 		os.Exit(2)
 	}
 	if apply {
-		if strings.TrimSpace(os.Getenv("AUTH_SERVICE_URL")) == "" || strings.TrimSpace(os.Getenv("INTERNAL_API_KEY")) == "" {
-			fmt.Fprintln(os.Stderr, "AUTH_SERVICE_URL e INTERNAL_API_KEY são obrigatórios com -apply (é o serviço que cria a conta de portal)")
+		internalKey := strings.TrimSpace(os.Getenv("INTERNAL_CALLER_KEY"))
+		if internalKey == "" {
+			internalKey = strings.TrimSpace(os.Getenv("INTERNAL_API_KEY"))
+		}
+		if strings.TrimSpace(os.Getenv("AUTH_SERVICE_URL")) == "" || internalKey == "" {
+			fmt.Fprintln(os.Stderr, "AUTH_SERVICE_URL e INTERNAL_CALLER_KEY/INTERNAL_API_KEY são obrigatórios com -apply (é o serviço que cria a conta de portal)")
 			os.Exit(2)
 		}
 	}

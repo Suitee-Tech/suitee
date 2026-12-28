@@ -9,7 +9,7 @@ import { usePortalRepasses } from "../hooks/usePortalRepasses";
 import { SummaryCard } from "./repasses/SummaryCard";
 import { TransferCard } from "./repasses/TransferCard";
 
-export function PortalRepassesView({ title = "Repasses recebidos" }: { title?: string } = {}) {
+export function PortalRepassesView({ title = "Repasses recebidos", backTo = "/portal" }: { title?: string; backTo?: string } = {}) {
   const {
     transfers,
     loading,
@@ -21,6 +21,7 @@ export function PortalRepassesView({ title = "Repasses recebidos" }: { title?: s
     downloadingId,
     availableYears,
     handleDownload,
+    refetch,
   } = usePortalRepasses();
 
   if (loading && transfers.length === 0) {
@@ -37,9 +38,7 @@ export function PortalRepassesView({ title = "Repasses recebidos" }: { title?: s
         <PortalError
           title="Não foi possível carregar"
           description={error}
-          onRetry={() => {
-            setStatusFilter((s) => s);
-          }}
+          onRetry={refetch}
         />
       </PortalPage>
     );
@@ -47,10 +46,12 @@ export function PortalRepassesView({ title = "Repasses recebidos" }: { title?: s
 
   return (
     <PortalPage>
-      <PortalPageHeader title={title} backTo="/portal/finance" />
+      <PortalPageHeader title={title} backTo={backTo} />
 
       <div className="px-5 mt-2 flex flex-wrap items-center gap-2">
         <button
+          type="button"
+          aria-pressed={statusFilter === ""}
           onClick={() => setStatusFilter("")}
           className={clsx(
             "px-5 py-2 rounded-full text-sm font-medium transition-colors",
@@ -60,6 +61,8 @@ export function PortalRepassesView({ title = "Repasses recebidos" }: { title?: s
           Todos
         </button>
         <button
+          type="button"
+          aria-pressed={statusFilter === "PROCESSED"}
           onClick={() => setStatusFilter("PROCESSED")}
           className={clsx(
             "px-5 py-2 rounded-full text-sm font-medium transition-colors",
@@ -71,6 +74,8 @@ export function PortalRepassesView({ title = "Repasses recebidos" }: { title?: s
           Recebidos
         </button>
         <button
+          type="button"
+          aria-pressed={statusFilter === "PENDING"}
           onClick={() => setStatusFilter("PENDING")}
           className={clsx(
             "px-5 py-2 rounded-full text-sm font-medium transition-colors",

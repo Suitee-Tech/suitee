@@ -373,15 +373,16 @@ func (s *DealService) GetPortalChecklistItemDownloadURL(ctx context.Context, ten
 // DownloadChecklistItem abre o stream autenticado do item do checklist (operador),
 // ou devolve fallbackURL quando o item usa link externo/legado ou storage sem DownloadService.
 func (s *DealService) DownloadChecklistItem(ctx context.Context, tenantID, dealID, brokerID, itemID string) (*storage.DownloadedFile, string, error) {
-	return s.openChecklistItemContent(ctx, tenantID, dealID, brokerID, itemID, false)
+	return s.openChecklistItemContent(ctx, tenantID, dealID, brokerID, "", "", itemID, false)
 }
 
-// DownloadPortalChecklistItem abre o stream autenticado do item do checklist (portal).
-func (s *DealService) DownloadPortalChecklistItem(ctx context.Context, tenantID, dealID, itemID string) (*storage.DownloadedFile, string, error) {
-	return s.openChecklistItemContent(ctx, tenantID, dealID, "", itemID, true)
+// DownloadPortalChecklistItem abre o stream autenticado do item do checklist (portal),
+// validando que o item pertence ao chamador, a uma parte representada por ele ou é compartilhado.
+func (s *DealService) DownloadPortalChecklistItem(ctx context.Context, tenantID, dealID, accountID, email, itemID string) (*storage.DownloadedFile, string, error) {
+	return s.openChecklistItemContent(ctx, tenantID, dealID, "", accountID, email, itemID, true)
 }
 
-func (s *DealService) resolveChecklistItemForDownload(ctx context.Context, tenantID, dealID, brokerID, itemID string, usePortal bool) (*deal.ChecklistItem, error) {
+func (s *DealService) resolveChecklistItemForDownload(ctx context.Context, tenantID, dealID, brokerID, accountID, email, itemID string, usePortal bool) (*deal.ChecklistItem, error) {
 	var (
 		d   *deal.Deal
 		err error
@@ -397,6 +398,9 @@ func (s *DealService) resolveChecklistItemForDownload(ctx context.Context, tenan
 	if d == nil {
 		return nil, errors.New("deal not found")
 	}
+	if usePortal {
+		return authorizePortalChecklistItem(d, accountID, email, itemID)
+	}
 
 	for i := range d.Checklist {
 		if d.Checklist[i].ID == itemID {
@@ -407,7 +411,7 @@ func (s *DealService) resolveChecklistItemForDownload(ctx context.Context, tenan
 }
 
 func (s *DealService) getChecklistItemDownloadURL(ctx context.Context, tenantID, dealID, brokerID, itemID string, usePortal bool) (string, error) {
-	item, err := s.resolveChecklistItemForDownload(ctx, tenantID, dealID, brokerID, itemID, usePortal)
+	item, err := s.resolveChecklistItemForDownload(ctx, tenantID, dealID, brokerID, "", "", itemID, usePortal)
 	if err != nil {
 		return "", err
 	}
@@ -423,8 +427,8 @@ func (s *DealService) getChecklistItemDownloadURL(ctx context.Context, tenantID,
 	return s.storage.GetPresignedURL(ctx, documentBucket, item.StorageKey, presignedURLTTL)
 }
 
-func (s *DealService) openChecklistItemContent(ctx context.Context, tenantID, dealID, brokerID, itemID string, usePortal bool) (*storage.DownloadedFile, string, error) {
-	item, err := s.resolveChecklistItemForDownload(ctx, tenantID, dealID, brokerID, itemID, usePortal)
+func (s *DealService) openChecklistItemContent(ctx context.Context, tenantID, dealID, brokerID, accountID, email, itemID string, usePortal bool) (*storage.DownloadedFile, string, error) {
+	item, err := s.resolveChecklistItemForDownload(ctx, tenantID, dealID, brokerID, accountID, email, itemID, usePortal)
 	if err != nil {
 		return nil, "", err
 	}

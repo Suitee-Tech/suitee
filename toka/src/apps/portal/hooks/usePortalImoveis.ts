@@ -142,7 +142,7 @@ export function usePortalImoveis(): UsePortalImoveisReturn {
     };
   }, [activeDeal?.id, activeDeal?.my_role, reloadKey]);
 
-  const hasSuggestedProperties = copy.recommendationsTitle !== null && overviewProps.length > 0;
+  const hasSuggestedProperties = overviewProps.length > 0;
 
   const relationGroups = useMemo(() => {
     const byLead = new Map<string, OverviewProperty[]>();

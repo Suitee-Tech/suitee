@@ -51,8 +51,10 @@ export function PortalImovelDetail() {
   }
 
   const matchLabel = typeof recMatch?.score === "number"
-    ? propertyMatchLabel(recMatch.score) + " · "
-    : "";
+    ? propertyMatchLabel(recMatch.score)
+    : lead
+      ? "Selecionado para você"
+      : "";
 
   return (
     <PortalPage variant="full">
@@ -82,14 +84,12 @@ export function PortalImovelDetail() {
             )}
           </div>
 
-          <p className="text-xs text-muted-foreground flex items-center gap-1.5">
-            <Sparkles className="w-3.5 h-3.5 text-primary-600" aria-hidden="true" />
-            {matchLabel}{lead ? (
-              typeof recMatch?.score === "number"
-                ? propertyMatchLabel(recMatch.score)
-                : "Selecionado para você"
-            ) : ""}
-          </p>
+          {matchLabel && (
+            <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-primary-600" aria-hidden="true" />
+              {matchLabel}
+            </p>
+          )}
 
           {/* Specs grid */}
           {specs.length > 0 && (
@@ -135,8 +135,8 @@ export function PortalImovelDetail() {
               {lead.broker_avatar ? (
                 <img src={lead.broker_avatar} alt={lead.broker_name} className="w-7 h-7 rounded-full object-cover" />
               ) : (
-                <div className="w-7 h-7 rounded-full bg-primary/15 text-primary text-caption font-bold flex items-center justify-center">
-                  C
+                <div className="w-7 h-7 rounded-full bg-primary/15 text-primary text-caption font-bold flex items-center justify-center" aria-hidden="true">
+                  {lead.broker_name.trim().charAt(0).toUpperCase() || "C"}
                 </div>
               )}
               Corretor: <strong className="text-foreground">{lead.broker_name}</strong>

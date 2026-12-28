@@ -245,7 +245,7 @@ func (r *leadPostgresRepository) FindByAccountID(ctx context.Context, accountID 
 	rows, err := r.db.QueryServiceRows(ctx, `
 		SELECT metadata
 		FROM crm.leads
-		WHERE (metadata->>'AccountID') = $1 AND deleted_at IS NULL
+		WHERE COALESCE(NULLIF(metadata->>'AccountID', ''), metadata->>'account_id', '') = $1 AND deleted_at IS NULL
 		ORDER BY created_at DESC
 		LIMIT $2
 	`, accountID, limit)
@@ -285,7 +285,7 @@ func (r *leadPostgresRepository) FindByEmailAnyTenant(ctx context.Context, email
 	rows, err := r.db.QueryServiceRows(ctx, `
 		SELECT metadata
 		FROM crm.leads
-		WHERE lower(metadata->>'Email') = lower($1) AND deleted_at IS NULL
+		WHERE lower(btrim(COALESCE(metadata->>'Email', metadata->>'email', ''))) = lower(btrim($1)) AND deleted_at IS NULL
 		ORDER BY created_at DESC
 		LIMIT $2
 	`, email, limit)

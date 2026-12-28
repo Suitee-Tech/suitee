@@ -102,12 +102,21 @@ func (s *DealService) AcceptMyDealProposal(ctx context.Context, accountID, email
 	}
 
 	found := false
-	var acceptedProposal *deal.Proposal
+	// Snapshot do proposal ANTES da mutação (status + accepted_by) para que o
+	// audit diff registre a transição real (ex.: SENT/COUNTER_OFFER -> ACCEPTED)
+	// e para saber se o valor aceito deve vir de CounterValue.
+	var (
+		beforeProposalStatus  deal.ProposalStatus
+		beforeAcceptedByCount int
+		acceptedProposal      *deal.Proposal
+	)
 	for i := range d.Proposals {
 		if d.Proposals[i].ID == proposalID {
 			if !isPortalProposalActionable(d.Proposals[i].Status) {
 				return nil, fmt.Errorf("%w: proposal_id=%s status=%s", ErrInvalidProposalState, proposalID, d.Proposals[i].Status)
 			}
+			beforeProposalStatus = d.Proposals[i].Status
+			beforeAcceptedByCount = len(d.Proposals[i].AcceptedBy)
 			already := false
 			for _, a := range d.Proposals[i].AcceptedBy {
 				if a.PartyID == acceptingParty.ID {
@@ -169,19 +178,22 @@ func (s *DealService) AcceptMyDealProposal(ctx context.Context, accountID, email
 	}
 
 	if allAccepted {
+		acceptedValue := acceptedProposal.Value
+		if beforeProposalStatus == deal.ProposalStatusCounter && acceptedProposal.CounterValue != nil && *acceptedProposal.CounterValue > 0 {
+			acceptedValue = *acceptedProposal.CounterValue
+		}
 		acceptedProposal.Status = deal.ProposalStatusAccepted
 
 		// Quando todas as partes obrigatórias aceitam, o valor do deal
-		// é atualizado para o valor da proposta aceita. Isso garante que
-		// cobranças, comissões e o board da esteira reflitam o valor
-		// efetivamente negociado (e não o valor inicial do cadastro).
-		if acceptedProposal.Value != d.Value {
+		// é atualizado para o valor efetivamente aceito (incluindo counter_value
+		// quando a proposta era uma contraproposta).
+		if acceptedValue != d.Value {
 			beforeDealValue := d.Value
-			d.Value = acceptedProposal.Value
+			d.Value = acceptedValue
 
 			d.AddHistory(d.Status, email, fmt.Sprintf(
 				"Deal value updated to %s upon full proposal acceptance (proposal=%s)",
-				money.BRL(acceptedProposal.Value), proposalID))
+				money.BRL(acceptedValue), proposalID))
 
 			audit.Record(ctx, audit.Entry{
 				Action:     "deal.value_updated",
@@ -200,25 +212,6 @@ func (s *DealService) AcceptMyDealProposal(ctx context.Context, accountID, email
 					"actor":       email,
 				},
 			})
-		}
-	}
-
-	// Before snapshot — #471. Captura status do proposal antes da aceitação
-	// para o audit.events ter o diff completo (pending → accepted) e
-	// preservar o accepted_by anterior (caso seja o último aceite que
-	// transiciona o status do proposal).
-	var beforeProposalStatus deal.ProposalStatus
-	var beforeAcceptedByCount int
-	if acceptedProposal != nil {
-		// acceptedProposal aponta para o slice mutável; captura snapshot
-		// PRÉ mutação ler a posição original no slice (mas como acima já
-		// mutamos d.Proposals[i].AcceptedBy, precisamos contabilizar a
-		// nova entrada como pós). Aqui o "before" é construído a partir
-		// dos dados antes do append — len-1 desfaz o crescimento.
-		beforeProposalStatus = acceptedProposal.Status
-		beforeAcceptedByCount = len(acceptedProposal.AcceptedBy) - 1
-		if beforeAcceptedByCount < 0 {
-			beforeAcceptedByCount = 0
 		}
 	}
 
@@ -346,6 +339,9 @@ func (s *DealService) RejectMyDealProposal(ctx context.Context, accountID, email
 			if counterValue != nil {
 				d.Proposals[i].Status = deal.ProposalStatusCounter
 				d.Proposals[i].CounterValue = counterValue
+				// Limpa aceites anteriores feitos sobre o valor antigo para exigir
+				// consentimento explícito de todas as partes sobre a contraproposta.
+				d.Proposals[i].AcceptedBy = nil
 				action = "counter_offer"
 			} else {
 				d.Proposals[i].Status = deal.ProposalStatusRejected

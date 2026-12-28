@@ -649,6 +649,7 @@ func (h *BrokerHandler) GetByIDInternal(c *gin.Context) {
 		"email":     b.Email,
 		"phone":     b.Phone,
 		"creci":     b.CRECI,
+		"avatar":    b.Avatar,
 		"role":      b.Role,
 		"active":    b.Active,
 		"tenant_id": b.TenantID,

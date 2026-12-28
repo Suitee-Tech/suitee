@@ -330,6 +330,43 @@ func (c *AuthClient) LogoutAll(ctx context.Context, accessToken string) error {
 	return nil
 }
 
+type cognitoTokenRevoker interface {
+	RevokeToken(ctx context.Context, params *cognitoidentityprovider.RevokeTokenInput, optFns ...func(*cognitoidentityprovider.Options)) (*cognitoidentityprovider.RevokeTokenOutput, error)
+}
+
+// RevokeRefreshToken revoga apenas o refresh token fornecido (sem GlobalSignOut),
+// preservando sessões independentes do CRM em caso de logout no Portal.
+func (c *AuthClient) RevokeRefreshToken(ctx context.Context, refreshToken string) error {
+	token := strings.TrimSpace(refreshToken)
+	if token == "" {
+		return nil
+	}
+	revoker, ok := c.cip.(cognitoTokenRevoker)
+	if !ok {
+		return nil
+	}
+	tryClient := func(clientID, secret string) error {
+		if clientID == "" {
+			return nil
+		}
+		in := &cognitoidentityprovider.RevokeTokenInput{
+			ClientId: aws.String(clientID),
+			Token:    aws.String(token),
+		}
+		if secret != "" {
+			in.ClientSecret = aws.String(secret)
+		}
+		_, err := revoker.RevokeToken(ctx, in)
+		return err
+	}
+	if c.serverClientID != "" {
+		if err := tryClient(c.serverClientID, c.serverClientSecret); err == nil {
+			return nil
+		}
+	}
+	return tryClient(c.clientID, c.clientSecret)
+}
+
 // ─── OTP & Email Verification ─────────────────────────────────────────────────
 
 // GenerateEmailOTP é mantido apenas para satisfazer supabaseauth.Client; no

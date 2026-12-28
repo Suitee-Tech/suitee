@@ -310,6 +310,7 @@ func mapInvitationsToDTO(invites []*invitation.Invitation) []*InvitationResponse
 const refreshTokenCookieName = "refresh_token"
 const portalRefreshTokenCookieName = "portal_refresh_token"
 const refreshTokenCookiePath = "/api/v1/auth"
+const portalRefreshTokenCookiePath = "/api/v1/auth/portal"
 
 // resolveCookieAttrs picks the right (SameSite, Secure, Domain) for the
 // refresh-token cookie based on env + request, with safe defaults.
@@ -370,12 +371,14 @@ func clearRefreshCookieWithConfig(c *gin.Context, cfg *app.Config, isPortal bool
 	sameSite, secure, domain := resolveCookieAttrsForConfig(c, cfg)
 	c.SetSameSite(sameSite)
 
-	cookieName := refreshTokenCookieName
 	if isPortal {
-		cookieName = portalRefreshTokenCookieName
+		c.SetCookie(portalRefreshTokenCookieName, "", -1, portalRefreshTokenCookiePath, domain, secure, true)
+		// Clear legacy path cookie for existing browser sessions.
+		c.SetCookie(portalRefreshTokenCookieName, "", -1, refreshTokenCookiePath, domain, secure, true)
+		return
 	}
 
-	c.SetCookie(cookieName, "", -1, refreshTokenCookiePath, domain, secure, true)
+	c.SetCookie(refreshTokenCookieName, "", -1, refreshTokenCookiePath, domain, secure, true)
 }
 
 // setRefreshTokenCookie sets the refresh token as an HTTP-only secure cookie.
@@ -385,11 +388,13 @@ func (h *AuthHandler) setRefreshTokenCookie(c *gin.Context, refreshToken string,
 	c.SetSameSite(sameSite)
 
 	cookieName := refreshTokenCookieName
+	cookiePath := refreshTokenCookiePath
 	if isPortal {
 		cookieName = portalRefreshTokenCookieName
+		cookiePath = portalRefreshTokenCookiePath
 	}
 
-	c.SetCookie(cookieName, refreshToken, maxAge, refreshTokenCookiePath, domain, secure, true)
+	c.SetCookie(cookieName, refreshToken, maxAge, cookiePath, domain, secure, true)
 }
 
 // clearRefreshTokenCookie removes the refresh token cookie. Must mirror the
@@ -399,29 +404,24 @@ func (h *AuthHandler) clearRefreshTokenCookie(c *gin.Context, isPortal bool) {
 	clearRefreshCookieWithConfig(c, h.config, isPortal)
 }
 
-// getRefreshToken reads the refresh token from cookie (priority) or request body (legacy fallback).
+// getRefreshToken reads the refresh token strictly from the HttpOnly cookie.
+// JSON body fallback was removed to prevent session-fixation / token-replay
+// attacks and cross-surface refresh bypasses.
 func getRefreshToken(c *gin.Context, isPortal bool) (string, bool) {
 	cookieName := refreshTokenCookieName
 	if isPortal {
 		cookieName = portalRefreshTokenCookieName
 	}
 
-	// Try cookie first
-	if token, err := c.Cookie(cookieName); err == nil && token != "" {
-		return token, true
+	token, err := c.Cookie(cookieName)
+	if err != nil {
+		return "", true
 	}
-	// Fallback: JSON body (legacy clients)
-	var body struct {
-		RefreshToken string `json:"refresh_token"`
-	}
-	if !validation.BindJSONOptional(c, &body) {
-		return "", false
-	}
-	return body.RefreshToken, true
+	return token, true
 }
 
-// respondWithTokens sends the access token in the JSON body and refresh token as HTTP-only cookie.
-// For legacy clients (X-Auth-Version: legacy), also includes refresh_token in the body.
+// respondWithTokens sends only the access token in the JSON body and stores the
+// refresh token exclusively in the HttpOnly cookie.
 func (h *AuthHandler) respondWithTokens(c *gin.Context, msg string, tokens *auth.TokenPair, statusCode int, isPortal ...bool) {
 	portal := false
 	if len(isPortal) > 0 {
@@ -431,9 +431,6 @@ func (h *AuthHandler) respondWithTokens(c *gin.Context, msg string, tokens *auth
 	h.setRefreshTokenCookie(c, tokens.RefreshToken, portal)
 
 	body := gin.H{"access_token": tokens.AccessToken}
-	if c.GetHeader("X-Auth-Version") == "legacy" {
-		body["refresh_token"] = tokens.RefreshToken
-	}
 
 	if statusCode == http.StatusCreated {
 		response.Created(c, msg, body)
@@ -773,6 +770,10 @@ func (h *AuthHandler) handleRefreshToken(c *gin.Context, isPortal bool) {
 			response.Error(c, http.StatusForbidden, "Conta inativa")
 			return
 		}
+		if errors.Is(err, service.ErrPortalRefreshForbidden) {
+			response.Error(c, http.StatusForbidden, "Refresh do portal permitido apenas para sessões de cliente")
+			return
+		}
 		if err.Error() == "user not found" || err.Error() == "company not found" {
 			response.NotFound(c, err.Error())
 			return
@@ -879,6 +880,8 @@ type UpdateMeRequest struct {
 	// inválido. Quando ausente (nil), preserva o que estiver no banco.
 	// Para LIMPAR banking, mandar objeto vazio explícito {}.
 	Banking *user.BankingInfo `json:"banking,omitempty"`
+	// SecurityCode (TOTP ou código por e-mail) exigido em alterações bancárias.
+	SecurityCode string `json:"security_code,omitempty"`
 }
 
 func (h *AuthHandler) UpdateMe(c *gin.Context) {
@@ -923,6 +926,13 @@ func (h *AuthHandler) UpdateMe(c *gin.Context) {
 			}
 			response.ValidationError(c, err.Error())
 			return
+		}
+		if h.authService != nil {
+			if err := h.authService.VerifyStepUpSecurityCode(c.Request.Context(), userID, req.SecurityCode); err != nil {
+				if respondStepUpError(c, err, "alterar dados bancários") {
+					return
+				}
+			}
 		}
 		updates["individual.banking"] = req.Banking
 	}
@@ -1188,8 +1198,7 @@ func isAuthUpstreamUnavailable(err error) bool {
 // @Router       /auth/switch-context [post]
 func (h *AuthHandler) SwitchContext(c *gin.Context) {
 	var req struct {
-		CompanyID    string `json:"company_id" binding:"required"`
-		RefreshToken string `json:"refresh_token"`
+		CompanyID string `json:"company_id" binding:"required"`
 	}
 	if !validation.BindJSON(c, &req) {
 		return
@@ -1200,11 +1209,12 @@ func (h *AuthHandler) SwitchContext(c *gin.Context) {
 		response.Unauthorized(c, "User not found in context")
 		return
 	}
+	if strings.EqualFold(strings.TrimSpace(c.GetString("functional_role")), "cliente") {
+		response.Forbidden(c, "Sessões do portal do cliente não podem trocar de contexto empresarial")
+		return
+	}
 
 	refreshToken, _ := c.Cookie(refreshTokenCookieName)
-	if refreshToken == "" {
-		refreshToken = req.RefreshToken
-	}
 	if refreshToken == "" {
 		response.Unauthorized(c, "refresh token is required")
 		return
@@ -1820,16 +1830,42 @@ func (h *AuthHandler) Logout(c *gin.Context) {
 	response.Success(c, "Logged out successfully", nil)
 }
 
+func respondStepUpError(c *gin.Context, err error, action string) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, auth.ErrStepUpRequired) {
+		response.Forbidden(c, "Informe o código de segurança (e-mail ou TOTP) para "+action+".")
+		return true
+	}
+	if errors.Is(err, auth.ErrInvalidVerificationCode) {
+		response.Forbidden(c, "Código de segurança inválido ou expirado.")
+		return true
+	}
+	if errors.Is(err, auth.ErrTooManyAttempts) {
+		response.Error(c, http.StatusTooManyRequests, "Muitas tentativas. Aguarde alguns minutos antes de tentar novamente.")
+		return true
+	}
+	if isAuthUpstreamUnavailable(err) {
+		response.Error(c, http.StatusServiceUnavailable, "Serviço de verificação temporariamente indisponível.")
+		return true
+	}
+	response.Forbidden(c, "Não foi possível validar o código de segurança.")
+	return true
+}
+
 // PortalLogout clears only the client portal refresh cookie so logging out of
 // /portal (or opening an invite link) never affects an operator's CRM session
 // or emits 401/400 noise when no portal session is active.
 func (h *AuthHandler) PortalLogout(c *gin.Context) {
+	tokenStr := ""
 	authHeader := strings.TrimSpace(c.GetHeader("Authorization"))
 	if strings.HasPrefix(strings.ToLower(authHeader), "bearer ") {
-		tokenStr := strings.TrimSpace(authHeader[7:])
-		if tokenStr != "" && h.authService != nil {
-			_ = h.authService.Logout(c.Request.Context(), tokenStr)
-		}
+		tokenStr = strings.TrimSpace(authHeader[7:])
+	}
+	portalRefresh, _ := c.Cookie(portalRefreshTokenCookieName)
+	if (tokenStr != "" || portalRefresh != "") && h.authService != nil {
+		_ = h.authService.LogoutPortal(c.Request.Context(), tokenStr, portalRefresh)
 	}
 	h.clearRefreshTokenCookie(c, true)
 	response.Success(c, "Portal logged out successfully", nil)

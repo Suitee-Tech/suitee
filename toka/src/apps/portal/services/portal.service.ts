@@ -530,9 +530,7 @@ export const portalService = {
   },
 
   loginWithPassword: async (email: string, password: string): Promise<PortalAuthResponse> => {
-    const response = await portalApi.post('/auth/portal/login', { email, password }, {
-      headers: { 'X-Auth-Version': 'legacy' },
-    });
+    const response = await portalApi.post('/auth/portal/login', { email, password });
     return unwrapPortalData<PortalAuthResponse>(response);
   },
 
@@ -544,7 +542,6 @@ export const portalService = {
     const response = await portalApi.post(
       '/auth/portal/activation/confirm',
       { email, code, password },
-      { headers: { 'X-Auth-Version': 'legacy' } },
     );
     return unwrapPortalData<PortalAuthResponse>(response);
   },
@@ -570,8 +567,14 @@ export const portalService = {
     return unwrapPortalData(response);
   },
 
-  deleteMyAccount: async (confirm: string, reason?: string): Promise<unknown> => {
-    const response = await portalApi.delete('/lgpd/me/account', { data: { confirm, reason } });
+  deleteMyAccount: async (confirm: string, reason?: string, securityCode?: string): Promise<unknown> => {
+    const response = await portalApi.delete('/lgpd/me/account', {
+      data: {
+        confirm,
+        reason,
+        ...(securityCode ? { security_code: securityCode } : {}),
+      },
+    });
     return unwrapPortalData(response);
   },
 
@@ -593,23 +596,27 @@ export const portalService = {
     return unwrapPortalData<PortalOverviewLead[]>(response);
   },
   requestLeadVisit: async (leadId: string, req: RequestLeadVisit) => {
-    const response = await portalApi.post(`/client-portal/leads/${leadId}/visit-request`, req);
+    const response = await portalApi.post(`/client-portal/leads/${encodeURIComponent(leadId)}/visit-request`, req);
     return unwrapPortalData(response);
   },
   updateLeadVisit: async (leadId: string, req: Omit<RequestLeadVisit, "property_id">) => {
-    const response = await portalApi.put(`/client-portal/leads/${leadId}/visit`, req);
+    const response = await portalApi.put(`/client-portal/leads/${encodeURIComponent(leadId)}/visit`, req);
     return unwrapPortalData(response);
   },
   cancelLeadVisit: async (leadId: string) => {
-    const response = await portalApi.delete(`/client-portal/leads/${leadId}/visit`);
+    const response = await portalApi.delete(`/client-portal/leads/${encodeURIComponent(leadId)}/visit`);
     return unwrapPortalData(response);
   },
   openDealChannel: async (dealId: string): Promise<{ id: string }> => {
     const response = await portalApi.get(`/client-portal/deals/${encodeURIComponent(dealId)}/channel`);
     return unwrapPortalData<{ id: string }>(response);
   },
+  openDealBrokerChannel: async (dealId: string): Promise<{ channel_id?: string; id?: string }> => {
+    const response = await portalApi.post(`/client-portal/deals/${encodeURIComponent(dealId)}/broker-channel`);
+    return unwrapPortalData<{ channel_id?: string; id?: string }>(response);
+  },
   openDirectChannel: async (leadId: string): Promise<{ channel_id?: string }> => {
-    const response = await portalApi.post(`/client-portal/leads/${leadId}/channel`);
+    const response = await portalApi.post(`/client-portal/leads/${encodeURIComponent(leadId)}/channel`);
     return unwrapPortalData<{ channel_id?: string }>(response);
   },
   // Preferências do cliente no portal — usa o portalApi (token do PORTAL),
@@ -624,7 +631,7 @@ export const portalService = {
 
   getMyDealGuarantee: async (dealId: string): Promise<PortalGuaranteeView | null> => {
     try {
-      const response = await portalApi.get(`/client-portal/deals/${dealId}/guarantee`);
+      const response = await portalApi.get(`/client-portal/deals/${encodeURIComponent(dealId)}/guarantee`);
       return unwrapPortalData<PortalGuaranteeView | null>(response);
     } catch (error) {
       if (isAxiosError(error) && error.response?.status === 404) return null;
@@ -638,7 +645,7 @@ export const portalService = {
   },
 
   getDealById: async (id: string, options?: { signal?: AbortSignal }) => {
-    const response = await portalApi.get(`/client-portal/deals/${id}`, { signal: options?.signal });
+    const response = await portalApi.get(`/client-portal/deals/${encodeURIComponent(id)}`, { signal: options?.signal });
     return unwrapPortalData(response);
   },
 
@@ -676,13 +683,13 @@ export const portalService = {
   },
 
   getDealProperty: async (id: string, options?: { signal?: AbortSignal }): Promise<PortalPropertySummary> => {
-    const response = await portalApi.get(`/client-portal/deals/${id}/property`, { signal: options?.signal });
+    const response = await portalApi.get(`/client-portal/deals/${encodeURIComponent(id)}/property`, { signal: options?.signal });
     return unwrapPortalData<PortalPropertySummary>(response);
   },
 
   getDealSignature: async (id: string): Promise<PortalSignatureView | null> => {
     try {
-      const response = await portalApi.get(`/client-portal/deals/${id}/signature`);
+      const response = await portalApi.get(`/client-portal/deals/${encodeURIComponent(id)}/signature`);
       return unwrapPortalData<PortalSignatureView>(response);
     } catch (err: unknown) {
       if (isAxiosError(err) && err.response?.status === 404) return null;
@@ -691,39 +698,39 @@ export const portalService = {
   },
 
   getDealRecommendations: async (id: string, options?: { signal?: AbortSignal }): Promise<PortalPropertySummary[]> => {
-    const response = await portalApi.get(`/client-portal/deals/${id}/recommendations`, { signal: options?.signal });
+    const response = await portalApi.get(`/client-portal/deals/${encodeURIComponent(id)}/recommendations`, { signal: options?.signal });
     return unwrapPortalData<PortalPropertySummary[]>(response);
   },
 
   getDealChecklist: async (id: string, options?: { signal?: AbortSignal }) => {
-    const response = await portalApi.get(`/client-portal/deals/${id}/checklist`, { signal: options?.signal });
+    const response = await portalApi.get(`/client-portal/deals/${encodeURIComponent(id)}/checklist`, { signal: options?.signal });
     return unwrapPortalData(response);
   },
 
   updateChecklistPartyFields: async (dealId: string, itemId: string, req: PortalPartyFieldsUpdateRequest): Promise<DealDTO> => {
-    const response = await portalApi.patch(`/client-portal/deals/${dealId}/checklist/${itemId}/party-fields`, req);
+    const response = await portalApi.patch(`/client-portal/deals/${encodeURIComponent(dealId)}/checklist/${encodeURIComponent(itemId)}/party-fields`, req);
     return unwrapPortalData<DealDTO>(response);
   },
 
   getDealAppointments: async (id: string, options?: { signal?: AbortSignal }) => {
-    const response = await portalApi.get(`/client-portal/deals/${id}/appointments`, { signal: options?.signal });
+    const response = await portalApi.get(`/client-portal/deals/${encodeURIComponent(id)}/appointments`, { signal: options?.signal });
     return unwrapPortalData<PortalAppointment[]>(response);
   },
 
   createDealAppointment: async (id: string, req: CreateAppointmentRequest): Promise<PortalAppointment> => {
-    const response = await portalApi.post(`/client-portal/deals/${id}/appointments`, req);
+    const response = await portalApi.post(`/client-portal/deals/${encodeURIComponent(id)}/appointments`, req);
     return unwrapPortalData<PortalAppointment>(response);
   },
 
   updateDealAppointment: async (id: string, appointmentId: string, req: {
     date: string; time: string; end_time: string; description?: string; expected_updated_at: string;
   }): Promise<PortalAppointment> => {
-    const response = await portalApi.put(`/client-portal/deals/${id}/appointments/${appointmentId}`, req);
+    const response = await portalApi.put(`/client-portal/deals/${encodeURIComponent(id)}/appointments/${encodeURIComponent(appointmentId)}`, req);
     return unwrapPortalData<PortalAppointment>(response);
   },
 
   cancelDealAppointment: async (id: string, appointmentId: string, expectedUpdatedAt: string): Promise<PortalAppointment> => {
-    const response = await portalApi.delete(`/client-portal/deals/${id}/appointments/${appointmentId}`, {
+    const response = await portalApi.delete(`/client-portal/deals/${encodeURIComponent(id)}/appointments/${encodeURIComponent(appointmentId)}`, {
       data: { expected_updated_at: expectedUpdatedAt },
     });
     return unwrapPortalData<PortalAppointment>(response);
@@ -742,7 +749,7 @@ export const portalService = {
    */
   downloadDealAppointmentCalendar: async (dealId: string, appointmentId: string): Promise<Blob> => {
     const response = await portalApi.get(
-      `/client-portal/deals/${dealId}/appointments/${appointmentId}/calendar.ics`,
+      `/client-portal/deals/${encodeURIComponent(dealId)}/appointments/${encodeURIComponent(appointmentId)}/calendar.ics`,
       { responseType: 'blob' },
     );
     return response.data as Blob;
@@ -753,12 +760,12 @@ export const portalService = {
    * pedida antes do negócio não tem `deal_id`: a autorização é o lead dele.
    */
   downloadLeadVisitCalendar: async (leadId: string): Promise<Blob> => {
-    const response = await portalApi.get(`/client-portal/leads/${leadId}/visit/calendar.ics`, { responseType: 'blob' });
+    const response = await portalApi.get(`/client-portal/leads/${encodeURIComponent(leadId)}/visit/calendar.ics`, { responseType: 'blob' });
     return response.data as Blob;
   },
 
   getDealCharges: async (id: string): Promise<PortalCharge[]> => {
-    const response = await portalApi.get(`/client-portal/deals/${id}/charges`);
+    const response = await portalApi.get(`/client-portal/deals/${encodeURIComponent(id)}/charges`);
     return unwrapPortalData<PortalCharge[]>(response);
   },
 
@@ -768,7 +775,7 @@ export const portalService = {
   },
 
   getMyTransferReceiptUrl: (transferId: string): string => {
-    return `/api/v1/client-portal/transfers/${transferId}/receipt`;
+    return `/api/v1/client-portal/transfers/${encodeURIComponent(transferId)}/receipt`;
   },
 
   getMyInformes: async (year?: number): Promise<PortalInforme[]> => {
@@ -779,16 +786,16 @@ export const portalService = {
   },
 
   getMyInformePdfUrl: (informeId: string): string => {
-    return `/api/v1/client-portal/informes/${informeId}/pdf`;
+    return `/api/v1/client-portal/informes/${encodeURIComponent(informeId)}/pdf`;
   },
 
   getDealMaintenance: async (id: string): Promise<PortalMaintenanceTicket[]> => {
-    const response = await portalApi.get(`/client-portal/deals/${id}/maintenance`);
+    const response = await portalApi.get(`/client-portal/deals/${encodeURIComponent(id)}/maintenance`);
     return unwrapPortalData<PortalMaintenanceTicket[]>(response);
   },
 
   createDealMaintenance: async (id: string, req: CreateMaintenanceTicketRequest): Promise<PortalMaintenanceTicket> => {
-    const response = await portalApi.post(`/client-portal/deals/${id}/maintenance`, req);
+    const response = await portalApi.post(`/client-portal/deals/${encodeURIComponent(id)}/maintenance`, req);
     return unwrapPortalData<PortalMaintenanceTicket>(response);
   },
 
@@ -796,7 +803,7 @@ export const portalService = {
     id: string,
     req: { file_name: string; content_type?: string; file_size?: number },
   ): Promise<PortalAttachmentUploadURL> => {
-    const response = await portalApi.post(`/client-portal/deals/${id}/maintenance/attachments/upload-url`, req);
+    const response = await portalApi.post(`/client-portal/deals/${encodeURIComponent(id)}/maintenance/attachments/upload-url`, req);
     return unwrapPortalData<PortalAttachmentUploadURL>(response);
   },
 
@@ -804,22 +811,22 @@ export const portalService = {
     id: string,
     req: { storage_key: string },
   ): Promise<PortalAttachmentUploadComplete> => {
-    const response = await portalApi.post(`/client-portal/deals/${id}/maintenance/attachments/upload-complete`, req);
+    const response = await portalApi.post(`/client-portal/deals/${encodeURIComponent(id)}/maintenance/attachments/upload-complete`, req);
     return unwrapPortalData<PortalAttachmentUploadComplete>(response);
   },
 
   getDealTickets: async (dealId: string): Promise<PortalTicket[]> => {
-    const response = await portalApi.get(`/client-portal/deals/${dealId}/tickets`);
+    const response = await portalApi.get(`/client-portal/deals/${encodeURIComponent(dealId)}/tickets`);
     return unwrapPortalData<PortalTicket[]>(response);
   },
 
   createDealTicket: async (dealId: string, req: CreateTicketRequest): Promise<PortalTicket> => {
-    const response = await portalApi.post(`/client-portal/deals/${dealId}/tickets`, req);
+    const response = await portalApi.post(`/client-portal/deals/${encodeURIComponent(dealId)}/tickets`, req);
     return unwrapPortalData<PortalTicket>(response);
   },
 
   getTicketById: async (ticketId: string): Promise<PortalTicket> => {
-    const response = await portalApi.get(`/client-portal/tickets/${ticketId}`);
+    const response = await portalApi.get(`/client-portal/tickets/${encodeURIComponent(ticketId)}`);
     return unwrapPortalData<PortalTicket>(response);
   },
 
@@ -833,7 +840,7 @@ export const portalService = {
     if (clientRequestId) {
       body.client_request_id = clientRequestId;
     }
-    const response = await portalApi.post(`/client-portal/tickets/${ticketId}/comments`, body);
+    const response = await portalApi.post(`/client-portal/tickets/${encodeURIComponent(ticketId)}/comments`, body);
     return unwrapPortalData<PortalTicketComment>(response);
   },
 
@@ -841,7 +848,7 @@ export const portalService = {
     ticketId: string,
     req: { file_name: string; content_type?: string; file_size?: number },
   ): Promise<PortalAttachmentUploadURL> => {
-    const response = await portalApi.post(`/client-portal/tickets/${ticketId}/attachments/upload-url`, req);
+    const response = await portalApi.post(`/client-portal/tickets/${encodeURIComponent(ticketId)}/attachments/upload-url`, req);
     return unwrapPortalData<PortalAttachmentUploadURL>(response);
   },
 
@@ -849,7 +856,7 @@ export const portalService = {
     ticketId: string,
     req: { storage_key: string },
   ): Promise<PortalAttachmentUploadComplete> => {
-    const response = await portalApi.post(`/client-portal/tickets/${ticketId}/attachments/upload-complete`, req);
+    const response = await portalApi.post(`/client-portal/tickets/${encodeURIComponent(ticketId)}/attachments/upload-complete`, req);
     return unwrapPortalData<PortalAttachmentUploadComplete>(response);
   },
 
@@ -859,7 +866,7 @@ export const portalService = {
   },
 
   searchProperties: async (dealId: string, params: PropertySearchParams = {}): Promise<PortalPropertySummary[]> => {
-    const response = await portalApi.get(`/client-portal/deals/${dealId}/properties`, { params });
+    const response = await portalApi.get(`/client-portal/deals/${encodeURIComponent(dealId)}/properties`, { params });
     return unwrapPortalData<PortalPropertySummary[]>(response);
   },
 
@@ -886,14 +893,14 @@ export const portalService = {
   uploadChecklistItem: async (dealId: string, itemId: string, file?: File | null) => {
     if (!file) {
       const form = new FormData();
-      const response = await portalApi.post(`/client-portal/deals/${dealId}/checklist/${itemId}/upload`, form, {
+      const response = await portalApi.post(`/client-portal/deals/${encodeURIComponent(dealId)}/checklist/${encodeURIComponent(itemId)}/upload`, form, {
         headers: { "Content-Type": "multipart/form-data" },
       });
       return unwrapPortalData(response);
     }
 
     try {
-      const urlResp = await portalApi.post(`/client-portal/deals/${dealId}/checklist/${itemId}/upload-url`, {
+      const urlResp = await portalApi.post(`/client-portal/deals/${encodeURIComponent(dealId)}/checklist/${encodeURIComponent(itemId)}/upload-url`, {
         file_name: file.name,
         content_type: file.type || "application/octet-stream",
         file_size: file.size,
@@ -909,7 +916,7 @@ export const portalService = {
         throw new Error(`PUT failed: ${putResp.status}`);
       }
 
-      const completeResp = await portalApi.post(`/client-portal/deals/${dealId}/checklist/${itemId}/upload-complete`, {
+      const completeResp = await portalApi.post(`/client-portal/deals/${encodeURIComponent(dealId)}/checklist/${encodeURIComponent(itemId)}/upload-complete`, {
         storage_key: urlData.storage_key,
         file_name: file.name,
         content_type: file.type,
@@ -917,9 +924,15 @@ export const portalService = {
       });
       return unwrapPortalData(completeResp);
     } catch (e) {
+      // Only fall back to legacy multipart when direct presigned upload is unavailable.
+      // Never swallow validation/size/virus-scan rejections (400, 413, 422, 503).
+      const status = (e as { response?: { status?: number } })?.response?.status;
+      if (status !== undefined && status !== 404 && status !== 409 && status !== 501) {
+        throw e;
+      }
       const form = new FormData();
       form.append("file", file);
-      const response = await portalApi.post(`/client-portal/deals/${dealId}/checklist/${itemId}/upload`, form, {
+      const response = await portalApi.post(`/client-portal/deals/${encodeURIComponent(dealId)}/checklist/${encodeURIComponent(itemId)}/upload`, form, {
         headers: { "Content-Type": "multipart/form-data" },
       });
       return unwrapPortalData(response);
@@ -927,25 +940,25 @@ export const portalService = {
   },
 
   acceptProposal: async (dealId: string, proposalId: string): Promise<DealDTO> => {
-    const response = await portalApi.post(`/client-portal/deals/${dealId}/proposals/${proposalId}/accept`);
+    const response = await portalApi.post(`/client-portal/deals/${encodeURIComponent(dealId)}/proposals/${encodeURIComponent(proposalId)}/accept`);
     return unwrapPortalData<DealDTO>(response);
   },
 
   rejectProposal: async (dealId: string, proposalId: string, reason?: string, counterValue?: number) => {
-    const response = await portalApi.post(`/client-portal/deals/${dealId}/proposals/${proposalId}/reject`, { reason, counter_value: counterValue });
+    const response = await portalApi.post(`/client-portal/deals/${encodeURIComponent(dealId)}/proposals/${encodeURIComponent(proposalId)}/reject`, { reason, counter_value: counterValue });
     return unwrapPortalData(response);
   },
 
   getDealFavorites: async (dealId: string): Promise<PortalFavoriteIDs> => {
-    const response = await portalApi.get(`/client-portal/deals/${dealId}/favorites`);
+    const response = await portalApi.get(`/client-portal/deals/${encodeURIComponent(dealId)}/favorites`);
     return unwrapPortalData<PortalFavoriteIDs>(response);
   },
 
   addDealFavorite: async (dealId: string, propertyId: string): Promise<void> => {
-    await portalApi.post(`/client-portal/deals/${dealId}/favorites`, { property_id: propertyId });
+    await portalApi.post(`/client-portal/deals/${encodeURIComponent(dealId)}/favorites`, { property_id: propertyId });
   },
 
   removeDealFavorite: async (dealId: string, propertyId: string): Promise<void> => {
-    await portalApi.delete(`/client-portal/deals/${dealId}/favorites/${propertyId}`);
+    await portalApi.delete(`/client-portal/deals/${encodeURIComponent(dealId)}/favorites/${encodeURIComponent(propertyId)}`);
   },
 };

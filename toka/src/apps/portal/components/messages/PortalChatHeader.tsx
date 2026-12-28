@@ -24,6 +24,7 @@ import type { Channel } from '../../hooks/usePortalChannels';
 interface PortalChatHeaderProps {
   channel: Channel;
   myAccountId: string | null;
+  brokerAvatar?: string;
   channelName: string;
   channelSubtitle: string;
   isConnected: boolean;
@@ -45,6 +46,7 @@ interface PortalChatHeaderProps {
 export function PortalChatHeader({
   channel,
   myAccountId,
+  brokerAvatar,
   channelName,
   channelSubtitle,
   isConnected,
@@ -87,8 +89,8 @@ export function PortalChatHeader({
           <Menu className="size-5" />
         </Button>
         <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary-100 font-bold text-primary-700">
-          {getPortalChannelAvatar(channel, myAccountId) ? (
-            <img src={getMediaUrl(getPortalChannelAvatar(channel, myAccountId)!)} alt="" className="size-full object-cover" />
+          {getPortalChannelAvatar(channel, myAccountId, brokerAvatar) ? (
+            <img src={getMediaUrl(getPortalChannelAvatar(channel, myAccountId, brokerAvatar)!)} alt="" className="size-full object-cover" />
           ) : getPortalInitials(channelName)}
         </div>
         <div className="min-w-0 flex-1">

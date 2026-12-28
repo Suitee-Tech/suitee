@@ -22,7 +22,10 @@ export function DealNextActionCard({
   isChecklistLoading,
   refreshChecklist,
 }: DealNextActionCardProps) {
-  if (pendingDocs === 0 && activeDeal.status !== "CONTRACT") return null;
+  const hasPendingProposal =
+    activeDeal.status === "PROPOSAL" &&
+    (activeDeal.proposals ?? []).some((p) => p.status === "SENT" || p.status === "COUNTER_OFFER");
+  if (pendingDocs === 0 && activeDeal.status !== "CONTRACT" && !hasPendingProposal) return null;
 
   const docsLabel =
     rejectedDocs > 0
@@ -54,6 +57,24 @@ export function DealNextActionCard({
         </Button>
       </div>
       <div className="divide-y divide-border">
+        {hasPendingProposal && (
+          <Link
+            to={`/portal/deals/${activeDeal.id}?etapa=PROPOSAL`}
+            className="flex items-center justify-between p-4 hover:bg-muted/50 transition-colors"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-xl bg-status-info-soft flex items-center justify-center shrink-0">
+                <Clock className="w-4 h-4 text-status-info" />
+              </div>
+              <div>
+                <p className="text-sm font-semibold text-foreground">Proposta aguardando retorno</p>
+                <p className="text-xs text-muted-foreground">Revise valores e condições para avançar</p>
+              </div>
+            </div>
+            <ChevronRight className="w-4 h-4 text-muted-foreground/60 shrink-0" />
+          </Link>
+        )}
+
         {pendingDocs > 0 && (
           <Link
             to={`/portal/deals/${activeDeal.id}?etapa=ANALYSIS`}

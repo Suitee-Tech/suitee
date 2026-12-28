@@ -40,14 +40,14 @@ const PORTAL_PATHS_BY_TYPE: Record<string, (data: Record<string, unknown>) => Po
   "invoice.paid": (data) => {
     const chargeId = typeof data.charge_id === "string" ? data.charge_id : null;
     return chargeId
-      ? { pathname: "/portal/financas", search: `?charge=${encodeURIComponent(chargeId)}` }
-      : { pathname: "/portal/financas" };
+      ? { pathname: "/portal/finance", search: `?charge=${encodeURIComponent(chargeId)}` }
+      : { pathname: "/portal/finance" };
   },
   "invoice.due": (data) => {
     const chargeId = typeof data.charge_id === "string" ? data.charge_id : null;
     return chargeId
-      ? { pathname: "/portal/financas", search: `?charge=${encodeURIComponent(chargeId)}` }
-      : { pathname: "/portal/financas" };
+      ? { pathname: "/portal/finance", search: `?charge=${encodeURIComponent(chargeId)}` }
+      : { pathname: "/portal/finance" };
   },
   "ticket.updated": (data) => {
     const ticketId = typeof data.ticket_id === "string" ? data.ticket_id : null;

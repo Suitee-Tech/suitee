@@ -93,6 +93,10 @@ func (h *PortalInformeHandler) DownloadMine(c *gin.Context) {
 		response.NotFound(c, "informe not found")
 		return
 	}
+	if informe.Status != fiscal.InformeStatusReady {
+		response.Error(c, 409, "informe de rendimentos ainda não está disponível para download")
+		return
+	}
 
 	pdf, err := service.RenderInformePDF(informe)
 	if err != nil {

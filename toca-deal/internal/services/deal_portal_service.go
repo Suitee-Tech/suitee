@@ -22,6 +22,7 @@ import (
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/pkg/timeutil"
 	"github.com/oginoino/toca/pkg/virusscan"
+	"github.com/oginoino/toca/toca-deal/internal/domain/contract"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 	"github.com/oginoino/toca/toca-deal/internal/domain/portal"
 	repository "github.com/oginoino/toca/toca-deal/internal/repositories"
@@ -39,6 +40,44 @@ type ClientLeadResponse struct {
 	PropertyID string `json:"property_id,omitempty"`
 }
 
+func maskEmailForLog(email string) string {
+	email = strings.TrimSpace(email)
+	at := strings.LastIndex(email, "@")
+	if at <= 0 {
+		return ""
+	}
+	local, domain := email[:at], email[at+1:]
+	if len(local) > 2 {
+		local = local[:2]
+	}
+	return local + "***@" + domain
+}
+
+func callerDealParty(d *deal.Deal, accountID, email string) *deal.Party {
+	if d == nil {
+		return nil
+	}
+	if accountID != "" {
+		for i := range d.Parties {
+			if d.Parties[i].AccountID == accountID {
+				return &d.Parties[i]
+			}
+		}
+	}
+	if email != "" {
+		for i := range d.Parties {
+			if strings.EqualFold(strings.TrimSpace(d.Parties[i].Email), strings.TrimSpace(email)) {
+				return &d.Parties[i]
+			}
+		}
+	}
+	return nil
+}
+
+func isPrimaryCustomerRole(role deal.PartyRole) bool {
+	return role == deal.PartyRoleBuyer || role == deal.PartyRoleTenant
+}
+
 func (s *DealService) GetMyLeads(ctx context.Context, accountID string) ([]ClientLeadResponse, error) {
 	deals, err := s.portal().FindByPartyAccountID(ctx, accountID)
 	if err != nil {
@@ -48,14 +87,16 @@ func (s *DealService) GetMyLeads(ctx context.Context, accountID string) ([]Clien
 	for _, d := range deals {
 		leadID := ""
 		role := ""
+		var matchedRole deal.PartyRole
 		for _, p := range d.Parties {
 			if p.AccountID == accountID {
 				leadID = p.LeadID
+				matchedRole = p.Role
 				role = string(p.Role)
 				break
 			}
 		}
-		if leadID == "" {
+		if leadID == "" && isPrimaryCustomerRole(matchedRole) {
 			leadID = d.CustomerID
 		}
 		out = append(out, ClientLeadResponse{
@@ -148,13 +189,28 @@ func (s *DealService) GetMyDealRecommendations(ctx context.Context, accountID, e
 			leadID = found.CustomerID
 		}
 		if leadID != "" {
-			i, err := s.leadRepo.GetInterest(ctx, found.TenantID, leadID)
+			var (
+				i   interface{}
+				err error
+			)
+			if svcRepo, ok := s.leadRepo.(interface {
+				GetInterestService(context.Context, string, string) (interface{}, error)
+			}); ok {
+				i, err = svcRepo.GetInterestService(ctx, found.TenantID, leadID)
+			} else {
+				i, err = s.leadRepo.GetInterest(ctx, found.TenantID, leadID)
+			}
 			if err == nil {
 				interest = i
 			}
 		}
 	}
 
+	if svcRepo, ok := s.propertyRepo.(interface {
+		ListRecommendationsService(context.Context, string, deal.Type, string, interface{}, int64) ([]*portal.PropertySummary, error)
+	}); ok {
+		return svcRepo.ListRecommendationsService(ctx, found.TenantID, found.Type, found.PropertyID, interest, limit)
+	}
 	return s.propertyRepo.ListRecommendations(ctx, found.TenantID, found.Type, found.PropertyID, interest, limit)
 }
 
@@ -252,7 +308,17 @@ func (s *DealService) clientTenants(ctx context.Context, accountID string) (tena
 	}
 
 	if s.leadRepo != nil {
-		leadTenants, lerr := s.leadRepo.ClientLeadTenants(ctx, accountID)
+		var (
+			leadTenants []string
+			lerr        error
+		)
+		if svcRepo, ok := s.leadRepo.(interface {
+			ClientLeadTenantsService(context.Context, string) ([]string, error)
+		}); ok {
+			leadTenants, lerr = svcRepo.ClientLeadTenantsService(ctx, accountID)
+		} else {
+			leadTenants, lerr = s.leadRepo.ClientLeadTenants(ctx, accountID)
+		}
 		if lerr != nil {
 			logger.Warn("portal.list_my_channels_lead_tenants_failed",
 				"event", "portal.list_my_channels_lead_tenants_failed",
@@ -292,6 +358,82 @@ func (s *DealService) GetMyDealChannel(ctx context.Context, accountID, email, de
 	}
 
 	return s.commClient.EnsureChannelForDeal(ctx, req)
+}
+
+// LookupBrokerForPortal resolves only the public display fields (name, avatar)
+// of a deal's assigned broker via CRM internal API. Best-effort and nil-safe.
+func (s *DealService) LookupBrokerForPortal(ctx context.Context, tenantID, brokerID string) (string, string) {
+	if tenantID == "" || brokerID == "" || s.leadHydrator == nil {
+		return "", ""
+	}
+	lookup, ok := s.leadHydrator.(interface {
+		FindBrokerByID(context.Context, string, string) (*clients.BrokerDTO, error)
+	})
+	if !ok {
+		return "", ""
+	}
+	b, err := lookup.FindBrokerByID(ctx, tenantID, brokerID)
+	if err != nil || b == nil {
+		return "", ""
+	}
+	return b.Name, b.Avatar
+}
+
+// OpenMyDealBrokerChannel opens (or reuses) a direct 1-to-1 chat channel
+// between the authenticated client on the deal and the deal's assigned broker.
+// Used when the client is linked to a deal without a matching CRM lead record.
+func (s *DealService) OpenMyDealBrokerChannel(ctx context.Context, accountID, email, dealID string) (*clients.ChannelResponse, error) {
+	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
+	if err != nil {
+		return nil, err
+	}
+	if s.commClient == nil {
+		return nil, fmt.Errorf("%w: messaging not configured", ErrPortalUpstreamUnavailable)
+	}
+	if strings.TrimSpace(foundDeal.BrokerID) == "" {
+		return nil, fmt.Errorf("deal has no assigned broker")
+	}
+
+	participants := []string{foundDeal.BrokerID}
+	seen := map[string]bool{foundDeal.BrokerID: true}
+	add := func(id string) {
+		id = strings.TrimSpace(id)
+		if id == "" || seen[id] {
+			return
+		}
+		seen[id] = true
+		participants = append(participants, id)
+	}
+	add(accountID)
+
+	clientName := ""
+	for _, p := range foundDeal.Parties {
+		if (accountID != "" && p.AccountID == accountID) || (email != "" && strings.EqualFold(strings.TrimSpace(p.Email), strings.TrimSpace(email))) {
+			add(p.AccountID)
+			if clientName == "" && strings.TrimSpace(p.Name) != "" {
+				clientName = strings.TrimSpace(p.Name)
+			}
+		}
+	}
+	if len(participants) < 2 {
+		return nil, fmt.Errorf("deal has no client account")
+	}
+
+	tenantID, err := domain.NewTenantID(foundDeal.TenantID)
+	if err != nil {
+		return nil, fmt.Errorf("deal %s has invalid tenant_id: %w", foundDeal.ID, err)
+	}
+
+	channelName := "Conversa direta"
+	if clientName != "" {
+		channelName = fmt.Sprintf("Conversa com %s", clientName)
+	}
+	return s.commClient.EnsureDirectChannel(ctx, clients.EnsureChannelRequest{
+		TenantID:     tenantID,
+		DealID:       "",
+		Name:         channelName,
+		Participants: participants,
+	})
 }
 
 func (s *DealService) GetMyDealAppointments(ctx context.Context, accountID, email, dealID string) ([]*clients.Appointment, error) {
@@ -415,7 +557,18 @@ func (s *DealService) GetMyDealCharges(ctx context.Context, accountID, email, de
 	customerQuery, role := portalChargeLookupContext(foundDeal, accountID, email)
 	var contractIDs []string
 	if s.contractRepo != nil {
-		if contractsList, cerr := s.contractRepo.GetByDealID(ctx, foundDeal.TenantID, foundDeal.ID); cerr == nil {
+		var (
+			contractsList []*contract.Contract
+			cerr          error
+		)
+		if svcRepo, ok := s.contractRepo.(interface {
+			GetByDealIDService(context.Context, string, string) ([]*contract.Contract, error)
+		}); ok {
+			contractsList, cerr = svcRepo.GetByDealIDService(ctx, foundDeal.TenantID, foundDeal.ID)
+		} else {
+			contractsList, cerr = s.contractRepo.GetByDealID(ctx, foundDeal.TenantID, foundDeal.ID)
+		}
+		if cerr == nil {
 			for _, c := range contractsList {
 				if c != nil && strings.TrimSpace(c.ID) != "" {
 					contractIDs = append(contractIDs, strings.TrimSpace(c.ID))
@@ -588,6 +741,11 @@ func (s *DealService) SearchMyDealProperties(ctx context.Context, accountID, ema
 		params.Limit = 20
 	}
 
+	if svcRepo, ok := s.propertyRepo.(interface {
+		SearchService(context.Context, string, deal.Type, repository.SearchParams) ([]*portal.PropertySummary, error)
+	}); ok {
+		return svcRepo.SearchService(ctx, foundDeal.TenantID, foundDeal.Type, params)
+	}
 	return s.propertyRepo.Search(ctx, foundDeal.TenantID, foundDeal.Type, params)
 }
 
@@ -595,6 +753,9 @@ func (s *DealService) GetMyDealMaintenanceTickets(ctx context.Context, accountID
 	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
 	if err != nil {
 		return nil, err
+	}
+	if my := callerDealParty(foundDeal, accountID, email); my != nil && my.Role == deal.PartyRoleWitness {
+		return nil, ErrPortalAccessDenied
 	}
 
 	// A3: o tenant do próprio negócio acompanha a chamada interna.
@@ -608,7 +769,7 @@ func (s *DealService) GetMyDealMaintenanceTickets(ctx context.Context, accountID
 		if t == nil {
 			continue
 		}
-		attachments, err := s.presignAttachmentKeys(ctx, "toca-documents", t.Attachments)
+		attachments, err := s.presignAttachmentKeys(ctx, "toca-documents", foundDeal.TenantID, "maintenance/"+foundDeal.ID+"/", t.Attachments)
 		if err != nil {
 			return nil, err
 		}
@@ -633,9 +794,15 @@ func (s *DealService) CreateMyDealMaintenanceTicket(ctx context.Context, account
 	if err != nil {
 		return nil, err
 	}
+	if my := callerDealParty(foundDeal, accountID, email); my != nil && my.Role == deal.PartyRoleWitness {
+		return nil, ErrPortalAccessDenied
+	}
 
 	if strings.TrimSpace(req.Description) == "" {
 		return nil, errors.New("description is required")
+	}
+	if err := validatePortalAttachmentKeys(foundDeal.TenantID, "maintenance", foundDeal.ID, req.Attachments); err != nil {
+		return nil, err
 	}
 
 	clientReq := clients.CreateMaintenanceTicketRequest{
@@ -685,7 +852,7 @@ func (s *DealService) CreateMyDealMaintenanceTicket(ctx context.Context, account
 		}
 	}
 
-	attachments, err := s.presignAttachmentKeys(ctx, "toca-documents", ticket.Attachments)
+	attachments, err := s.presignAttachmentKeys(ctx, "toca-documents", foundDeal.TenantID, "maintenance/"+foundDeal.ID+"/", ticket.Attachments)
 	if err != nil {
 		return nil, err
 	}
@@ -703,12 +870,33 @@ func (s *DealService) CreateMyDealMaintenanceTicket(ctx context.Context, account
 	}, nil
 }
 
-func (s *DealService) presignAttachmentKeys(ctx context.Context, bucket string, keys []string) ([]string, error) {
+func validatePortalAttachmentKeys(tenantID, scope, resourceID string, keys []string) error {
+	if len(keys) == 0 {
+		return nil
+	}
+	prefix := fmt.Sprintf("%s/%s/%s/", tenantID, scope, resourceID)
+	for _, raw := range keys {
+		k := strings.TrimSpace(raw)
+		if k == "" {
+			continue
+		}
+		if strings.Contains(k, "://") || strings.HasPrefix(k, "/") || strings.Contains(k, "..") || !strings.HasPrefix(k, prefix) {
+			return fmt.Errorf("%w: invalid attachment storage key", ErrPortalAccessDenied)
+		}
+	}
+	return nil
+}
+
+func (s *DealService) presignAttachmentKeys(ctx context.Context, bucket, tenantID, scopedSubPrefix string, keys []string) ([]string, error) {
 	if len(keys) == 0 {
 		return nil, nil
 	}
 	if s.storage == nil {
 		return keys, nil
+	}
+	expectedPrefix := ""
+	if strings.TrimSpace(tenantID) != "" {
+		expectedPrefix = strings.TrimSpace(tenantID) + "/" + strings.TrimPrefix(strings.TrimSpace(scopedSubPrefix), "/")
 	}
 	out := make([]string, 0, len(keys))
 	for _, k := range keys {
@@ -724,6 +912,10 @@ func (s *DealService) presignAttachmentKeys(ctx context.Context, bucket string, 
 			out = append(out, k)
 			continue
 		}
+		if strings.Contains(k, "..") || expectedPrefix == "" || !strings.HasPrefix(k, expectedPrefix) {
+			log.Printf("WARN: skipped presigning attachment key outside expected scope prefix=%s", expectedPrefix)
+			continue
+		}
 		url, err := s.storage.GetPresignedURL(ctx, bucket, k, presignedURLTTL)
 		if err != nil {
 			return nil, err
@@ -737,8 +929,9 @@ func (s *DealService) presignTicketCommentAttachments(ctx context.Context, t *cl
 	if t == nil || len(t.Comments) == 0 {
 		return nil
 	}
+	subPrefix := "tickets/" + t.ID + "/"
 	for i := range t.Comments {
-		attachments, err := s.presignAttachmentKeys(ctx, "toca-documents", t.Comments[i].Attachments)
+		attachments, err := s.presignAttachmentKeys(ctx, "toca-documents", t.TenantID, subPrefix, t.Comments[i].Attachments)
 		if err != nil {
 			return err
 		}
@@ -836,7 +1029,7 @@ func (s *DealService) GetMyTicket(ctx context.Context, accountID, email, ticketI
 		if err != nil {
 			continue
 		}
-		if t != nil && t.RequesterAccountID == accountID {
+		if t != nil && accountID != "" && strings.TrimSpace(t.RequesterAccountID) != "" && t.RequesterAccountID == accountID {
 			// Privacy guard: o portal cliente nunca deve enxergar notas
 			// internas (operadores comentam questões privadas — ex.: "ligar
 			// para o jurídico antes de responder"). Stripamos antes de
@@ -875,6 +1068,9 @@ func (s *DealService) AddMyTicketComment(ctx context.Context, accountID, email, 
 	if strings.TrimSpace(req.Content) == "" {
 		return nil, errors.New("content is required")
 	}
+	if err := validatePortalAttachmentKeys(t.TenantID, "tickets", t.ID, req.Attachments); err != nil {
+		return nil, err
+	}
 
 	comment, err := s.opsClient.AddTicketComment(ctx, t.TenantID, t.ID, clients.AddTicketCommentRequest{
 		AuthorID:   accountID,
@@ -894,7 +1090,7 @@ func (s *DealService) AddMyTicketComment(ctx context.Context, accountID, email, 
 		return nil, err
 	}
 	if comment != nil {
-		attachments, err := s.presignAttachmentKeys(ctx, "toca-documents", comment.Attachments)
+		attachments, err := s.presignAttachmentKeys(ctx, "toca-documents", t.TenantID, "tickets/"+t.ID+"/", comment.Attachments)
 		if err != nil {
 			return nil, err
 		}
@@ -912,7 +1108,12 @@ func (s *DealService) CreateMyDealAppointment(ctx context.Context, accountID, em
 	if strings.TrimSpace(req.Date) == "" || strings.TrimSpace(req.Time) == "" || strings.TrimSpace(req.EndTime) == "" {
 		return nil, fmt.Errorf("%w: date, time and end_time are required", clients.ErrCalendarInvalid)
 	}
-	if strings.TrimSpace(req.EndTime) <= strings.TrimSpace(req.Time) {
+	startClock, startErr := time.Parse("15:04", strings.TrimSpace(req.Time))
+	endClock, endErr := time.Parse("15:04", strings.TrimSpace(req.EndTime))
+	if startErr != nil || endErr != nil {
+		return nil, fmt.Errorf("%w: invalid time format (expected HH:MM)", clients.ErrCalendarInvalid)
+	}
+	if !endClock.After(startClock) {
 		return nil, fmt.Errorf("%w: end_time must be after time", clients.ErrCalendarInvalid)
 	}
 	// Fuso configurado pela imobiliária (Configurações → "Fuso horário"): a
@@ -991,7 +1192,17 @@ func (s *DealService) CreateMyDealAppointment(ctx context.Context, accountID, em
 		return nil, errors.New("property lookup unavailable")
 	}
 	if s.propertyRepo != nil && propertyID != "" {
-		summary, err := s.propertyRepo.GetSummaryByID(ctx, foundDeal.TenantID, propertyID, foundDeal.Type)
+		var (
+			summary *portal.PropertySummary
+			err     error
+		)
+		if svcRepo, ok := s.propertyRepo.(interface {
+			GetSummaryByIDService(context.Context, string, string, deal.Type) (*portal.PropertySummary, error)
+		}); ok {
+			summary, err = svcRepo.GetSummaryByIDService(ctx, foundDeal.TenantID, propertyID, foundDeal.Type)
+		} else {
+			summary, err = s.propertyRepo.GetSummaryByID(ctx, foundDeal.TenantID, propertyID, foundDeal.Type)
+		}
 		if req.PropertyID != "" && req.PropertyID != foundDeal.PropertyID && (err != nil || summary == nil) {
 			return nil, errors.New("property not found")
 		}
@@ -1000,6 +1211,13 @@ func (s *DealService) CreateMyDealAppointment(ctx context.Context, accountID, em
 		}
 	}
 
+	apptLeadID := ""
+	if my := callerDealParty(foundDeal, accountID, email); my != nil {
+		apptLeadID = my.LeadID
+		if apptLeadID == "" && isPrimaryCustomerRole(my.Role) {
+			apptLeadID = foundDeal.CustomerID
+		}
+	}
 	clientReq := clients.CreateAppointmentRequest{
 		TenantID:          tenantID,
 		Title:             strings.TrimSpace(req.Title),
@@ -1009,7 +1227,7 @@ func (s *DealService) CreateMyDealAppointment(ctx context.Context, accountID, em
 		Type:              normalizeAppointmentType(req.Type),
 		Priority:          "Media",
 		Client:            strings.TrimSpace(name),
-		LeadID:            foundDeal.CustomerID,
+		LeadID:            apptLeadID,
 		CustomerAccountID: accountID,
 		DealID:            foundDeal.ID,
 		PropertyID:        propertyID,
@@ -1124,7 +1342,12 @@ func (s *DealService) CreateDealAppointment(ctx context.Context, tenantID, dealI
 	if strings.TrimSpace(req.Date) == "" || strings.TrimSpace(req.Time) == "" || strings.TrimSpace(req.EndTime) == "" {
 		return nil, fmt.Errorf("%w: date, time and end_time are required", clients.ErrCalendarInvalid)
 	}
-	if strings.TrimSpace(req.EndTime) <= strings.TrimSpace(req.Time) {
+	startClock, startErr := time.Parse("15:04", strings.TrimSpace(req.Time))
+	endClock, endErr := time.Parse("15:04", strings.TrimSpace(req.EndTime))
+	if startErr != nil || endErr != nil {
+		return nil, fmt.Errorf("%w: invalid time format (expected HH:MM)", clients.ErrCalendarInvalid)
+	}
+	if !endClock.After(startClock) {
 		return nil, fmt.Errorf("%w: end_time must be after time", clients.ErrCalendarInvalid)
 	}
 	normalizeType := func(raw string) string {
@@ -1227,6 +1450,9 @@ func (s *DealService) UploadMyChecklistItem(ctx context.Context, accountID, emai
 
 	fileURL := ""
 	var finalStorageKey string
+	if content == nil {
+		return nil, fmt.Errorf("%w: file is required", ErrInvalidUploadMetadata)
+	}
 	if content != nil {
 		// Check size ceiling before MIME metadata so oversized uploads still map to 413.
 		if err := validateChecklistUploadMetadata(filename, contentType, size); err != nil {
@@ -1298,8 +1524,8 @@ func (s *DealService) UploadMyChecklistItem(ctx context.Context, accountID, emai
 				d.Checklist[i].UploadedBy = uploadedBy
 
 				// Set FileURL dynamically (it might be empty on private S3)
-				// We'll expose it directly via gateway
-				d.Checklist[i].FileURL = fmt.Sprintf("/api/v1/deals/%s/checklist/%s/download", d.ID, itemID)
+				// We'll expose it directly via client portal endpoint
+				d.Checklist[i].FileURL = fmt.Sprintf("/api/v1/client-portal/deals/%s/checklist/%s/download", d.ID, itemID)
 			} else if fileURL != "" {
 				d.Checklist[i].FileURL = fileURL
 			}
@@ -1480,7 +1706,10 @@ func (s *DealService) UpdateMyChecklistPartyFields(ctx context.Context, accountI
 		}
 	}
 	allowsField := func(partyKey string) bool {
-		return len(requestedSet) == 0 || requestedSet[partyKey]
+		if len(requestedSet) == 0 {
+			return false
+		}
+		return requestedSet[partyKey]
 	}
 
 	now := time.Now()
@@ -1493,9 +1722,15 @@ func (s *DealService) UpdateMyChecklistPartyFields(ctx context.Context, accountI
 			UpdatedAt: now,
 		}
 	}
+	isValidated := func(key string) bool {
+		if d.Parties[partyIdx].FieldProvenance == nil {
+			return false
+		}
+		return d.Parties[partyIdx].FieldProvenance[key].Source == deal.ProvenanceValidated
+	}
 	applyPortalField := func(key, incoming string, dst *string) {
 		trimmed := strings.TrimSpace(incoming)
-		if trimmed == "" || !allowsField(key) {
+		if trimmed == "" || !allowsField(key) || isValidated(key) {
 			return
 		}
 		existing := strings.TrimSpace(*dst)
@@ -1515,7 +1750,7 @@ func (s *DealService) UpdateMyChecklistPartyFields(ctx context.Context, accountI
 		for k, v := range customFields {
 			key := strings.TrimSpace(k)
 			val := strings.TrimSpace(v)
-			if key == "" || val == "" || !allowsField(key) {
+			if key == "" || val == "" || !allowsField(key) || isValidated(key) {
 				continue
 			}
 			if d.Parties[partyIdx].CustomFields == nil {
@@ -1561,7 +1796,7 @@ func (s *DealService) UpdateMyChecklistPartyFields(ctx context.Context, accountI
 		allFilled := true
 		for _, f := range item.RequestedFields {
 			key := strings.TrimSpace(f.Key)
-			if key != "" && !hasField(key) {
+			if f.Required && key != "" && !hasField(key) {
 				allFilled = false
 			}
 		}
@@ -1633,6 +1868,9 @@ func (s *DealService) GetMyDealMaintenanceAttachmentUploadURL(ctx context.Contex
 	if err != nil {
 		return nil, err
 	}
+	if err := validateChecklistUploadMetadata(filename, contentType, size); err != nil {
+		return nil, err
+	}
 	if s.storage == nil {
 		return nil, errors.New("storage service not configured")
 	}
@@ -1666,7 +1904,7 @@ func (s *DealService) CompleteMyDealMaintenanceAttachmentUpload(ctx context.Cont
 		return nil, err
 	}
 	prefix := fmt.Sprintf("%s/maintenance/%s/", foundDeal.TenantID, foundDeal.ID)
-	if !strings.HasPrefix(storageKey, prefix) {
+	if strings.Contains(storageKey, "..") || !strings.HasPrefix(storageKey, prefix) {
 		return nil, fmt.Errorf("%w: storage key does not belong to this deal", ErrPortalAccessDenied)
 	}
 	if err := s.scanStoredUpload(ctx, "toca-documents", storageKey, 0); err != nil {
@@ -1678,6 +1916,9 @@ func (s *DealService) CompleteMyDealMaintenanceAttachmentUpload(ctx context.Cont
 func (s *DealService) GetMyTicketAttachmentUploadURL(ctx context.Context, accountID, email, ticketID, filename, contentType string, size int64) (*AttachmentUploadURL, error) {
 	t, err := s.GetMyTicket(ctx, accountID, email, ticketID)
 	if err != nil {
+		return nil, err
+	}
+	if err := validateChecklistUploadMetadata(filename, contentType, size); err != nil {
 		return nil, err
 	}
 	if s.storage == nil {
@@ -1708,10 +1949,12 @@ func (s *DealService) GetMyTicketAttachmentUploadURL(ctx context.Context, accoun
 }
 
 func (s *DealService) CompleteMyTicketAttachmentUpload(ctx context.Context, accountID, email, ticketID, storageKey string) (*AttachmentUploadComplete, error) {
-	if _, err := s.GetMyTicket(ctx, accountID, email, ticketID); err != nil {
+	t, err := s.GetMyTicket(ctx, accountID, email, ticketID)
+	if err != nil {
 		return nil, err
 	}
-	if !strings.Contains(storageKey, "/tickets/"+ticketID+"/") {
+	prefix := fmt.Sprintf("%s/tickets/%s/", t.TenantID, ticketID)
+	if strings.Contains(storageKey, "..") || !strings.HasPrefix(storageKey, prefix) {
 		return nil, fmt.Errorf("%w: storage key does not belong to this ticket", ErrPortalAccessDenied)
 	}
 	if err := s.scanStoredUpload(ctx, "toca-documents", storageKey, 0); err != nil {
@@ -2020,19 +2263,5 @@ func (s *DealService) CompleteMyChecklistItemUpload(ctx context.Context, account
 		}
 	}
 
-	return d, nil
-}
-
-// PortalUploadChecklistItem marks an item as uploaded (used by portal without full auth).
-func (s *DealService) PortalUploadChecklistItem(ctx context.Context, tenantID, dealID, itemID string) (*deal.Deal, error) {
-	d, err := s.portal().GetByID(ctx, tenantID, dealID)
-	if err != nil {
-		return nil, err
-	}
-	d.UpdateChecklistItemStatus(itemID, deal.ChecklistUploaded, "")
-	d.AddHistory(d.Status, "portal", "Documento enviado pelo portal do cliente")
-	if err := s.portal().Update(ctx, d); err != nil {
-		return nil, err
-	}
 	return d, nil
 }
