@@ -238,8 +238,9 @@ describe("DocumentationTab UX flows", () => {
     const itemsText = screen.getAllByText(/Comprovante de Residência|RG ou CNH|Certidão de Casamento/);
     expect(itemsText[0]).toHaveTextContent("Comprovante de Residência");
 
-    // Abrir reprovação em diálogo focado e escolher motivo pré-definido
-    await user.click(screen.getByRole("button", { name: "Reprovar" }));
+    // Abrir reprovação pelo menu de ações (evita clique acidental antes de revisar)
+    await user.click(screen.getByRole("button", { name: "Ações de Comprovante de Residência" }));
+    await user.click(await screen.findByRole("menuitem", { name: /Rejeitar e pedir correção/i }));
     const rejectDialog = await screen.findByRole("dialog");
     await user.click(within(rejectDialog).getByRole("button", { name: "Documento ilegível ou sem nitidez" }));
     await user.click(within(rejectDialog).getByRole("button", { name: "Rejeitar e notificar cliente" }));
@@ -415,7 +416,7 @@ describe("DocumentationTab UX flows", () => {
 
     renderDocumentationTab(rentDeal);
 
-    await user.click(await screen.findByRole("button", { name: "Aplicar documentos da garantia" }));
+    await user.click(await screen.findByRole("button", { name: /Adicionar 4 itens/i }));
 
     await waitFor(() => {
       expect(mocks.addChecklistItem).toHaveBeenCalledTimes(4);
@@ -429,5 +430,29 @@ describe("DocumentationTab UX flows", () => {
       "4 documento(s) da garantia adicionado(s) ao checklist.",
       { id: "guarantee-checklist-deal-rent-1" },
     );
+  });
+
+  it("recolhe Geral vazio, evita pill de parte repetida e sinaliza conflito de fiador sob caução", async () => {
+    mocks.guaranteeData = { active: { id: "guar-2", type: "CAUCAO" } };
+    mocks.dealChecklists["deal-rent-2"] = [
+      {
+        id: "item-fiador",
+        name: "Documentos do Fiador",
+        description: "Caso a garantia seja fiança",
+        category: "pessoal",
+        partyId: "party-buyer",
+        status: "pending",
+        required: false,
+        solicited: true,
+        solicitedAt: "2026-12-28T10:00:00.000Z",
+      },
+    ];
+    const rentDeal: DealDTO = { ...makeDeal(), id: "deal-rent-2", type: "RENT" };
+    renderDocumentationTab(rentDeal);
+
+    expect(screen.queryByText("Nenhum documento neste escopo.")).not.toBeInTheDocument();
+    expect(screen.getAllByText(/Comprador — Lucas Mendes/i)).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Lembrar" })).toBeInTheDocument();
+    expect(screen.getByText(/item de fiador pode não ser necessário/i)).toBeInTheDocument();
   });
 });

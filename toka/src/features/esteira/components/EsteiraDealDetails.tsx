@@ -391,50 +391,64 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
           />
 
           {/* Navigation Tabs */}
-          {/* Abas rolam horizontalmente no celular: com as 6 abas a última
-              ("Financeiro"/Prévia) ficava cortada na borda da tela. */}
-          <div className="mt-3 flex gap-1 overflow-x-auto rounded-xl bg-muted/50 p-1 scrollbar-none">
-            {[
-              { id: 'proposta', label: 'Propostas', icon: FileCheck, badge: proposalsCount, warn: false },
-              ...(flags.multiPartyUI ? [{ id: 'partes', label: 'Partes', icon: UserPlus, badge: partiesCount, warn: hasPrimaryGap }] : []),
-              { id: 'documentacao', label: 'Documentos', icon: UploadCloud, badge: uploadedDocs > 0 ? `${uploadedDocs} rev.` : checklist.length, warn: hasPendingDocs },
-              { id: 'analise', label: 'Análise', icon: ShieldCheck, badge: analysisBadge, warn: hasAnalysisWarn },
-              { id: 'condicoes', label: 'Condições', icon: SlidersHorizontal, badge: condicoesBadge, warn: condicoesWarn },
-              { id: 'contrato', label: 'Assinatura', icon: PenTool, badge: signersCount ? `${signedRequiredCount}/${requiredSignersCount || signersCount}` : null, warn: hasPendingSigners },
-              // Financeiro — antes do CONVERTED mostra prévia
-              // (FinancialPreviewCard projeta charges/commissions/transfers
-              // sem persistir). Após CONVERTED, lista charges reais e
-              // permite marcar pagas inline, fechando o ciclo downstream.
-              { id: 'financeiro', label: 'Financeiro', icon: DollarSign, badge: dealDetails?.status === 'CONVERTED' ? null : 'Prévia', warn: false }
-            ].map(tab => (
-              <button
-                key={tab.id}
-                aria-label={tab.label}
-                onClick={() => navigateTab(tab.id as EsteiraTabId)}
-                className={clsx(
-                  "shrink-0 sm:flex-1 whitespace-nowrap flex items-center justify-center gap-1 px-2 py-2 text-xs font-medium rounded-lg transition-all",
-                  activeTab === tab.id
-                    ? "bg-card text-primary-600 shadow-sm border border-border"
-                    : "text-muted-foreground hover:text-foreground hover:bg-muted"
-                )}
-              >
-                <tab.icon className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden sm:inline">{tab.label}</span>
-                {tab.badge ? (
-                  <span
-                    className={clsx(
-                      "shrink-0 text-micro font-bold px-1.5 py-0.5 rounded-full border",
-                      activeTab === tab.id
-                        ? "bg-muted text-foreground border-border"
-                        : "bg-card text-muted-foreground border-border"
-                    )}
-                  >
-                    {tab.badge}
-                  </span>
-                ) : null}
-                {tab.warn ? <span className="w-2 h-2 rounded-full bg-status-warning shrink-0" /> : null}
-              </button>
-            ))}
+          {/* Abas rolam horizontalmente no celular e no drawer lateral: fade à direita sinaliza itens além da dobra. */}
+          <div className="relative mt-3">
+            <div className="flex gap-1 overflow-x-auto rounded-xl bg-muted/50 p-1 pr-6 scrollbar-none">
+              {[
+                { id: 'proposta', label: 'Propostas', icon: FileCheck, badge: proposalsCount, warn: false, badgeTitle: undefined },
+                ...(flags.multiPartyUI ? [{ id: 'partes', label: 'Partes', icon: UserPlus, badge: partiesCount, warn: hasPrimaryGap, badgeTitle: undefined }] : []),
+                {
+                  id: 'documentacao',
+                  label: 'Documentos',
+                  icon: UploadCloud,
+                  badge: uploadedDocs > 0 ? uploadedDocs : checklist.length,
+                  warn: hasPendingDocs,
+                  badgeTitle: uploadedDocs > 0 ? `${uploadedDocs} aguardando revisão` : undefined,
+                },
+                { id: 'analise', label: 'Análise', icon: ShieldCheck, badge: analysisBadge, warn: hasAnalysisWarn, badgeTitle: undefined },
+                { id: 'condicoes', label: 'Condições', icon: SlidersHorizontal, badge: condicoesBadge, warn: condicoesWarn, badgeTitle: undefined },
+                { id: 'contrato', label: 'Assinatura', icon: PenTool, badge: signersCount ? `${signedRequiredCount}/${requiredSignersCount || signersCount}` : null, warn: hasPendingSigners, badgeTitle: undefined },
+                // Financeiro — antes do CONVERTED mostra prévia
+                // (FinancialPreviewCard projeta charges/commissions/transfers
+                // sem persistir). Após CONVERTED, lista charges reais e
+                // permite marcar pagas inline, fechando o ciclo downstream.
+                { id: 'financeiro', label: 'Financeiro', icon: DollarSign, badge: dealDetails?.status === 'CONVERTED' ? null : 'Prévia', warn: false, badgeTitle: undefined }
+              ].map(tab => (
+                <button
+                  key={tab.id}
+                  aria-label={tab.label}
+                  title={tab.badgeTitle}
+                  onClick={() => navigateTab(tab.id as EsteiraTabId)}
+                  className={clsx(
+                    "shrink-0 sm:flex-1 whitespace-nowrap flex items-center justify-center gap-1 px-2 py-2 text-xs font-medium rounded-lg transition-all",
+                    activeTab === tab.id
+                      ? "bg-card text-primary-600 shadow-sm border border-border"
+                      : "text-muted-foreground hover:text-foreground hover:bg-muted"
+                  )}
+                >
+                  <tab.icon className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline">{tab.label}</span>
+                  {tab.badge ? (
+                    <span
+                      title={tab.badgeTitle}
+                      className={clsx(
+                        "shrink-0 text-micro font-bold px-1.5 py-0.5 rounded-full border",
+                        activeTab === tab.id
+                          ? "bg-muted text-foreground border-border"
+                          : "bg-card text-muted-foreground border-border"
+                      )}
+                    >
+                      {tab.badge}
+                    </span>
+                  ) : null}
+                  {tab.warn ? <span className="w-2 h-2 rounded-full bg-status-warning shrink-0" /> : null}
+                </button>
+              ))}
+            </div>
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-1 right-1 w-6 rounded-r-lg bg-gradient-to-l from-muted/95 to-transparent"
+            />
           </div>
         </div>
       )}

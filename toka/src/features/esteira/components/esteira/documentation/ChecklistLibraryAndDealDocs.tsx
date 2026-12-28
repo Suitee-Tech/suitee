@@ -6,7 +6,9 @@ import { clsx } from "clsx";
 import { toast } from "sonner";
 import { ExpandableSidePanel } from "../../../../../shared/components/ExpandableSidePanel";
 import { DocumentViewerDialog } from "../../../../../shared/components/DocumentViewerDialog";
+import { Badge } from "../../../../../shared/ui/badge";
 import { Button } from "../../../../../shared/ui/button";
+import { Input } from "../../../../../shared/ui/input";
 import { CHECKLIST_CATEGORY_LABELS } from "../../../../../shared/data";
 import { getCategoryMeta, getStatusMeta, normalizeBackendStatus } from "../../../../../shared/lib/documents";
 import type { ChecklistTemplateDTO } from "../../../../../shared/services/deal.service";
@@ -72,12 +74,12 @@ export function ChecklistLibraryPickerPanel({
           <label htmlFor="checklist-library-search" className="text-xs font-semibold text-muted-foreground">
             Buscar
           </label>
-          <input
+          <Input
             id="checklist-library-search"
             value={pickerQuery}
             onChange={(e) => onPickerQueryChange(e.target.value)}
             placeholder="Ex: CPF, RG, certidão, procuração..."
-            className="w-full rounded-lg border border-border bg-card px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+            className="bg-card"
           />
         </div>
 
@@ -114,19 +116,13 @@ export function ChecklistLibraryPickerPanel({
                         />
                         <div className="min-w-0">
                           <div className="text-sm font-semibold text-foreground">{it.name}</div>
-                          <div className="mt-1 flex flex-wrap items-center gap-2">
-                            <span className="rounded bg-muted px-1.5 py-0.5 text-micro font-medium text-muted-foreground">
-                              {CHECKLIST_CATEGORY_LABELS[it.category]}
-                            </span>
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                            <Badge variant="neutral">{CHECKLIST_CATEGORY_LABELS[it.category]}</Badge>
                             {it.request_mode === "form" && (
-                              <span className="rounded border border-status-info/20 bg-status-info-soft px-1.5 py-0.5 text-micro font-bold text-status-info">
-                                Apenas preenchimento
-                              </span>
+                              <Badge variant="info">Apenas preenchimento</Badge>
                             )}
                             {it.required && (
-                              <span className="rounded border border-status-warning/20 bg-status-warning-soft px-1.5 py-0.5 text-micro font-bold text-status-warning">
-                                Obrigatório
-                              </span>
+                              <Badge variant="warning">Obrigatório</Badge>
                             )}
                           </div>
                           {it.description && <div className="mt-1 text-xs text-muted-foreground">{it.description}</div>}
@@ -190,6 +186,7 @@ export function DealDocumentsSection({ dealId }: { dealId: string }) {
     <div className="rounded-2xl border border-border bg-card shadow-sm">
       <button
         type="button"
+        aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
         className="flex w-full items-center justify-between gap-3 rounded-2xl p-4 text-left transition-colors hover:bg-muted/50"
       >
@@ -243,41 +240,33 @@ export function DealDocumentsSection({ dealId }: { dealId: string }) {
                       <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
                       <div className="min-w-0">
                         <div className="truncate text-sm font-semibold text-foreground">{d.name}</div>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                          <span
-                            className={clsx(
-                              "inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-micro font-bold",
-                              cat.badgeClass,
-                            )}
-                          >
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                          <Badge className={clsx("text-micro font-bold", cat.badgeClass)}>
                             {cat.label}
-                          </span>
-                          <span
-                            className={clsx(
-                              "inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-micro font-bold",
-                              status.badgeClass,
-                            )}
-                          >
+                          </Badge>
+                          <Badge className={clsx("text-micro font-bold", status.badgeClass)}>
                             <StatusIcon className="h-3 w-3" />
                             {status.label}
-                          </span>
+                          </Badge>
                           {persistencePending && (
-                            <span
-                              className="inline-flex items-center gap-1 rounded-full border border-status-info/30 bg-status-info-soft px-1.5 py-0.5 text-micro font-bold text-status-info"
+                            <Badge
+                              variant="info"
+                              className="text-micro font-bold"
                               title="O arquivo está sendo gerado — atualize a página em alguns segundos."
                             >
                               <Clock className="h-3 w-3" />
                               Aguardando arquivo
-                            </span>
+                            </Badge>
                           )}
                           {persistenceFailed && (
-                            <span
-                              className="inline-flex items-center gap-1 rounded-full border border-status-critical/30 bg-status-critical-soft px-1.5 py-0.5 text-micro font-bold text-status-critical"
+                            <Badge
+                              variant="critical"
+                              className="text-micro font-bold"
                               title={d.last_persist_error ?? "Falha na persistência — será reprocessado pelo backfill."}
                             >
                               <XCircle className="h-3 w-3" />
                               Falha no download
-                            </span>
+                            </Badge>
                           )}
                         </div>
                       </div>
