@@ -4,8 +4,8 @@
   "description": "Seu sistema imobiliário completo para gestão de imóveis, leads e negociações",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f8fafc",
-  "theme_color": "#1C905B",
+  "background_color": "#F4F0E6",
+  "theme_color": "#147D55",
   "icons": [
     {
       "src": "/icon-192x192.png",
@@ -15,7 +15,8 @@
     {
       "src": "/icon-512x512.png",
       "sizes": "512x512",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any maskable"
     }
   ]
 }
