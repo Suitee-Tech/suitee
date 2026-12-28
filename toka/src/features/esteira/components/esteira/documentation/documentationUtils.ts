@@ -6,7 +6,175 @@ import type { DocumentDTO } from "../../../../../shared/services/document.servic
 import { formatISODateBR } from "../../../../../shared/utils/format";
 
 export type DocStatusFilter = "all" | "pending" | "solicited" | "analysis" | "rejected" | "approved";
+export type ChecklistStatusKey = "approved" | "analysis" | "solicited" | "pending" | "rejected";
 export type BatchRequestState = { partyId?: string; label: string; items: DocumentChecklistItem[] };
+
+export const CHECKLIST_STATUS_META: Record<
+  ChecklistStatusKey,
+  {
+    label: string;
+    dot: string;
+    bar: string;
+    iconWrap: string;
+    badgeVariant: "success" | "info" | "pending" | "warning" | "critical";
+  }
+> = {
+  approved: {
+    label: "Aprovado",
+    dot: "bg-status-ok",
+    bar: "bg-status-ok",
+    iconWrap: "bg-status-ok-soft text-status-ok",
+    badgeVariant: "success",
+  },
+  analysis: {
+    label: "Em análise",
+    dot: "bg-status-info",
+    bar: "bg-status-info",
+    iconWrap: "bg-status-info-soft text-status-info",
+    badgeVariant: "info",
+  },
+  solicited: {
+    label: "Solicitado",
+    dot: "bg-status-pending",
+    bar: "bg-status-pending",
+    iconWrap: "bg-status-pending-soft text-status-pending",
+    badgeVariant: "pending",
+  },
+  pending: {
+    label: "A solicitar",
+    dot: "bg-status-warning",
+    bar: "bg-status-warning",
+    iconWrap: "bg-status-warning-soft text-status-warning",
+    badgeVariant: "warning",
+  },
+  rejected: {
+    label: "Rejeitado",
+    dot: "bg-status-critical",
+    bar: "bg-status-critical",
+    iconWrap: "bg-status-critical-soft text-status-critical",
+    badgeVariant: "critical",
+  },
+};
+
+export function getChecklistStatusKey(item: DocumentChecklistItem): ChecklistStatusKey {
+  if (item.status === "approved") return "approved";
+  if (item.status === "uploaded") return "analysis";
+  if (item.status === "rejected") return "rejected";
+  return item.solicited ? "solicited" : "pending";
+}
+
+export interface ChecklistSummaryMetrics {
+  total: number;
+  approved: number;
+  analysis: number;
+  solicited: number;
+  pending: number;
+  rejected: number;
+  requiredCount: number;
+  requiredApproved: number;
+  optionalCount: number;
+  usesRequiredScope: boolean;
+  barTotal: number;
+  barApproved: number;
+  barAnalysis: number;
+  barSolicited: number;
+  barPending: number;
+  barRejected: number;
+  remaining: number;
+  complete: boolean;
+}
+
+/** Calcula métricas consistentes mantendo a barra em uma única base (obrigatórios ou todos). */
+export function computeChecklistSummaryMetrics(
+  checklist: readonly DocumentChecklistItem[],
+): ChecklistSummaryMetrics {
+  const countBy = (items: readonly DocumentChecklistItem[]) => {
+    let approved = 0;
+    let analysis = 0;
+    let solicited = 0;
+    let pending = 0;
+    let rejected = 0;
+    for (const item of items) {
+      const key = getChecklistStatusKey(item);
+      if (key === "approved") approved += 1;
+      else if (key === "analysis") analysis += 1;
+      else if (key === "solicited") solicited += 1;
+      else if (key === "pending") pending += 1;
+      else rejected += 1;
+    }
+    return { approved, analysis, solicited, pending, rejected };
+  };
+
+  const allCounts = countBy(checklist);
+  const requiredItems = checklist.filter((i) => i.required);
+  const usesRequiredScope = requiredItems.length > 0;
+  const barItems = usesRequiredScope ? requiredItems : checklist;
+  const barCounts = usesRequiredScope ? countBy(requiredItems) : allCounts;
+  const barTotal = barItems.length;
+  const remaining = Math.max(0, barTotal - barCounts.approved);
+
+  return {
+    total: checklist.length,
+    ...allCounts,
+    requiredCount: requiredItems.length,
+    requiredApproved: barCounts.approved,
+    optionalCount: Math.max(0, checklist.length - requiredItems.length),
+    usesRequiredScope,
+    barTotal,
+    barApproved: barCounts.approved,
+    barAnalysis: barCounts.analysis,
+    barSolicited: barCounts.solicited,
+    barPending: barCounts.pending,
+    barRejected: barCounts.rejected,
+    remaining,
+    complete: barTotal === 0 || barCounts.approved >= barTotal,
+  };
+}
+
+/** Retorna apenas os documentos sugeridos pela garantia que ainda não constam no checklist. */
+export function computeMissingGuaranteeDocs<T extends { name: string }>(
+  suggested: readonly T[],
+  checklist: readonly DocumentChecklistItem[],
+): T[] {
+  const existingNames = new Set(checklist.map((item) => item.name.trim().toLowerCase()));
+  return suggested.filter((doc) => !existingNames.has(doc.name.trim().toLowerCase()));
+}
+
+/** Indica item de fiador pendente/solicitado quando a garantia ativa não é fiança pessoal. */
+export function isGuaranteeConflictItem(
+  item: DocumentChecklistItem,
+  activeGuaranteeType?: string | null,
+): boolean {
+  if (!activeGuaranteeType || item.status === "approved") return false;
+  if (activeGuaranteeType.toUpperCase() === "FIADOR") return false;
+  const text = `${item.name} ${item.description ?? ""}`.toLowerCase();
+  if (/seguro[\s-]fian|carta[\s-]fian|fian[cç]a\s+onerosa/.test(text)) return false;
+  return /\bfiador(?:a|es)?\b|\bgarantia\s+seja\s+fian[cç]a\b/.test(text);
+}
+
+type RawChecklistTemplateItem = ChecklistTemplateDTO["items"][number] & {
+  requestMode?: "upload" | "form";
+  requestedFields?: ChecklistTemplateDTO["items"][number]["requested_fields"];
+};
+
+export function normalizeChecklistTemplates(
+  raw: readonly ChecklistTemplateDTO[],
+  dealType?: DealType,
+): ChecklistTemplateDTO[] {
+  const normalized = raw.map((t) => ({
+    id: t.id,
+    label: t.label,
+    items: (t.items as readonly RawChecklistTemplateItem[]).map((i) => ({
+      name: i.name,
+      category: i.category,
+      required: i.required,
+      description: i.description,
+      request_mode: i.request_mode ?? i.requestMode ?? undefined,
+      requested_fields: i.requested_fields ?? i.requestedFields ?? undefined,
+    })),
+  }));
+  return sortTemplatesForDealType(normalized, dealType);
+}
 
 export type PendingReviewRisk = "divergence" | "low" | "review" | "failed" | "empty" | "form";
 export type PendingReviewFilter = "all" | "divergence" | "low" | "failed" | "form";
@@ -100,17 +268,11 @@ export function formatReviewAge(value?: string): string {
 }
 
 export function checklistStatusDot(item: DocumentChecklistItem): string {
-  if (item.status === "approved") return "bg-status-ok";
-  if (item.status === "uploaded") return "bg-status-info";
-  if (item.status === "rejected") return "bg-status-critical";
-  return item.solicited ? "bg-status-pending" : "bg-status-warning";
+  return CHECKLIST_STATUS_META[getChecklistStatusKey(item)].dot;
 }
 
 export function checklistStatusLabel(item: DocumentChecklistItem): string {
-  if (item.status === "approved") return "Aprovado";
-  if (item.status === "uploaded") return "Em análise";
-  if (item.status === "rejected") return "Rejeitado";
-  return item.solicited ? "Solicitado" : "A solicitar";
+  return CHECKLIST_STATUS_META[getChecklistStatusKey(item)].label;
 }
 
 export function canRequestChecklistItem(item: DocumentChecklistItem, hasParties = false): boolean {
