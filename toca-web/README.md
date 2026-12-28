@@ -114,7 +114,7 @@ curl -H 'Host: imobiliaria-cariri.imoveis.localhost' http://127.0.0.1:3000/
 
 ## First run (local)
 
-Prerequisites: Node.js 22+ (the repo uses Node 24/26), pnpm 10, and a PostgreSQL
+Prerequisites: Node.js 22+ (the repo pins Node 26.15.1), pnpm 10, and a PostgreSQL
 database (local Postgres or the shared Supabase Postgres).
 
 ```bash

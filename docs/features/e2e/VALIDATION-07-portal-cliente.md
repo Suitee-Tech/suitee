@@ -83,13 +83,13 @@ B1 e B2. Não há gap alto residual.
 | M6 | **PII leak risk no `RequestSignatureKey`** | Backend ([deal_handler.go:2011](toca-deal/internal/api/v1/handlers/deal_handler.go)) | 8 | Validar explicitamente que `mySigner.AccountID == callerAccountID` antes de incluir `RequestSignatureKey` no response. Hoje é segurança por obscuridade |
 | M7 | **Telefone format validation ausente em UpdateMe** | Backend toca-auth | 15 | Aceitar apenas formato BR válido (regex ou libphonenumber-go) |
 | M8 | **OTP code length divergente** — spec diz 8 dígitos, backend permite 6-8 | Backend toca-auth | 4 | Padronizar em 8 dígitos OU atualizar BDD para refletir 6-8 |
-| M9 | **Dashboard reminder ausente para PROPOSAL stage** | Frontend ([PortalDashboard.tsx](toka/src/app/pages/PortalDashboard.tsx)) | 5 | Adicionar lembrete "Proposta disponível para análise" quando `deal.status === "PROPOSAL"`. Atualmente só mostra lembrete em ANALYSIS |
+| M9 | **Dashboard reminder ausente para PROPOSAL stage** | Frontend ([PortalDashboard.tsx](toka/src/apps/portal/pages/PortalDashboard.tsx)) | 5 | Adicionar lembrete "Proposta disponível para análise" quando `deal.status === "PROPOSAL"`. Atualmente só mostra lembrete em ANALYSIS |
 
 ### 🟢 BAIXA — Cosmético
 
 | # | Gap | Camada | Etapa BDD | Recomendação |
 |---|---|---|---|---|
-| B1 | Mensagem OTP: "Código de verificação enviado..." vs BDD "Código enviado..." | Frontend ([PortalLogin.tsx:54](toka/src/app/pages/PortalLogin.tsx)) | 4 | Remover "de verificação" para alinhar com BDD |
+| B1 | Mensagem OTP: "Código de verificação enviado..." vs BDD "Código enviado..." | Frontend ([PortalLogin.tsx:54](toka/src/apps/portal/pages/PortalLogin.tsx)) | 4 | Remover "de verificação" para alinhar com BDD |
 | B2 | Email confirmation flow mencionado no BDD não implementado | Frontend/Backend | 15 | BDD menciona "Trocar email exige confirmação por código". Decidir se implementa ou ajusta BDD |
 
 ---
@@ -116,7 +116,7 @@ B1 e B2. Não há gap alto residual.
 
 ### Etapa 4 — Login Portal via OTP ✅⚠️
 
-- **Frontend**: [PortalLogin.tsx](toka/src/app/pages/PortalLogin.tsx) — métodos E-mail/WhatsApp, 8 dígitos em 2 grupos de 4, auto-submit, cooldown 30s, todas as mensagens corretas.
+- **Frontend**: [PortalLogin.tsx](toka/src/apps/portal/pages/PortalLogin.tsx) — métodos E-mail/WhatsApp, 8 dígitos em 2 grupos de 4, auto-submit, cooldown 30s, todas as mensagens corretas.
 - **Backend**:
   - Request: [auth_service.go:415-447](toca-auth/internal/service/auth_service.go) delega a `supabaseAuth.GenerateEmailOTP()` ou `SendOTP()`. Para email, publica `OTPRequestedEvent` (toca-comm consome).
   - Verify: [auth_service.go:449-512](toca-auth/internal/service/auth_service.go) valida via `supabaseAuth.VerifyOTP()`. Cria account automaticamente com `functional_role="cliente"` se não existir.
@@ -127,23 +127,23 @@ B1 e B2. Não há gap alto residual.
 
 ### Etapa 5 — PortalAuthContext isolamento ✅
 
-- **Frontend**: [PortalAuthContext.tsx](toka/src/app/context/PortalAuthContext.tsx) — contexto separado, `setPortalAccessToken()`, `performLogout()` limpa antes do redirect.
+- **Frontend**: [PortalAuthContext.tsx](toka/src/apps/portal/context/PortalAuthContext.tsx) — contexto separado, `setPortalAccessToken()`, `performLogout()` limpa antes do redirect.
 - **Backend**: Cookie `portal_refresh_token` separado do admin (`refresh_token`). Função `respondWithTokens` com flag `isPortal` decide cookie correto. SameSite + Secure configurados.
 
 ### Etapa 6 — Dashboard Portal ✅⚠️
 
-- **Frontend**: [PortalDashboard.tsx](toka/src/app/pages/PortalDashboard.tsx) — saudação personalizada, DealStageStepper, DealSwitcher, ações primárias dinâmicas via `getPrimaryActionLabel()` (PROPOSAL→"Ver proposta", ANALYSIS→"Enviar documentos", CONTRACT→"Assinar contrato").
+- **Frontend**: [PortalDashboard.tsx](toka/src/apps/portal/pages/PortalDashboard.tsx) — saudação personalizada, DealStageStepper, DealSwitcher, ações primárias dinâmicas via `getPrimaryActionLabel()` (PROPOSAL→"Ver proposta", ANALYSIS→"Enviar documentos", CONTRACT→"Assinar contrato").
 - **Gap (M9)**: Lembrete contextual aparece para ANALYSIS ("X documento pendente") mas **falta para PROPOSAL** ("Proposta disponível para análise").
 
 ### Etapa 7 — Aceitar proposta ✅
 
-- **Frontend**: [PortalDealDetail.tsx:238-246](toka/src/app/pages/PortalDealDetail.tsx) chama `portalService.acceptProposal()`, toast correto, evento WS conectado.
+- **Frontend**: [PortalDealDetail.tsx:238-246](toka/src/apps/portal/pages/PortalDealDetail.tsx) chama `portalService.acceptProposal()`, toast correto, evento WS conectado.
 - **Backend**: [deal_handler.go:1848](toca-deal/internal/api/v1/handlers/deal_handler.go) `AcceptMyDealProposal` em `POST /client-portal/deals/:id/proposals/:proposalId/accept`. Valida party primária + representação + role.
 - **Gap herdado**: `proposal_update` evento gerado mas não retransmitido via WebSocket (gap J01 A6).
 
 ### Etapa 8 — Upload de documentos ✅
 
-- **Frontend**: [PortalDealDetail.tsx:213](toka/src/app/pages/PortalDealDetail.tsx) chama `uploadChecklistItem()`, FileDropzone, status transitions, toast.
+- **Frontend**: [PortalDealDetail.tsx:213](toka/src/apps/portal/pages/PortalDealDetail.tsx) chama `uploadChecklistItem()`, FileDropzone, status transitions, toast.
 - **Backend**:
   - [deal_handler.go:2289](toca-deal/internal/api/v1/handlers/deal_handler.go) `UploadMyChecklistItem`
   - Também há `GetMyChecklistItemUploadURL` para presigned URLs
@@ -158,7 +158,7 @@ B1 e B2. Não há gap alto residual.
 
 ### Etapa 10-11 — PortalFinance + PIX ✅
 
-- **Frontend**: [PortalFinance.tsx](toka/src/app/pages/PortalFinance.tsx) — card escuro, valor 36px bold, dias, botões "Pagar via PIX" + "Ver boleto" via `openPayment(payment_url)`.
+- **Frontend**: [PortalFinance.tsx](toka/src/apps/portal/pages/PortalFinance.tsx) — card escuro, valor 36px bold, dias, botões "Pagar via PIX" + "Ver boleto" via `openPayment(payment_url)`.
 - **Backend**: `GET /client-portal/charges` com filtros. Webhook PIX é gap conhecido (J01 M3).
 
 ### Etapa 12 — Cliente acompanha histórico ✅
@@ -167,18 +167,18 @@ B1 e B2. Não há gap alto residual.
 
 ### Etapa 13 — Abrir chamado pelo portal ✅
 
-- **Frontend**: [PortalChamados.tsx](toka/src/app/pages/PortalChamados.tsx) com tabs Suporte/Manutenção/Financeiro.
+- **Frontend**: [PortalChamados.tsx](toka/src/apps/portal/pages/PortalChamados.tsx) com tabs Suporte/Manutenção/Financeiro.
 - **Backend**: `POST /client-portal/deals/:id/tickets` em [deal_handler.go:2675](toca-deal/internal/api/v1/handlers/deal_handler.go) `CreateMyDealTicket`. Publica `ClientTicketCreatedEvent`.
 - **Gap herdado**: `ticket_update` + `ticket_comment` sem publishers WS (J01 A6).
 
 ### Etapa 14 — Conversar com a imobiliária ✅
 
-- **Frontend**: [PortalMessages.tsx](toka/src/app/pages/PortalMessages.tsx) com canais vinculados, composer com status "Enviando..."/"Entregue".
+- **Frontend**: [PortalMessages.tsx](toka/src/apps/portal/pages/PortalMessages.tsx) com canais vinculados, composer com status "Enviando..."/"Entregue".
 - **Backend**: Hub em toca-comm gerencia (mas com risco de CORS — gap A1).
 
 ### Etapa 15 — Atualizar perfil ✅⚠️
 
-- **Frontend**: [PortalProfile.tsx](toka/src/app/pages/PortalProfile.tsx) — botão "Editar dados", Zod local (firstname min 2, sem dígitos), `PATCH /auth/me`, toast.
+- **Frontend**: [PortalProfile.tsx](toka/src/apps/portal/pages/PortalProfile.tsx) — botão "Editar dados", Zod local (firstname min 2, sem dígitos), `PATCH /auth/me`, toast.
 - **Backend**: [auth_handler.go:552-597](toca-auth/internal/api/v1/handlers/auth_handler.go) `UpdateMe` em `PATCH /api/v1/auth/me`.
 - **Gap (M2)**: Backend NÃO valida server-side (frontend Zod só).
 - **Gap (M3)**: Sem audit log da mudança de perfil.
@@ -283,7 +283,7 @@ A Jornada 07 é a **mais madura** do produto até agora. Maturidade reflete a es
 - WebSocket handler (risco CORS): [toca-comm/internal/api/v1/handlers/websocket_handler.go](../../toca-comm/internal/api/v1/handlers/websocket_handler.go)
 - Auth handler: [toca-auth/internal/api/v1/handlers/auth_handler.go](../../toca-auth/internal/api/v1/handlers/auth_handler.go)
 - Deal handler (portal endpoints): [toca-deal/internal/api/v1/handlers/deal_handler.go](../../toca-deal/internal/api/v1/handlers/deal_handler.go)
-- PortalAuthContext: [toka/src/app/context/PortalAuthContext.tsx](../../toka/src/app/context/PortalAuthContext.tsx)
+- PortalAuthContext: [toka/src/apps/portal/context/PortalAuthContext.tsx](../../../toka/src/apps/portal/context/PortalAuthContext.tsx)
 - AcceptInvite: [toka/src/app/pages/AcceptInvite.tsx](../../toka/src/app/pages/AcceptInvite.tsx)
-- PortalLogin: [toka/src/app/pages/PortalLogin.tsx](../../toka/src/app/pages/PortalLogin.tsx)
-- PortalProfile: [toka/src/app/pages/PortalProfile.tsx](../../toka/src/app/pages/PortalProfile.tsx)
+- PortalLogin: [toka/src/apps/portal/pages/PortalLogin.tsx](../../../toka/src/apps/portal/pages/PortalLogin.tsx)
+- PortalProfile: [toka/src/apps/portal/pages/PortalProfile.tsx](../../../toka/src/apps/portal/pages/PortalProfile.tsx)

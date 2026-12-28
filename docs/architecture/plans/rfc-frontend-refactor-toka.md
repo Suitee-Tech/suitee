@@ -187,7 +187,7 @@ Para estados muito amplos (ex.: CRM), reduzir “blast radius”:
 ### Camada de dados (HTTP)
 Unificar a infraestrutura comum de HTTP:
 - Criar um factory compartilhado de axios (headers, interceptors, retry/refresh) e instanciar “admin” e “portal” com configurações distintas.
-- Evitar drift entre [api.ts](../../../toka/src/app/services/api.ts) e [portal-api.ts](../../../toka/src/app/services/portal-api.ts) mantendo isolamento de token e redirects por app.
+- Evitar drift entre [api.ts](../../../toka/src/app/services/api.ts) e [portal-api.ts](../../../toka/src/apps/portal/services/portal-api.ts) mantendo isolamento de token e redirects por app.
 
 ### Performance: bundle e code-splitting
 - Tornar imports de bibliotecas pesadas condicionais (ex.: PDF/DOCX em [DocumentViewerDialog.tsx](../../../toka/src/app/components/DocumentViewerDialog.tsx#L14-L30), mapa em [PropertyMap.tsx](../../../toka/src/app/components/PropertyMap.tsx#L1-L6)).

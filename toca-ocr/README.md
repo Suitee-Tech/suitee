@@ -49,5 +49,6 @@ curl -F file=@rg.jpg http://localhost:5001/ocr/parse
 > O download no build fica em `scripts/fetch_models.sh` e repete cada passo com
 > espera crescente: o Hugging Face responde `429` para downloads anônimos
 > repetidos e, sem retry, um único 429 derrubava o build. Para buildar sem baixar
-> nada (só quando o volume já está populado): `SKIP_MODEL_DOWNLOAD=1 docker
-> compose build toca-ocr`.
+> nada (só em dev local quando o volume já está populado): `SKIP_MODEL_DOWNLOAD=1 docker
+> compose build toca-ocr`. **Em produção, sempre use `SKIP_MODEL_DOWNLOAD=0`** para embutir
+> os modelos na imagem e evitar `RapidOCR artifacts not found` em runtime.

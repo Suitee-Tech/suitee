@@ -96,7 +96,7 @@ Novo componente [toka/src/app/components/PropertyMediaSection.tsx](toka/src/app/
 - `useFieldArray({ control, name: "images" })` e `"videos"`.
 - Estado local: `pendingFiles: Map<fieldArrayId, File>` (arquivos aguardando upload no submit) e `pendingDeletes: string[]` (filenames de imagens enviadas que foram removidas).
 - **Imagens**:
-  - Dropzone multi-arquivo adaptado de [FileDropzone](toka/src/app/components/portal/FileDropzone.tsx) (remover `[0]` nas linhas ~46 e ~52, expor `onUpload(files: File[])`). Pode virar `MultiFileDropzone` reutilizável no mesmo diretório.
+  - Dropzone multi-arquivo adaptado de [FileDropzone](toka/src/apps/portal/components/FileDropzone.tsx) (remover `[0]` nas linhas ~46 e ~52, expor `onUpload(files: File[])`). Pode virar `MultiFileDropzone` reutilizável no mesmo diretório.
   - Cada arquivo solto → `append({ url: URL.createObjectURL(file) })` + grava File em `pendingFiles[field.id]`.
   - Input secundário "+ URL externa" → `append({ url: inputValue })`.
   - Lista de cards com thumbnail (`<img>` ou preview), campo `description`, botões ↑/↓ para reordenar (`move(i, i±1)` — sem nova dep), botão remover.
@@ -121,7 +121,7 @@ Submit de `PropertyModal`:
 - Abaixo do carrossel: seção "Vídeos" com `<iframe>` por vídeo, `src={getVideoEmbedUrl(v)}`.
 
 ### D2. Portal do cliente
-[toka/src/app/pages/PortalDashboard.tsx](toka/src/app/pages/PortalDashboard.tsx) (linhas ~201–209 e ~346–352) e [toka/src/app/pages/PortalBuscar.tsx](toka/src/app/pages/PortalBuscar.tsx) (linhas ~205–212):
+[toka/src/apps/portal/pages/PortalDashboard.tsx](toka/src/apps/portal/pages/PortalDashboard.tsx) (linhas ~201–209 e ~346–352) e [toka/src/apps/portal/pages/PortalBuscar.tsx](toka/src/apps/portal/pages/PortalBuscar.tsx) (linhas ~205–212):
 - Extrair um `PropertyMediaCarousel` (wrapper pequeno de `ui/carousel.tsx`).
 - Fallback: se `media?.images` vazio, usar o atual `image_url` com imgproxy.
 
@@ -157,8 +157,8 @@ Reusar [imgproxy.ts](toka/src/app/services/imgproxy.ts) em todos os `<img>` do c
 - [toka/src/app/services/property.service.ts](toka/src/app/services/property.service.ts)
 - [toka/src/app/services/video-platform.ts](toka/src/app/services/video-platform.ts) (novo)
 - [toka/src/app/pages/PropertyDetails.tsx](toka/src/app/pages/PropertyDetails.tsx)
-- [toka/src/app/pages/PortalDashboard.tsx](toka/src/app/pages/PortalDashboard.tsx)
-- [toka/src/app/pages/PortalBuscar.tsx](toka/src/app/pages/PortalBuscar.tsx)
+- [toka/src/apps/portal/pages/PortalDashboard.tsx](toka/src/apps/portal/pages/PortalDashboard.tsx)
+- [toka/src/apps/portal/pages/PortalBuscar.tsx](toka/src/apps/portal/pages/PortalBuscar.tsx)
 - [toka/src/app/pages/Properties.tsx](toka/src/app/pages/Properties.tsx)
 
 ---

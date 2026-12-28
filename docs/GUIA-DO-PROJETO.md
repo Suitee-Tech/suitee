@@ -414,7 +414,7 @@ Detalhes: `docs/supabase/migration.md` e `docs/deployment/production-deploy.md`.
 
 ### 10.1 Stack
 
-React 19 + Vite + TypeScript, TanStack Query 5, axios, react-router 8, Radix UI + Tailwind 4, react-hook-form + zod, Recharts, Leaflet, Vitest + Testing Library, Playwright. `pnpm` e Node 24 (`toka/package.json`).
+React 19 + Vite + TypeScript, TanStack Query 5, axios, react-router 8, Radix UI + Tailwind 4, react-hook-form + zod, Recharts, Leaflet, Vitest + Testing Library, Playwright. `pnpm` e Node 26 (`toka/package.json`).
 
 Scripts que você vai usar: `pnpm dev` (HMR em `:5173`), `pnpm test` (Vitest), `pnpm lint` (types + boundaries + quality + design), `pnpm build:ci` (build + budget de bundle + guarda de segredos), `pnpm test:e2e`.
 

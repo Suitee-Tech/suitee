@@ -39,7 +39,7 @@ O **Suitee** é uma plataforma completa e modular projetada para simplificar a g
 
 ## 🚀 Tecnologias
 
-- **Backend**: Go 1.25+, RabbitMQ, Postgres (Supabase), Redis
+- **Backend**: Go 1.27.5+, RabbitMQ, Postgres (Supabase), Redis
 - **Frontend**: React, Vite, TypeScript, TailwindCSS
 - **Infraestrutura**: Docker e Docker Compose para desenvolvimento local e containers modulares
 
@@ -106,8 +106,8 @@ python3 -m venv .venv
 
 ### Pré-requisitos
 - [Docker](https://www.docker.com/) e Docker Compose
-- [Go 1.25.2](https://golang.org/) (para desenvolvimento backend local)
-- [Node.js 24.22.1](https://nodejs.org/) e [pnpm 10.15.0](https://pnpm.io/) (para desenvolvimento frontend local)
+- [Go 1.27.5](https://golang.org/) (para desenvolvimento backend local)
+- [Node.js 26.15.1](https://nodejs.org/) e [pnpm 10.33.0](https://pnpm.io/) (para desenvolvimento frontend local)
 - [Supabase CLI 2.107.0](https://supabase.com/docs/guides/local-development/cli/getting-started) (Auth, Storage e Postgres locais)
 - `make` (opcional, recomendado)
 
@@ -164,17 +164,17 @@ docker compose --env-file .env -f docker-compose.yml --profile frontend pull --i
 make up ENV=local SUPABASE_LOCAL=0
 ```
 
-**Macs Apple Silicon (arm64).** `toca-ocr` e `clamav` usam imagens `linux/amd64`
-(base do OCR pinada por digest), então o Docker imprime
-`requested image's platform (linux/amd64) does not match the detected host
-platform` e roda por emulação (Rosetta). O aviso é esperado e não impede o
-boot — não declare `platform:` nesses serviços: com o image store do containerd
-o `up --no-build` passa a tentar baixar a imagem do registry e falha.
+**Macs Apple Silicon (arm64).** `toca-ocr` e `clamav` usam bases multi-arch
+(`linux/amd64` + `linux/arm64`) e rodam nativamente em ARM64 — não declare
+`platform:` nesses serviços: com o image store do containerd o `up --no-build`
+passa a tentar baixar a imagem do registry e falha.
 
-Se o `make up` parar em `container toca-clamav-1 is unhealthy`, o `clamd` foi
-morto por falta de memória — normalmente durante um build pesado (a imagem do
-OCR chega a 14 GB) em Docker Desktop com ~6 GB de VM. O banco de assinaturas
-agora vive no volume `clamav_db`, então basta reiniciar o serviço e repetir:
+Se o `make up` parar em `container toca-clamav-1 is unhealthy`, `toca-ocr` ou
+`rabbitmq` (timeout de healthcheck sob contenção), aloque **8–12 GB de RAM**
+no Docker Desktop (*Settings → Resources*): a stack completa (~38 containers,
+com a imagem do OCR em ~11–14 GB) pressiona VMs de ~6 GB. O banco de
+assinaturas do ClamAV vive no volume `clamav_db`, então basta reiniciar o
+serviço e repetir:
 
 ```bash
 docker compose restart clamav
@@ -190,7 +190,7 @@ do `toca-ocr` baixa os modelos do Docling (layout, tableformer, RapidOCR) e o
 HF limita downloads anônimos repetidos. O script de download já tenta de novo
 com espera crescente (até ~8 tentativas), mas se o limite persistir dá para
 buildar sem baixar nada e usar os modelos que já estão no volume
-`docling_models`:
+`docling_app_models`:
 
 ```bash
 SKIP_MODEL_DOWNLOAD=1 make up ENV=local

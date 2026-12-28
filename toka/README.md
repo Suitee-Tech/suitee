@@ -8,7 +8,7 @@ O **Toka** é o frontend web do ecossistema **Suitee**, desenvolvido como uma Si
 
 O projeto frontend utiliza as seguintes tecnologias:
 
-- **Framework**: React 18
+- **Framework**: React 19
 - **Build Tool**: Vite (Rápido e otimizado)
 - **Linguagem**: TypeScript (Tipagem estática e segurança)
 - **Estilização**: TailwindCSS (Utility-first) + CSS Modules
@@ -20,8 +20,8 @@ O projeto frontend utiliza as seguintes tecnologias:
 ## 🛠️ Como Iniciar (Ambiente Local)
 
 ### Pré-requisitos
-- Node.js 24.22.1
-- pnpm 10.15.0 (versão fixada em `package.json`)
+- Node.js 26.15.1
+- pnpm 10.33.0 (versão fixada em `package.json`)
 - O backend rodando localmente (`make up ENV=local`)
 
 ### Passo a Passo

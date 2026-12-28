@@ -294,7 +294,7 @@ func (s *AuthService) VerifyOTP(ctx context.Context, contact, code string) (*aut
 
 ### UX complementar
 
-Em [PortalLogin.tsx](toka/src/app/pages/PortalLogin.tsx), adicionar texto de ajuda discreto abaixo do campo de e-mail: *"Apenas clientes convidados pela imobiliária recebem acesso. Se você não recebeu o código, entre em contato."* — para reduzir a frustração de usuários que digitaram errado sem expor se o e-mail existe ou não.
+Em [PortalLogin.tsx](toka/src/apps/portal/pages/PortalLogin.tsx), adicionar texto de ajuda discreto abaixo do campo de e-mail: *"Apenas clientes convidados pela imobiliária recebem acesso. Se você não recebeu o código, entre em contato."* — para reduzir a frustração de usuários que digitaram errado sem expor se o e-mail existe ou não.
 
 ***
 
@@ -312,14 +312,14 @@ Em [PortalLogin.tsx](toka/src/app/pages/PortalLogin.tsx), adicionar texto de aju
 | [toca-auth/internal/service/auth\_service\_test.go](toca-auth/internal/service/auth_service_test.go)        | **Novo** — testes unitários (ver seção de verificação)                                                                                     |
 | [toka/src/app/components/EsteiraDealDetails.tsx](toka/src/app/components/EsteiraDealDetails.tsx)            | CTA "Enviar Convite por E-mail" no header; toast no botão por signatário em `TabContrato`                                                  |
 | [toka/src/app/context/CRMContext.tsx](toka/src/app/context/CRMContext.tsx)                                  | Expor `inviteClient` via contexto (se ainda não expuser)                                                                                   |
-| [toka/src/app/pages/PortalLogin.tsx](toka/src/app/pages/PortalLogin.tsx)                                    | Texto de ajuda abaixo do campo de e-mail                                                                                                   |
+| [toka/src/apps/portal/pages/PortalLogin.tsx](toka/src/apps/portal/pages/PortalLogin.tsx)                                    | Texto de ajuda abaixo do campo de e-mail                                                                                                   |
 
 ## Reused (não modificados)
 
 - [toca-crm/internal/service/lead\_service.go:202-295](toca-crm/internal/service/lead_service.go:202) `InviteClient` — reutilizado pelo CTA do esteira via `POST /leads/:id/invite`
 - [toca-deal/internal/services/deal\_service.go:1158-1265](toca-deal/internal/services/deal_service.go:1158) `InviteSigner` — continua atendendo convite por signatário no `TabContrato`
 - [toca-comm/internal/service/auth\_event\_handler.go:115-134](toca-comm/internal/service/auth_event_handler.go:115) `HandleClientInvited` — continua como subscriber único
-- Isolamento de sessão ([portal-api.ts](toka/src/app/services/portal-api.ts), [PortalAuthContext.tsx](toka/src/app/context/PortalAuthContext.tsx), cookie `portal_refresh_token`) — já correto
+- Isolamento de sessão ([portal-api.ts](toka/src/apps/portal/services/portal-api.ts), [PortalAuthContext.tsx](toka/src/apps/portal/context/PortalAuthContext.tsx), cookie `portal_refresh_token`) — já correto
 
 ## Fora de escopo (follow-up PR)
 
