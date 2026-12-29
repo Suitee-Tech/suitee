@@ -12,8 +12,10 @@ describe("admin nav — rótulos e agrupamento", () => {
     expect(finance?.items.find((item) => item.to === "/inadimplencia")?.label).toBe("Inadimplência");
   });
 
-  it("torna o Financeiro colapsável e mantém os 12 destinos", () => {
+  it("torna o Financeiro colapsável com ícone próprio e mantém os 12 destinos", () => {
     expect(finance?.collapsible).toBe(true);
+    expect(finance?.icon).toBeDefined();
+    expect(finance?.iconMotion).toBeTruthy();
     expect(finance?.items).toHaveLength(12);
   });
 

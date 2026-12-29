@@ -6,6 +6,7 @@ import {
   Banknote,
   Building2,
   CalendarDays,
+  CircleDollarSign,
   Crown,
   FileBarChart,
   FileCheck,
@@ -67,6 +68,8 @@ export type AdminNavGroup = {
   permission?: string;
   /** Identificador estável para grupos colapsáveis. */
   id?: string;
+  icon?: ComponentType<any>;
+  iconMotion?: SidebarIconMotion;
   collapsible?: boolean;
   defaultOpen?: boolean;
   items: AdminNavItem[];
@@ -111,6 +114,8 @@ export const adminNavGroups: AdminNavGroup[] = [
   {
     title: "Financeiro",
     id: "finance",
+    icon: CircleDollarSign,
+    iconMotion: "lift",
     permission: "module:finance",
     collapsible: true,
     items: [

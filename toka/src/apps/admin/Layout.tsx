@@ -397,22 +397,40 @@ export function Layout() {
                     aria-label={`${groupOpen ? "Recolher" : "Expandir"} ${group.title} (${group.items.length} itens)`}
                     title={`${groupOpen ? "Recolher" : "Expandir"} ${group.title}`}
                     className={clsx(
-                      "group flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
-                      groupOpen
-                        ? "border-border bg-card shadow-sm"
-                        : "border-border/80 bg-muted/70 hover:border-primary-200 hover:bg-muted",
+                      "flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-medium transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+                      isActiveGroup && !groupOpen
+                        ? "bg-primary/10 text-primary"
+                        : isActiveGroup
+                          ? "text-foreground hover:bg-muted"
+                          : "text-muted-foreground hover:bg-muted hover:text-foreground",
                     )}
                   >
-                    <span className="flex min-w-0 items-center gap-2">
-                      <span className="flex size-5 shrink-0 items-center justify-center rounded-md border border-border bg-card text-muted-foreground shadow-sm">
-                        <ChevronDown className={clsx("h-3.5 w-3.5 transition-transform", !groupOpen && "-rotate-90")} />
-                      </span>
-                      <span className="truncate text-xs font-bold text-foreground">{group.title}</span>
-                    </span>
+                    {group.icon && (
+                      <group.icon
+                        className="w-5 h-5 shrink-0 sidebar-icon"
+                        data-icon-motion={group.iconMotion ?? "lift"}
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span className="flex-1 truncate whitespace-nowrap">{group.title}</span>
+                    <ChevronDown
+                      className={clsx(
+                        "w-4 h-4 shrink-0 text-muted-foreground transition-transform duration-200",
+                        !groupOpen && "-rotate-90",
+                        isActiveGroup && !groupOpen && "text-primary",
+                      )}
+                      aria-hidden="true"
+                    />
                   </button>
                 )}
                 {groupOpen && (
-                  <div id={`${groupId}-items`} className="flex flex-col space-y-1">
+                  <div
+                    id={`${groupId}-items`}
+                    className={clsx(
+                      "flex flex-col",
+                      group.collapsible && isExpanded ? "ml-5 border-l border-border pl-3 space-y-0.5" : "space-y-1",
+                    )}
+                  >
                     {group.items.map((item) => {
                       return (
                         <NavLink
