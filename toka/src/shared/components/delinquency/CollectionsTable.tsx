@@ -3,7 +3,7 @@ import { clsx } from 'clsx';
 import type { Collection } from '../../services/collection.service';
 import { Button } from '../../ui/button';
 import { PageState, PageStateSkeleton } from '../../ui/page-state';
-import { formatCurrencyBRL } from '../../utils/format';
+import { formatCount, formatCurrencyBRL } from '../../utils/format';
 import { DELINQUENCY_TABS, GUARANTEE_STATUS_LABEL, GUARANTEE_TYPE_LABEL, JUDICIAL_STATUS_LABEL, STATUS_LABEL, statusBadgeClass, tabStatus, type DelinquencyTab } from './delinquencyUi';
 import { ResponsiveTable } from '../../ui/responsive-table';
 
@@ -209,7 +209,7 @@ export function CollectionsTable({
           {statusFilter
             ? `Filtro do servidor: status ${STATUS_LABEL[statusFilter]}. `
             : 'Todos os status. '}
-          {total} caso(s) no total; a busca filtra apenas os {items.length} caso(s) desta página — os indicadores acima
+          {formatCount(total, 'caso', 'casos')} no total; a busca filtra apenas {items.length === 1 ? 'o' : 'os'} {formatCount(items.length, 'caso', 'casos')} desta página — os indicadores acima
           vêm do servidor e não mudam com a busca.
         </p>
       </div>

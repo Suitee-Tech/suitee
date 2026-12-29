@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Component, type ReactNode, useEffect, useRef, useState } from "react";
 import { clsx } from "clsx";
 import { Document, Page, pdfjs } from "react-pdf";
 import { FileText, FileSignature, File as FileIcon } from "lucide-react";
@@ -6,7 +6,7 @@ import type { ContractDocument } from "../../types/contractDocument";
 import { getCategoryMeta } from "../../lib/documents";
 import { getSignatureStateMeta, resolveSignatureState } from "../../documents/signature";
 import { documentService } from "../../services/document.service";
-import { toGatewayUrl } from "../../services/api";
+import { fetchPrivateContent, isPrivateApiUrl, toGatewayUrl } from "../../services/api";
 import { formatISODateBR } from "../../utils/format";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
@@ -78,15 +78,25 @@ export function DocumentGridCard({ doc, reference, originLabel, onClick }: Props
     if (!visible || (kind !== "pdf" && kind !== "image")) return;
 
     let cancelled = false;
+    let objectUrl: string | null = null;
     setPreview({ documentId: doc.id, status: "loading", url: null });
 
     documentService
       .getPresignedDownloadUrl(doc.id)
-      .then((url) => {
+      .then(async (url) => {
         if (cancelled) return;
         const normalizedUrl = toGatewayUrl(url);
         if (!normalizedUrl) {
           setPreview({ documentId: doc.id, status: "error", url: null });
+          return;
+        }
+        // Rotas privadas da API (/api/v1/proofs/content/..., etc.) exigem
+        // Authorization + X-Tenant-Id; react-pdf e <img> não enviam esses headers.
+        if (isPrivateApiUrl(normalizedUrl)) {
+          const { blob } = await fetchPrivateContent(normalizedUrl);
+          if (cancelled) return;
+          objectUrl = URL.createObjectURL(blob);
+          setPreview({ documentId: doc.id, status: "ready", url: objectUrl });
           return;
         }
         setPreview({ documentId: doc.id, status: "ready", url: normalizedUrl });
@@ -99,6 +109,7 @@ export function DocumentGridCard({ doc, reference, originLabel, onClick }: Props
 
     return () => {
       cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [doc.id, kind, visible]);
 
@@ -128,21 +139,27 @@ export function DocumentGridCard({ doc, reference, originLabel, onClick }: Props
           <ThumbPlaceholder kind={kind} />
         )}
         {visible && kind === "pdf" && previewUrl && (
-          <Document
-            file={previewUrl}
-            loading={<ThumbPlaceholder kind={kind} />}
-            error={<ThumbPlaceholder kind={kind} />}
-            onLoadError={failPreview}
-            className="w-full h-full flex items-center justify-center"
+          <PdfPreviewErrorBoundary
+            resetKey={previewUrl}
+            fallback={<ThumbPlaceholder kind={kind} />}
           >
-            <Page
-              pageNumber={1}
-              width={260}
-              renderTextLayer={false}
-              renderAnnotationLayer={false}
-              className="pointer-events-none"
-            />
-          </Document>
+            <Document
+              file={previewUrl}
+              loading={<ThumbPlaceholder kind={kind} />}
+              error={<ThumbPlaceholder kind={kind} />}
+              onLoadError={failPreview}
+              onSourceError={failPreview}
+              className="w-full h-full flex items-center justify-center"
+            >
+              <Page
+                pageNumber={1}
+                width={260}
+                renderTextLayer={false}
+                renderAnnotationLayer={false}
+                className="pointer-events-none"
+              />
+            </Document>
+          </PdfPreviewErrorBoundary>
         )}
         {visible && kind === "image" && previewUrl && (
           <img
@@ -206,6 +223,28 @@ export function DocumentGridCard({ doc, reference, originLabel, onClick }: Props
       </div>
     </button>
   );
+}
+
+class PdfPreviewErrorBoundary extends Component<
+  { resetKey: string; fallback: ReactNode; children: ReactNode },
+  { failedKey: string | null }
+> {
+  state: { failedKey: string | null } = { failedKey: null };
+
+  static getDerivedStateFromError(): { failedKey: string } {
+    return { failedKey: "__error__" };
+  }
+
+  componentDidUpdate(prevProps: { resetKey: string }) {
+    if (prevProps.resetKey !== this.props.resetKey && this.state.failedKey !== null) {
+      this.setState({ failedKey: null });
+    }
+  }
+
+  render() {
+    if (this.state.failedKey !== null) return this.props.fallback;
+    return this.props.children;
+  }
 }
 
 function ThumbPlaceholder({ kind }: { kind: "pdf" | "image" | "docx" | "none" }) {

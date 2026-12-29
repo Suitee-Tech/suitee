@@ -15,7 +15,7 @@ import { useFocusMode } from "../../../context/FocusModeContext";
 import { ReportKPICard } from "../../../components/reports/ReportKPICard";
 import { ChartCard } from "../../../components/reports/ChartCard";
 import { ComparisonIndicator } from "../../../components/reports/ComparisonIndicator";
-import { COLORS, PIE_COLORS, currency } from "../helpers";
+import { CHART_AXIS_TICK, CHART_GRID_STROKE, CHART_TOOLTIP_STYLE, COLORS, PIE_COLORS, currency } from "../helpers";
 import { MetricValue } from "../../../ui/metric-value";
 import { RC } from "./RC";
 import { Donut } from "./Donut";
@@ -105,10 +105,10 @@ export function SalesTab({ analytics, prevAnalytics, showComparison, monthlySale
                   <stop offset="100%" stopColor={COLORS.emerald} stopOpacity={0} />
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-              <XAxis dataKey="month" tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} />
-              <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} />
+              <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID_STROKE} />
+              <XAxis dataKey="month" tick={CHART_AXIS_TICK} axisLine={false} tickLine={false} />
+              <YAxis tick={CHART_AXIS_TICK} axisLine={false} tickLine={false} />
+              <Tooltip contentStyle={CHART_TOOLTIP_STYLE} />
               <Legend wrapperStyle={{ fontSize: 11 }} />
               <Area type="monotone" dataKey="vendas" name="Vendas" stroke={COLORS.primary} fill="url(#gradVendas)" strokeWidth={2} isAnimationActive={false} />
               <Area type="monotone" dataKey="locacoes" name="Locações" stroke={COLORS.emerald} fill="url(#gradLocacoes)" strokeWidth={2} isAnimationActive={false} />
@@ -126,10 +126,10 @@ export function SalesTab({ analytics, prevAnalytics, showComparison, monthlySale
       <ChartCard title="Valor por Tipo de Transação" subtitle="Vendas vs locações - volume financeiro" delay={0.2}>
         <RC height={280}>
           <BarChart data={monthlySalesData}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-            <XAxis dataKey="month" tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} />
-            <YAxis tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} tickFormatter={(v) => `${(v / 1000000).toFixed(1)}M`} />
-            <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} formatter={(v) => currency(Number(v))} />
+            <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID_STROKE} />
+            <XAxis dataKey="month" tick={CHART_AXIS_TICK} axisLine={false} tickLine={false} />
+            <YAxis tick={CHART_AXIS_TICK} axisLine={false} tickLine={false} tickFormatter={(v) => `${(v / 1000000).toFixed(1).replace(".", ",")}M`} />
+            <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(v) => currency(Number(v))} />
             <Legend wrapperStyle={{ fontSize: 11 }} />
             <Bar dataKey="valorVendas" name="Volume Vendas" fill={COLORS.primary} radius={[4, 4, 0, 0]} isAnimationActive={false} />
             <Bar dataKey="valorLocacoes" name="Volume Locações" fill={COLORS.teal} radius={[4, 4, 0, 0]} isAnimationActive={false} />

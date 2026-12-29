@@ -914,7 +914,7 @@ export function LeadRoulette() {
               onClick={() => setActiveTab("aovivo")}
               className={clsx(
                 "pb-3 text-sm font-bold border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap",
-                activeTab === "aovivo" ? "border-status-critical text-status-critical" : "border-transparent text-muted-foreground hover:text-foreground",
+                activeTab === "aovivo" ? "border-primary-600 text-primary-600" : "border-transparent text-muted-foreground hover:text-foreground",
               )}
             >
               <Activity className={clsx("w-4 h-4", isRouletteEnabled && "animate-pulse")} aria-hidden="true" /> Monitor Ao Vivo

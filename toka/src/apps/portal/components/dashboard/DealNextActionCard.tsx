@@ -5,6 +5,7 @@
 import { Link } from "react-router";
 import { AlertCircle, ChevronRight, FileText, Clock, RefreshCw } from "lucide-react";
 import { Button } from "../../../../shared/ui/button";
+import { formatCount } from "../../../../shared/utils/format";
 import type { DealDTO } from "../../../../shared/services/deal.service";
 
 export interface DealNextActionCardProps {
@@ -30,9 +31,9 @@ export function DealNextActionCard({
   const docsLabel =
     rejectedDocs > 0
       ? pendingDocs > rejectedDocs
-        ? `${rejectedDocs} para corrigir e ${pendingDocs - rejectedDocs} pendente(s)`
-        : `${rejectedDocs} documento${rejectedDocs > 1 ? "s" : ""} precisa${rejectedDocs > 1 ? "m" : ""} de correção`
-      : `${pendingDocs} documento${pendingDocs > 1 ? "s" : ""} pendente${pendingDocs > 1 ? "s" : ""}`;
+        ? `${rejectedDocs} para corrigir e ${formatCount(pendingDocs - rejectedDocs, "pendente", "pendentes")}`
+        : `${formatCount(rejectedDocs, "documento precisa", "documentos precisam")} de correção`
+      : formatCount(pendingDocs, "documento pendente", "documentos pendentes");
   const docsHint = rejectedDocs > 0 ? "Veja o motivo e reenvie para avançar" : "Envie para avançar na análise";
 
   return (

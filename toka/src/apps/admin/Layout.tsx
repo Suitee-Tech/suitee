@@ -100,6 +100,7 @@ export function Layout() {
   // P1/A8: capacidade nomeada do assistente (o servidor exige `ai:use`).
   const canUseAI = can("ai:use");
   const canUseAIPlan = hasFeature("intelligence");
+  const showAiBubble = canUseAI && !isDedicatedAiRoute && !dockAiInNavbar;
 
   const sidebarPrefUserId = user?.id;
   const [isExpanded, setIsExpanded] = useState<boolean>(() => {
@@ -802,7 +803,7 @@ export function Layout() {
             </div>
           </main>
 
-          {canUseAI && !isDedicatedAiRoute && !dockAiInNavbar && (
+          {showAiBubble && (
             <TooltipProvider delayDuration={200}>
               <Tooltip>
                 <TooltipTrigger asChild>

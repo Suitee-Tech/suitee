@@ -17,7 +17,7 @@ import {
 } from "recharts";
 import { ChartCard } from "../../../components/reports/ChartCard";
 import { MediaImage } from "../../../components/MediaImage";
-import { COLORS, PIE_COLORS, currency, pct } from "../helpers";
+import { CHART_AXIS_LABEL_TICK, CHART_AXIS_TICK, CHART_GRID_STROKE, CHART_TOOLTIP_STYLE, COLORS, PIE_COLORS, currency, pct } from "../helpers";
 import { RC } from "./RC";
 import { ResponsiveTable } from "../../../ui/responsive-table";
 
@@ -102,11 +102,11 @@ export function PerformanceTab({ analytics, agentRadarData }: any) {
         <ChartCard title="Comparativo de Desempenho" subtitle="Radar multi-dimensional" delay={0.15}>
           <RC height={320}>
             <RadarChart data={agentRadarData}>
-              <PolarGrid stroke="#e2e8f0" />
-              <PolarAngleAxis dataKey="name" tick={{ fontSize: 11, fill: "#64748b" }} />
-              <PolarRadiusAxis tick={{ fontSize: 9, fill: "#94a3b8" }} />
+              <PolarGrid stroke={CHART_GRID_STROKE} />
+              <PolarAngleAxis dataKey="name" tick={CHART_AXIS_LABEL_TICK} />
+              <PolarRadiusAxis tick={CHART_AXIS_TICK} />
               <Tooltip
-                contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }}
+                contentStyle={CHART_TOOLTIP_STYLE}
                 formatter={(value, name, item) => {
                   const key = item?.dataKey ?? name;
                   if (key === "conversao" || name === "Conversão") {
@@ -126,10 +126,10 @@ export function PerformanceTab({ analytics, agentRadarData }: any) {
         <ChartCard title="Volume de Negócios por Agente" subtitle="Valor total em negócios" delay={0.2}>
           <RC height={320}>
             <BarChart data={analytics.agentPerformance.map((a: any) => ({ name: a.name.split(" ")[0], valor: a.dealsValue, qtd: a.deals }))}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-              <XAxis dataKey="name" tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} tickFormatter={(v) => `${(v / 1000000).toFixed(1)}M`} />
-              <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} formatter={(v) => currency(Number(v))} />
+              <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID_STROKE} />
+              <XAxis dataKey="name" tick={CHART_AXIS_TICK} axisLine={false} tickLine={false} />
+              <YAxis tick={CHART_AXIS_TICK} axisLine={false} tickLine={false} tickFormatter={(v) => `${(v / 1000000).toFixed(1).replace(".", ",")}M`} />
+              <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(v) => currency(Number(v))} />
               <Bar dataKey="valor" name="Valor" fill={COLORS.primary} radius={[6, 6, 0, 0]}>
                 {analytics.agentPerformance.map((_: any, i: number) => (
                   <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />

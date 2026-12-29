@@ -38,6 +38,10 @@ const STATUS_META: Record<string, StatusMeta> = {
     label: "Em assinatura",
     badgeClass: "bg-status-warning-soft text-status-warning border-status-warning/30",
   },
+  AWAITING_SIGNATURE: {
+    label: "Em assinatura",
+    badgeClass: "bg-status-warning-soft text-status-warning border-status-warning/30",
+  },
   [ContractStatus.PARTIALLY_SIGNED]: {
     label: "Parcialmente assinado",
     badgeClass: "bg-status-info-soft text-status-info border-status-info/30",
@@ -69,7 +73,8 @@ const STATUS_META: Record<string, StatusMeta> = {
 };
 
 function effectiveContractStatus(contract: Contract, envelopesByContract: Map<string, SignatureEnvelope>): string {
-  const status = (contract.status || "").toUpperCase();
+  const raw = (contract.status || "").toUpperCase();
+  const status = raw === "AWAITING_SIGNATURE" ? ContractStatus.PENDING_SIGNATURE : raw;
   const env = envelopesByContract.get(contract.id);
   if (
     env &&

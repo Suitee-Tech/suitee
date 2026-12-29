@@ -1,9 +1,11 @@
+import { useState } from "react";
 import { getOtherChannelParticipant } from "../../services/message.service";
 import { ActivitySquare, BellOff, CheckCheck, Loader2, MessageSquare, Pin, Plus, Search, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { clsx } from "clsx";
 
 import { getMediaUrl } from "../../media";
+import { formatCount } from "../../utils/format";
 import type { Channel, ChannelType, Message } from "../../services/message.service";
 import { Avatar, AvatarFallback, AvatarImage } from "../../ui/avatar";
 import { Button } from "../../ui/button";
@@ -96,6 +98,8 @@ export function ChannelSidebar({
 }: ChannelSidebarProps) {
   const { access, hasFeature } = useSubscriptionAccess();
   const whatsappLocked = Boolean(access?.access_control_enabled) && !hasFeature("whatsapp");
+  const [searchScope, setSearchScope] = useState<"channels" | "messages">("channels");
+  const activeQuery = searchScope === "channels" ? channelSearch : messageSearch;
 
   return (
       <div
@@ -124,42 +128,70 @@ export function ChannelSidebar({
             </div>
           </div>
 
-          <div className="flex flex-col gap-2 mb-3">
-            <div className="relative">
-              <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                placeholder="Buscar conversas..."
-                value={channelSearch}
-                onChange={(e) => setChannelSearch(e.target.value)}
-                className="w-full pl-9 pr-4 py-2 bg-muted border-0 rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus:ring-2 focus:ring-primary-500 outline-none transition-all"
-              />
+          <div className="space-y-2 mb-3">
+            <div className="flex items-center gap-1 rounded-lg bg-muted p-0.5" role="tablist" aria-label="Escopo da busca">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={searchScope === "channels"}
+                onClick={() => setSearchScope("channels")}
+                className={clsx(
+                  "flex-1 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors",
+                  searchScope === "channels" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                Conversas
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={searchScope === "messages"}
+                onClick={() => setSearchScope("messages")}
+                className={clsx(
+                  "flex-1 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors",
+                  searchScope === "messages" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                Mensagens
+              </button>
             </div>
             <div className="relative">
-              <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
               <input
                 type="text"
-                placeholder="Buscar em todas mensagens..."
-                value={messageSearch}
-                onChange={(e) => setMessageSearch(e.target.value)}
+                aria-label={searchScope === "channels" ? "Buscar conversas" : "Buscar em todas as mensagens"}
+                placeholder={searchScope === "channels" ? "Buscar conversas..." : "Buscar em todas as mensagens..."}
+                value={activeQuery}
+                onChange={(e) => {
+                  if (searchScope === "channels") {
+                    setChannelSearch(e.target.value);
+                  } else {
+                    setMessageSearch(e.target.value);
+                  }
+                }}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter") {
+                  if (searchScope === "messages" && e.key === "Enter") {
                     handleSearchMessages(messageSearch);
                   }
                 }}
-                className="w-full pl-9 pr-8 py-2 bg-muted border-0 rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus:ring-2 focus:ring-primary-500 outline-none transition-all"
+                className="w-full pl-9 pr-9 py-2 bg-muted border-0 rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus:ring-2 focus:ring-primary-500 outline-none transition-all"
               />
-              {isSearchingMessages ? (
+              {searchScope === "messages" && isSearchingMessages ? (
                 <Loader2 className="w-4 h-4 absolute right-3 top-1/2 -translate-y-1/2 text-primary-500 animate-spin" />
-              ) : messageSearch ? (
+              ) : activeQuery ? (
                 <Button
                   type="button"
                   variant="ghost"
                   size="icon"
+                  aria-label="Limpar busca"
                   onClick={() => {
-                    setMessageSearch("");
-                    setSearchResults([]);
-                    setHasSearched(false);
+                    if (searchScope === "channels") {
+                      setChannelSearch("");
+                    } else {
+                      setMessageSearch("");
+                      setSearchResults([]);
+                      setHasSearched(false);
+                    }
                   }}
                   className="absolute right-2 top-1/2 -translate-y-1/2 size-7 text-muted-foreground"
                 >
@@ -167,14 +199,14 @@ export function ChannelSidebar({
                 </Button>
               ) : null}
             </div>
-            {hasSearched && !isSearchingMessages && messageSearch.trim() && (
-              <div className="text-xs text-muted-foreground pl-1 mt-1 flex justify-between items-center">
-                <span>{searchResults.length} resultados encontrados</span>
+            {searchScope === "messages" && hasSearched && !isSearchingMessages && messageSearch.trim() && (
+              <div className="text-xs text-muted-foreground pl-1 flex justify-between items-center">
+                <span>{formatCount(searchResults.length, "resultado encontrado", "resultados encontrados")}</span>
               </div>
             )}
           </div>
 
-          <div className="flex gap-1.5 overflow-x-auto pb-1 scrollbar-hide">
+          <div className="flex flex-wrap gap-1.5 pb-1">
             {[
               { key: "all" as const, label: "Todos" },
               ...Object.entries(CHANNEL_TYPE_META)
@@ -184,9 +216,10 @@ export function ChannelSidebar({
             ].map(({ key, label }) => (
               <button
                 key={key}
+                type="button"
                 onClick={() => setChannelFilter(key as ChannelType | "all" | "archived")}
                 className={clsx(
-                  "px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors border",
+                  "px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors border",
                   channelFilter === key ? "bg-primary text-primary-foreground border-primary" : "bg-card text-muted-foreground border-border hover:bg-muted",
                 )}
               >

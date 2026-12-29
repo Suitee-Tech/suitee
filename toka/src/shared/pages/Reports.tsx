@@ -68,6 +68,7 @@ import {
   type FinanceMonthlyBucket,
 } from "../lib/reports/financeTotals";
 import { listAllCommissions } from "../services/financialLists";
+import { formatCount } from "../utils/format";
 import {
   COLORS,
   PIE_COLORS,
@@ -595,7 +596,7 @@ export function Reports() {
       const matched = financeLists.charges.filter((c) => chargeStatusLabel(c) === status);
       setDrillDown({
         title: `Cobranças: ${status}`,
-        subtitle: `${matched.length} cobrança(s)`,
+        subtitle: formatCount(matched.length, "cobrança", "cobranças"),
         summary: [
           { label: "Quantidade", value: String(matched.length) },
           { label: "Valor Total", value: currency(matched.reduce((sum, c) => sum + (c.total_amount || c.amount || 0), 0)) },

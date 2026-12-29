@@ -58,7 +58,7 @@ export function useDocumentationTab(dealDetails: DealDTO | null) {
   const dealId = dealDetails?.id || "";
   const parties = dealDetails?.parties ?? [];
   const isMultiParty = flags.multiPartyUI && parties.length > 0;
-  const checklist = dealChecklists[dealId] || [];
+  const checklist = useMemo(() => dealChecklists[dealId] ?? [], [dealChecklists, dealId]);
 
   const guaranteeQuery = useDealGuarantee(dealId, dealDetails?.type === "RENT");
   const activeGuarantee = guaranteeQuery.data?.active ?? null;

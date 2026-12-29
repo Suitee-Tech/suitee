@@ -121,7 +121,7 @@ export function FinanceiroTab({ dealDetails, onGoToContract }: FinanceiroTabProp
           <div className="flex flex-wrap items-center gap-4 shrink-0">
             {activeGuarantee.tenant_total_monthly_cents > 0 && (
               <div>
-                <span className="block text-[10px] uppercase tracking-wider text-muted-foreground">Total mensal</span>
+                <span className="block text-micro uppercase tracking-wider text-muted-foreground">Total mensal</span>
                 <span className="font-bold text-foreground">
                   {formatCurrencyBRL(activeGuarantee.tenant_total_monthly_cents / 100)}
                 </span>
@@ -129,7 +129,7 @@ export function FinanceiroTab({ dealDetails, onGoToContract }: FinanceiroTabProp
             )}
             {activeGuarantee.commission_cents > 0 && (
               <div>
-                <span className="block text-[10px] uppercase tracking-wider text-muted-foreground">Comissão (3.1.05)</span>
+                <span className="block text-micro uppercase tracking-wider text-muted-foreground">Comissão (3.1.05)</span>
                 <span className="font-bold text-status-ok">
                   {formatCurrencyBRL(activeGuarantee.commission_cents / 100)}
                 </span>

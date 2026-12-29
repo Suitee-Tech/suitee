@@ -33,7 +33,7 @@ import {
   formatDateTime,
   todayISO,
 } from './delinquencyUi';
-import { formatCurrencyBRL } from '../../utils/format';
+import { formatCount, formatCurrencyBRL } from '../../utils/format';
 
 function Field({ label, value }: { label: string; value: string }) {
   return (
@@ -300,8 +300,10 @@ export function AgreementPanel({
               {current.break_reason && <Field label="Motivo da quebra" value={current.break_reason} />}
               {current.notes && <Field label="Observações" value={current.notes} />}
               <p className="text-xs text-muted-foreground pt-2 border-t border-border">
-                As {current.original_charge_ids.length} cobrança(s) originais deste caso foram canceladas e
-                substituídas por {current.installment_charge_ids.length} parcela(s) do acordo.
+                {current.original_charge_ids.length === 1
+                  ? 'A cobrança original deste caso foi cancelada e substituída por '
+                  : `As ${formatCount(current.original_charge_ids.length, 'cobrança original', 'cobranças originais')} deste caso foram canceladas e substituídas por `}
+                {formatCount(current.installment_charge_ids.length, 'parcela', 'parcelas')} do acordo.
               </p>
             </section>
 

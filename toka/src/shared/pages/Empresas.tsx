@@ -197,7 +197,7 @@ export function Empresas() {
         </Button>
       </div>
 
-      {currentCompanyId && (() => {
+      {currentCompanyId && !uniqueCompanies.some((c) => c.id === currentCompanyId) && (() => {
         const current = companies.find((c) => c.id === currentCompanyId);
         if (!current) return null;
         return (
@@ -272,10 +272,10 @@ export function Empresas() {
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: index * 0.05 }}
               className={clsx(
-                "p-4 sm:p-5 rounded-2xl border transition-all group bg-card overflow-hidden",
+                "p-4 sm:p-5 rounded-2xl border transition-all group overflow-hidden",
                 isActive
-                  ? "border-primary/40 shadow-sm"
-                  : "border-border hover:border-border hover:shadow-sm"
+                  ? "border-primary/40 bg-primary/5 shadow-sm"
+                  : "border-border bg-card hover:shadow-sm"
               )}
             >
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 min-w-0">
@@ -302,10 +302,10 @@ export function Empresas() {
                       </h3>
                       {isActive && (
                         <span className={clsx(
-                          "inline-flex items-center px-2 py-0.5 rounded text-caption font-bold uppercase tracking-wider shrink-0",
+                          "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-caption font-bold uppercase tracking-wider shrink-0",
                           "bg-primary/10 text-primary"
                         )}>
-                          Ativo
+                          <Shield className="w-3 h-3 shrink-0" /> Workspace ativo
                         </span>
                       )}
                     </div>

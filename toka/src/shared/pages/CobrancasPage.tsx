@@ -1,7 +1,10 @@
 import { PageState, PageStateSkeleton } from "../ui/page-state";
 import { useCallback, useEffect, useMemo, useState, type Dispatch } from "react";
-import { Receipt } from "lucide-react";
+import { History, Plus, Receipt, Settings } from "lucide-react";
 import { useNavigate } from "react-router";
+import { Button } from "../ui/button";
+import { PageHeader } from "../ui/page-header";
+import { Can } from "../permissions/Can";
 
 import { CobrancasSection } from "./Finance/CobrancasSection";
 import type { FilterAction } from "./Finance/state";
@@ -178,14 +181,31 @@ export default function CobrancasPage() {
   return (
     <div className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
       <FinanceAreaNav />
-      <div>
-        <h1 className="text-2xl font-bold flex items-center gap-2 text-foreground">
-          <Receipt className="w-6 h-6 text-primary-600" /> Recebimentos
-        </h1>
-        <p className="text-sm text-muted-foreground mt-1">
-          Cobranças a receber, pagamentos registrados e conferência do fluxo de recebimentos.
-        </p>
-      </div>
+      <PageHeader
+        icon={<Receipt className="w-6 h-6" />}
+        title="Recebimentos"
+        description="Cobranças de locação, venda e manutenções unificadas em uma única fila de recebimento."
+      >
+        <Can permission="system:view_audit_trail">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => modals.openAudit("__all__", "Todas as Transacoes")}
+          >
+            <History className="w-4 h-4" /> Histórico
+          </Button>
+        </Can>
+        <Can permission="charges:write">
+          <Button variant="outline" size="sm" onClick={() => navigate("/financeiro/regua")}>
+            <Settings className="w-4 h-4" /> Régua
+          </Button>
+        </Can>
+        <Can permission="finance:write">
+          <Button size="sm" onClick={() => modals.openNovaCobranca()}>
+            <Plus className="w-4 h-4" /> Nova Cobrança
+          </Button>
+        </Can>
+      </PageHeader>
 
       <CobrancasSection
         charges={charges}

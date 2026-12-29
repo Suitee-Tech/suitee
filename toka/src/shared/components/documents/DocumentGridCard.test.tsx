@@ -3,8 +3,9 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ContractDocument } from "../../types/contractDocument";
 
-const { getPresignedDownloadUrlMock } = vi.hoisted(() => ({
+const { getPresignedDownloadUrlMock, fetchPrivateContentMock } = vi.hoisted(() => ({
   getPresignedDownloadUrlMock: vi.fn(),
+  fetchPrivateContentMock: vi.fn(),
 }));
 
 vi.mock("../../services/document.service", () => ({
@@ -12,6 +13,14 @@ vi.mock("../../services/document.service", () => ({
     getPresignedDownloadUrl: getPresignedDownloadUrlMock,
   },
 }));
+
+vi.mock("../../services/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../services/api")>();
+  return {
+    ...actual,
+    fetchPrivateContent: fetchPrivateContentMock,
+  };
+});
 
 vi.mock("react-pdf", () => ({
   pdfjs: { GlobalWorkerOptions: {} },
@@ -78,6 +87,7 @@ beforeEach(() => {
   IntersectionObserverMock.instances = [];
   vi.stubGlobal("IntersectionObserver", IntersectionObserverMock);
   getPresignedDownloadUrlMock.mockReset();
+  fetchPrivateContentMock.mockReset();
 });
 
 afterEach(() => {
@@ -197,5 +207,55 @@ describe("DocumentGridCard previews", () => {
       await Promise.resolve();
     });
     expect(await screen.findByRole("img", { name: secondDoc.name })).toHaveAttribute("src", currentUrl);
+  });
+
+  it("fetches private API PDF URLs through fetchPrivateContent and passes a blob URL to react-pdf", async () => {
+    const createObjectURL = vi.fn(() => "blob:http://localhost:3000/proof-1");
+    const revokeObjectURL = vi.fn();
+    Object.defineProperty(URL, "createObjectURL", { value: createObjectURL, configurable: true, writable: true });
+    Object.defineProperty(URL, "revokeObjectURL", { value: revokeObjectURL, configurable: true, writable: true });
+
+    const privatePath = "/api/v1/proofs/content/opaque-token";
+    const pdfBlob = new Blob(["%PDF-1.4"], { type: "application/pdf" });
+    getPresignedDownloadUrlMock.mockResolvedValue(privatePath);
+    fetchPrivateContentMock.mockResolvedValue({ blob: pdfBlob, contentType: "application/pdf" });
+
+    const doc = makeDocument({
+      fileType: "application/pdf",
+      fileUrl: privatePath,
+    });
+    const { unmount } = render(<DocumentGridCard doc={doc} onClick={vi.fn()} />);
+
+    act(() => IntersectionObserverMock.instances[0].trigger(true));
+
+    await waitFor(() => {
+      expect(fetchPrivateContentMock).toHaveBeenCalledWith(expect.stringContaining(privatePath));
+    });
+    const pdfEl = await screen.findByTestId("pdf-document");
+    expect(pdfEl).toHaveAttribute("data-file", "blob:http://localhost:3000/proof-1");
+    expect(createObjectURL).toHaveBeenCalledWith(pdfBlob);
+
+    unmount();
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:http://localhost:3000/proof-1");
+  });
+
+  it("shows the PDF placeholder when fetching a private API PDF returns 401", async () => {
+    const privatePath = "/api/v1/proofs/content/unauthorized";
+    getPresignedDownloadUrlMock.mockResolvedValue(privatePath);
+    fetchPrivateContentMock.mockRejectedValue(new Error("Request failed with status 401"));
+
+    const doc = makeDocument({
+      fileType: "application/pdf",
+      fileUrl: privatePath,
+    });
+    render(<DocumentGridCard doc={doc} onClick={vi.fn()} />);
+
+    act(() => IntersectionObserverMock.instances[0].trigger(true));
+
+    await waitFor(() => {
+      expect(fetchPrivateContentMock).toHaveBeenCalledWith(expect.stringContaining(privatePath));
+    });
+    expect(screen.queryByTestId("pdf-document")).not.toBeInTheDocument();
+    expect(screen.getByText("PDF")).toBeInTheDocument();
   });
 });

@@ -140,38 +140,38 @@ export function ConditionsTab({
         ? (financialSettingsQuery.data?.default_commission_pct_rent ?? 100)
         : (financialSettingsQuery.data?.default_commission_pct_sale ?? 6);
 
-  const guaranteeStepBadge: Omit<ConditionsStepMeta, "id" | "label"> = !activeGuarantee
-    ? { badge: "Pendente", tone: "warning", complete: false }
-    : activeGuarantee.workflow_status === "GARANTIA_ATIVA"
-      ? { badge: "Ativa", tone: "ok", complete: true }
-      : {
-          badge: formatGuaranteeStatusLabel(activeGuarantee.workflow_status),
-          tone:
-            activeGuarantee.workflow_status === "APROVADA"
-              ? "ok"
-              : activeGuarantee.workflow_status === "RECUSADA" || activeGuarantee.workflow_status === "GARANTIA_DESCOBERTA"
-                ? "critical"
-                : "warning",
-          complete: activeGuarantee.workflow_status === "APROVADA",
-        };
-
-  const commissionStepBadge: Omit<ConditionsStepMeta, "id" | "label"> = splitInvalid
-    ? { badge: "Revisar rateio", tone: "warning", complete: false }
-    : participations.length > 0 || (dealDetails?.commission ?? 0) > 0
-      ? { badge: `${configuredPct}%`, tone: "ok", complete: true }
-      : { badge: `Padrão ${configuredPct}%`, tone: "muted", complete: true };
-
-  const financialStepBadge: Omit<ConditionsStepMeta, "id" | "label"> = hasContract
-    ? { badge: "Aplicado", tone: "ok", complete: true }
-    : isLoadingPermissions
-      ? { badge: "Verificando", tone: "muted", complete: false }
-      : !canSeeFinancialPlan
-        ? { badge: "Restrito", tone: "muted", complete: false }
-        : financialReady
-          ? { badge: "Pronto", tone: "ok", complete: true }
-          : { badge: "Pendente", tone: "warning", complete: false };
-
   const visibleSteps: ConditionsStepMeta[] = useMemo(() => {
+    const guaranteeStepBadge: Omit<ConditionsStepMeta, "id" | "label"> = !activeGuarantee
+      ? { badge: "Pendente", tone: "warning", complete: false }
+      : activeGuarantee.workflow_status === "GARANTIA_ATIVA"
+        ? { badge: "Ativa", tone: "ok", complete: true }
+        : {
+            badge: formatGuaranteeStatusLabel(activeGuarantee.workflow_status),
+            tone:
+              activeGuarantee.workflow_status === "APROVADA"
+                ? "ok"
+                : activeGuarantee.workflow_status === "RECUSADA" || activeGuarantee.workflow_status === "GARANTIA_DESCOBERTA"
+                  ? "critical"
+                  : "warning",
+            complete: activeGuarantee.workflow_status === "APROVADA",
+          };
+
+    const commissionStepBadge: Omit<ConditionsStepMeta, "id" | "label"> = splitInvalid
+      ? { badge: "Revisar rateio", tone: "warning", complete: false }
+      : participations.length > 0 || (dealDetails?.commission ?? 0) > 0
+        ? { badge: `${configuredPct}%`, tone: "ok", complete: true }
+        : { badge: `Padrão ${configuredPct}%`, tone: "muted", complete: true };
+
+    const financialStepBadge: Omit<ConditionsStepMeta, "id" | "label"> = hasContract
+      ? { badge: "Aplicado", tone: "ok", complete: true }
+      : isLoadingPermissions
+        ? { badge: "Verificando", tone: "muted", complete: false }
+        : !canSeeFinancialPlan
+          ? { badge: "Restrito", tone: "muted", complete: false }
+          : financialReady
+            ? { badge: "Pronto", tone: "ok", complete: true }
+            : { badge: "Pendente", tone: "warning", complete: false };
+
     const list: ConditionsStepMeta[] = [];
     if (isRentalDeal) {
       list.push({ id: "garantia", label: "Garantia", ...guaranteeStepBadge });
@@ -181,15 +181,15 @@ export function ConditionsTab({
     return list;
   }, [
     isRentalDeal,
-    guaranteeStepBadge.badge,
-    guaranteeStepBadge.tone,
-    guaranteeStepBadge.complete,
-    commissionStepBadge.badge,
-    commissionStepBadge.tone,
-    commissionStepBadge.complete,
-    financialStepBadge.badge,
-    financialStepBadge.tone,
-    financialStepBadge.complete,
+    activeGuarantee,
+    splitInvalid,
+    participations.length,
+    dealDetails?.commission,
+    configuredPct,
+    hasContract,
+    isLoadingPermissions,
+    canSeeFinancialPlan,
+    financialReady,
   ]);
 
   const effectiveStep: CondicoesStepId = visibleSteps.some((step) => step.id === activeStep)

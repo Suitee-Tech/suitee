@@ -2,12 +2,14 @@ import { FinanceAreaNav } from "../components/finance/FinanceAreaNav";
 import { PageHeader } from "../ui/page-header";
 import { useCallback, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { useFocusMode } from '../context/FocusModeContext';
 import { useIsMobile } from '../ui/use-mobile';
 import { Button } from '../ui/button';
 import { usePermission } from '../permissions/usePermission';
 import { serverMessage } from '../lib/serverMessage';
+import { formatCount } from '../utils/format';
 import { delinquencyService } from '../services/delinquency.service';
 import type { Collection } from '../services/collection.service';
 import {
@@ -121,10 +123,12 @@ export function Inadimplencia() {
       const reverted = result.charges_reverted ?? 0;
       toast.success(
         'Processamento concluído: ' +
-          `${result.collections_created ?? 0} caso(s) criado(s), ` +
-          `${result.collections_updated ?? 0} atualizado(s), ` +
-          `${result.charges_marked_overdue ?? 0} cobrança(s) marcada(s) em atraso` +
-          (reverted > 0 ? `, ${reverted} cobrança(s) revertida(s) para pendente.` : '.'),
+          `${formatCount(result.collections_created ?? 0, 'caso criado', 'casos criados')}, ` +
+          `${formatCount(result.collections_updated ?? 0, 'atualizado', 'atualizados')}, ` +
+          `${formatCount(result.charges_marked_overdue ?? 0, 'cobrança marcada em atraso', 'cobranças marcadas em atraso')}` +
+          (reverted > 0
+            ? `, ${formatCount(reverted, 'cobrança revertida para pendente', 'cobranças revertidas para pendente')}.`
+            : '.'),
       );
       overview.reload();
       list.reload();
@@ -146,6 +150,15 @@ export function Inadimplencia() {
         title="Inadimplência"
         description="Cobranças, garantias e processos judiciais com dados do servidor"
       >
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={overview.reload}
+          loading={overview.loading}
+          loadingText="Atualizando..."
+        >
+          <RefreshCw className="w-4 h-4" /> Atualizar indicadores
+        </Button>
         {canProcess ? (
           <Button onClick={handleProcess} loading={processing} loadingText="Processando...">
             Processar Inadimplência

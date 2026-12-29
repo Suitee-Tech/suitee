@@ -290,8 +290,7 @@ export function Properties() {
               return (
                 <article
                   key={p.id}
-                  onClick={() => navigate(`/imoveis/${p.id}`)}
-                  className="text-left bg-card rounded-2xl border border-border overflow-hidden hover:border-primary/30 hover:shadow-sm transition-all group relative cursor-pointer"
+                  className="text-left bg-card rounded-2xl border border-border overflow-hidden hover:border-primary/30 hover:shadow-sm transition-all group relative"
                 >
                   <div className="aspect-[16/10] bg-muted overflow-hidden rounded-t-2xl">
                     {p.image ? (
@@ -312,12 +311,9 @@ export function Properties() {
                     <div className="flex items-baseline justify-between gap-3">
                       <button
                         type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          navigate(`/imoveis/${p.id}`);
-                        }}
+                        onClick={() => navigate(`/imoveis/${p.id}`)}
                         title={p.title}
-                        className="min-w-0 flex-1 text-left text-sm font-semibold text-foreground truncate group-hover:text-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 rounded"
+                        className="min-w-0 flex-1 text-left text-sm font-semibold text-foreground truncate group-hover:text-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 rounded after:content-[''] after:absolute after:inset-0 after:z-0"
                       >
                         {p.title}
                       </button>
@@ -347,10 +343,7 @@ export function Properties() {
                       </span>
                     </div>
                   </div>
-                  <div
-                    className="absolute top-2.5 right-2.5"
-                    onClick={(e) => e.stopPropagation()}
-                  >
+                  <div className="absolute top-2.5 right-2.5 z-10">
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
                         <Button

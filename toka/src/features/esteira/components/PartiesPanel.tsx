@@ -117,7 +117,7 @@ export function PartiesPanel({
   const spouseDeclarationRequests = useRef<Set<string>>(new Set());
   const beginSpouseDeclarationRequest = useRequestScopeGuard(deal.id);
 
-  const parties = deal.parties ?? [];
+  const parties = useMemo(() => deal.parties ?? [], [deal.parties]);
   const guaranteeQuery = useDealGuarantee(deal.id, deal.type === "RENT");
   const activeGuarantee = guaranteeQuery.data?.active ?? null;
   const guarantors = useMemo(() => parties.filter((p) => p.role === "guarantor"), [parties]);

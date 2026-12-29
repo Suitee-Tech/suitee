@@ -281,7 +281,21 @@ export function usePortalMenu(): UsePortalMenuReturn {
         ],
       },
     ];
-  }, [navigate, activeDeal, persona, copy, maintenanceBadge, securityBadge, isRentJourney, isSeeker, hasActiveDeal]);
+  }, [
+    navigate,
+    activeDeal,
+    persona,
+    copy,
+    maintenanceBadge,
+    securityBadge,
+    isRentJourney,
+    isSeeker,
+    hasActiveDeal,
+    showFinanceSection,
+    showRentalsLink,
+    statementLabel,
+    ticketsBadge,
+  ]);
 
   // Filtra seções sem itens após a montagem condicional
   const sections = useMemo<MenuSection[]>(

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ExternalLink, FileText, Loader2, RotateCw } from "lucide-react";
 import { documentService, type DocumentDTO } from "../../services/document.service";
+import { fetchPrivateContent, isPrivateApiUrl, toGatewayUrl } from "../../services/api";
 import { safeExternalUrl } from "../../utils/sanitizeHtmlUrl";
 
 type FileKind = "pdf" | "image" | "other";
@@ -39,6 +40,7 @@ export function DocumentInlinePreview({ document }: { document: DocumentDTO | nu
 
   useEffect(() => {
     let cancelled = false;
+    let objectUrl: string | null = null;
 
     if (!document?.id) {
       setDisplayUrl("");
@@ -53,14 +55,25 @@ export function DocumentInlinePreview({ document }: { document: DocumentDTO | nu
 
     documentService
       .getPresignedDownloadUrl(document.id)
-      .then((url) => {
+      .then(async (url) => {
         if (cancelled) return;
-        if (!url) {
+        const normalizedUrl = toGatewayUrl(url);
+        if (!normalizedUrl) {
           setLoading(false);
           setError(true);
           return;
         }
-        setDisplayUrl(url);
+        // Rotas privadas (/api/v1/proofs/content/..., etc.) precisam de headers
+        // autenticados; iframe/img não enviam Authorization nem X-Tenant-Id.
+        if (isPrivateApiUrl(normalizedUrl)) {
+          const { blob } = await fetchPrivateContent(normalizedUrl);
+          if (cancelled) return;
+          objectUrl = URL.createObjectURL(blob);
+          setDisplayUrl(objectUrl);
+          setLoading(false);
+          return;
+        }
+        setDisplayUrl(normalizedUrl);
         setLoading(false);
       })
       .catch(() => {
@@ -71,6 +84,7 @@ export function DocumentInlinePreview({ document }: { document: DocumentDTO | nu
 
     return () => {
       cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [document?.id, reloadKey]);
 

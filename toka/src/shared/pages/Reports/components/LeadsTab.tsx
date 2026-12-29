@@ -16,7 +16,7 @@ import { useFocusMode } from "../../../context/FocusModeContext";
 import { ReportKPICard } from "../../../components/reports/ReportKPICard";
 import { ChartCard } from "../../../components/reports/ChartCard";
 import { ComparisonIndicator } from "../../../components/reports/ComparisonIndicator";
-import { COLORS, PIE_COLORS, currency, pct } from "../helpers";
+import { CHART_AXIS_TICK, CHART_GRID_STROKE, CHART_TOOLTIP_STYLE, COLORS, PIE_COLORS, currency, pct } from "../helpers";
 import { formatCompactAxisTick } from "../../../utils/format";
 import { RC } from "./RC";
 import { ResponsiveTable } from "../../../ui/responsive-table";
@@ -105,10 +105,10 @@ export function LeadsTab({ analytics, prevAnalytics, showComparison, leadFunnelD
               }}
               className="cursor-pointer"
             >
-              <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-              <XAxis dataKey="name" tick={{ fontSize: 10, fill: "#94a3b8" }} axisLine={false} tickLine={false} angle={-20} textAnchor="end" height={50} />
-              <YAxis tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} />
-              <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} />
+              <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID_STROKE} />
+              <XAxis dataKey="name" tick={CHART_AXIS_TICK} axisLine={false} tickLine={false} angle={-20} textAnchor="end" height={50} />
+              <YAxis tick={CHART_AXIS_TICK} axisLine={false} tickLine={false} />
+              <Tooltip contentStyle={CHART_TOOLTIP_STYLE} />
               <Bar dataKey="value" name="Leads" radius={[6, 6, 0, 0]}>
                 {leadFunnelData.map((entry: any, i: number) => (
                   <Cell key={i} fill={entry.fill} />
@@ -140,7 +140,7 @@ export function LeadsTab({ analytics, prevAnalytics, showComparison, leadFunnelD
                 ))}
               </Pie>
               <Legend wrapperStyle={{ fontSize: 11 }} />
-              <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} />
+              <Tooltip contentStyle={CHART_TOOLTIP_STYLE} />
             </RechartsPie>
           </RC>
         </ChartCard>
@@ -158,11 +158,11 @@ export function LeadsTab({ analytics, prevAnalytics, showComparison, leadFunnelD
             }}
             className="cursor-pointer"
           >
-            <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" horizontal={false} />
-            <XAxis type="number" tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} tickFormatter={formatCompactAxisTick} />
-            <YAxis dataKey="stage" type="category" tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} width={110} />
+            <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID_STROKE} horizontal={false} />
+            <XAxis type="number" tick={CHART_AXIS_TICK} axisLine={false} tickLine={false} tickFormatter={formatCompactAxisTick} />
+            <YAxis dataKey="stage" type="category" tick={CHART_AXIS_TICK} axisLine={false} tickLine={false} width={110} />
             <Tooltip
-              contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }}
+              contentStyle={CHART_TOOLTIP_STYLE}
               formatter={(v, name) => [name === "valor" ? currency(Number(v)) : v, name === "valor" ? "Valor" : "Quantidade"]}
             />
             <Legend wrapperStyle={{ fontSize: 11 }} />
