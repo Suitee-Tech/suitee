@@ -15,7 +15,10 @@ import (
 	"github.com/oginoino/toca/pkg/audit"
 	pkgAuth "github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/clients"
+	pkgctx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/pkg/logger"
 )
 
@@ -35,6 +38,14 @@ type CompanyService struct {
 	// para o Redis do ambiente.
 	membershipRevoker pkgAuth.MembershipRevoker
 	financialClient   *clients.FinancialClient
+	eventBus          events.EventBus
+}
+
+// WithEventBus enables domain event emission (e.g. company.created) so
+// downstream services can bootstrap tenant defaults such as the owner broker.
+func (s *CompanyService) WithEventBus(bus events.EventBus) *CompanyService {
+	s.eventBus = bus
+	return s
 }
 
 // WithFinancialClient configures plan seat quota checks for member additions and reactivations.
@@ -313,6 +324,40 @@ func (s *CompanyService) CreateCompany(ctx context.Context, userID string, req *
 	if err := s.accountRepo.Create(ctx, compAcc); err != nil {
 		logger.Error("Failed to persist company", "error", err)
 		return nil, err
+	}
+
+	if s.eventBus != nil {
+		ownerName := ""
+		ownerEmail := ""
+		ownerPhone := ""
+		ownerAvatar := ""
+		if userAcc.Individual != nil {
+			ownerName = strings.TrimSpace(userAcc.Individual.FullName)
+			if ownerName == "" {
+				ownerName = strings.TrimSpace(userAcc.Individual.FirstName + " " + userAcc.Individual.LastName)
+			}
+			ownerEmail = strings.TrimSpace(userAcc.Individual.Email)
+			ownerPhone = strings.TrimSpace(userAcc.Individual.Phone)
+			ownerAvatar = strings.TrimSpace(userAcc.Individual.AvatarURL)
+		}
+		evt := contracts.CompanyCreatedEvent{
+			Data: contracts.CompanyCreatedEventPayload{
+				CompanyID:   compAcc.ID,
+				OwnerID:     userID,
+				OwnerName:   ownerName,
+				OwnerEmail:  ownerEmail,
+				OwnerPhone:  ownerPhone,
+				OwnerAvatar: ownerAvatar,
+				Timestamp:   contracts.NowRFC3339(),
+			},
+		}
+		evtCtx := pkgctx.WithTenantID(ctx, compAcc.ID)
+		if err := s.eventBus.PublishReliable(evtCtx, evt); err != nil {
+			logger.Warn("company.created_event_publish_failed",
+				"company_id", compAcc.ID,
+				"user_id", userID,
+				"error", err.Error())
+		}
 	}
 
 	logger.Info("Company created successfully", "company_id", compAcc.ID, "user_id", userID)

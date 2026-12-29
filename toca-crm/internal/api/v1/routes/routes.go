@@ -106,6 +106,8 @@ func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *databas
 		_ = eventBus.SubscribeWithQueue("toca-crm.appointment.created.visit_sync", "appointment.created", service.NewAppointmentVisitSyncHandler(leadRepo))
 		// LGPD: anonimiza dados pessoais de leads vinculados a contas removidas em toca-auth.
 		_ = eventBus.SubscribeWithQueue("toca-crm.lgpd.account_anonymization_requested", "lgpd.account_anonymization_requested", service.NewLGPDAnonymizationHandler(pgDB))
+		// Provisiona automaticamente o proprietário como corretor ativo no novo tenant.
+		_ = eventBus.SubscribeWithQueue("toca-crm.company.created.owner_broker", "company.created", service.NewCompanyCreatedBrokerHandler(brokerRepo))
 	}
 
 	// Worker de SLA (redirecionamentos automáticos). Vinculado ao workerCtx

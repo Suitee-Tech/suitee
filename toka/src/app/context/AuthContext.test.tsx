@@ -59,6 +59,7 @@ describe('AuthContext', () => {
  beforeEach(() => {
  vi.clearAllMocks();
  localStorage.clear();
+ sessionStorage.clear();
  // Reset window.location mock
  delete (window as any).location;
  (window as any).location = { href: '' };
@@ -167,6 +168,11 @@ describe('AuthContext', () => {
  * recusa é definitiva.
  */
 describe('AuthContext — restauração de sessão no boot', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+  });
+
   afterEach(() => {
     // Um provider da prova anterior pode ter um backoff em voo; zerar a
     // implementação impede que ele chame o provedor de novo e contamine a
@@ -216,5 +222,48 @@ describe('AuthContext — restauração de sessão no boot', () => {
       expect(screen.getByTestId('auth-status')).toHaveTextContent('Not Authenticated');
     });
     expect(authService.refreshTokenRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it('interrompe retries imediatos quando o 429 pede espera longa via Retry-After', async () => {
+    vi.mocked(apiModule.getAccessToken).mockReturnValue(null);
+    localStorage.setItem('auth_has_session', '1');
+    vi.mocked(authService.refreshTokenRequest).mockRejectedValue({
+      response: { status: 429, headers: { 'retry-after': '45' } },
+    });
+
+    render(
+      <AuthProvider>
+        <TestComponent />
+      </AuthProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('auth-status')).toHaveTextContent('Not Authenticated');
+    });
+    expect(authService.refreshTokenRequest).toHaveBeenCalledTimes(1);
+    // Transient 429 preserves session hint instead of forcing re-login later.
+    expect(localStorage.getItem('auth_has_session')).toBe('1');
+  });
+
+  it('evita switch-context redundante quando o access token já está no tenant selecionado', async () => {
+    const encode = (v: unknown) => btoa(JSON.stringify(v)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const scopedToken = `${encode({ alg: 'RS256' })}.${encode({ tenant_id: 'comp-1' })}.sig`;
+    const mockUser = { id: '1', firstname: 'Test', lastname: 'User', fullname: 'Test User', email: 'test@example.com', role: 'admin' };
+
+    localStorage.setItem('current_company_id', 'comp-1');
+    vi.mocked(apiModule.getAccessToken).mockReturnValue(scopedToken);
+    vi.mocked(authService.getCurrentUser).mockResolvedValue(mockUser as any);
+    vi.mocked(authService.getUserCompanies).mockResolvedValue([{ id: 'comp-1', name: 'Imob 1', profile: 'owner' }] as any);
+
+    render(
+      <AuthProvider>
+        <TestComponent />
+      </AuthProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('auth-status')).toHaveTextContent('Authenticated');
+    });
+    expect(authService.switchContext).not.toHaveBeenCalled();
   });
 });

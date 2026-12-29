@@ -27,7 +27,11 @@ import {
   setAccessToken,
 } from '../services/api';
 import { settingsService } from '../services/settings.service';
-import { isRecoverableStatus, recoveryRetryDelay } from '../lib/sessionRecovery';
+import {
+  isRecoverableStatus,
+  resolveRecoveryRetryDelay,
+  tokenTenantId,
+} from '../lib/sessionRecovery';
 import { publishTenantChange } from '../lib/dataSync';
 import { isPublicAuthRedirectExemptPath } from '../lib/publicRoutes';
 import { useDataChangeRefresh } from '../hooks/useDataChangeRefresh';
@@ -163,7 +167,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               throw error;
             }
           }
-        } else if (currentCompanyId) {
+        } else if (currentCompanyId && tokenTenantId(getAccessToken()) !== currentCompanyId) {
           try {
             const { access_token } = await switchContext(currentCompanyId);
             if (access_token) {
@@ -223,10 +227,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         // cliente HTTP) não pode derrubar a sessão do usuário: repete com
         // backoff antes de considerar a restauração perdida.
         if (isRecoverableStatus(status) && retryCount < 3) {
-          await new Promise(resolve => setTimeout(resolve, recoveryRetryDelay(retryCount, 500)));
-          fetchInProgress.current = null;
-          await fetchUserData(retryCount + 1);
-          return;
+          const retryDelayMs = resolveRecoveryRetryDelay(error, retryCount, 500);
+          if (retryDelayMs != null) {
+            await new Promise(resolve => setTimeout(resolve, retryDelayMs));
+            fetchInProgress.current = null;
+            await fetchUserData(retryCount + 1);
+            return;
+          }
         }
 
         throw error;
@@ -284,8 +291,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             }
           } catch (error) {
             const status = (error as { response?: { status?: number } })?.response?.status;
-            if (!isRecoverableStatus(status) || attempt === 2) throw error;
-            await new Promise(resolve => setTimeout(resolve, recoveryRetryDelay(attempt, 500)));
+            const retryDelayMs = isRecoverableStatus(status) && attempt < 2
+              ? resolveRecoveryRetryDelay(error, attempt, 500)
+              : null;
+            if (retryDelayMs == null) throw error;
+            await new Promise(resolve => setTimeout(resolve, retryDelayMs));
           }
         }
         if (restored) {

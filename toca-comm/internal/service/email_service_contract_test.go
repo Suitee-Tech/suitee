@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oginoino/toca/pkg/events"
+
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/sony/gobreaker"
@@ -245,5 +247,39 @@ func TestResendContract_SendVerificationCodeEmail(t *testing.T) {
 	htmlBody, _ := capturedBody["html"].(string)
 	if !strings.Contains(htmlBody, "654321") {
 		t.Fatalf("expected verification code in HTML email body")
+	}
+}
+
+func TestResendContract_PermanentVsTransientErrors(t *testing.T) {
+	t.Setenv("FRONTEND_URL", "https://app.suitee.com.br")
+	for _, tc := range []struct {
+		name      string
+		status    int
+		permanent bool
+	}{
+		{name: "validation_422_is_permanent", status: http.StatusUnprocessableEntity, permanent: true},
+		{name: "bad_request_400_is_permanent", status: http.StatusBadRequest, permanent: true},
+		{name: "forbidden_403_is_permanent", status: http.StatusForbidden, permanent: true},
+		{name: "timeout_408_is_retryable", status: http.StatusRequestTimeout, permanent: false},
+		{name: "rate_limit_429_is_retryable", status: http.StatusTooManyRequests, permanent: false},
+		{name: "server_error_500_is_retryable", status: http.StatusInternalServerError, permanent: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(`{"name":"err","message":"provider rejected"}`))
+			}))
+			defer server.Close()
+
+			svc := newResendContractService(server)
+			err := svc.SendClientInvitationEmail(context.Background(), "bad@example.com", "Teste")
+			if err == nil {
+				t.Fatalf("expected error for status %d", tc.status)
+			}
+			if got := events.IsPermanent(err); got != tc.permanent {
+				t.Fatalf("status %d: IsPermanent=%v, want %v (err=%v)", tc.status, got, tc.permanent, err)
+			}
+		})
 	}
 }

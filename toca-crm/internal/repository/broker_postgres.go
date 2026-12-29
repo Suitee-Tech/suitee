@@ -38,6 +38,32 @@ func (r *brokerPostgresRepository) Create(ctx context.Context, b *broker.Broker)
 	return r.db.QueryRowContext(ctx, query, b.ID, b.TenantID, string(metadata)).Scan(&b.CreatedAt)
 }
 
+// CreateIfMissingService inserts a broker using the service pool (BYPASSRLS)
+// for asynchronous event consumers that run without a user JWT. It is
+// idempotent and never overwrites an existing broker record.
+func (r *brokerPostgresRepository) CreateIfMissingService(ctx context.Context, b *broker.Broker) (bool, error) {
+	if r == nil || r.db == nil || r.db.ServicePool == nil {
+		return false, fmt.Errorf("service pool unavailable")
+	}
+	if strings.TrimSpace(b.TenantID) == "" || strings.TrimSpace(b.ID) == "" {
+		return false, fmt.Errorf("tenant_id and broker id are required")
+	}
+	metadata, err := json.Marshal(b)
+	if err != nil {
+		return false, fmt.Errorf("marshal broker metadata: %w", err)
+	}
+	query := `
+		INSERT INTO crm.brokers (id, tenant_id, metadata)
+		VALUES ($1, $2, $3)
+		ON CONFLICT (tenant_id, id) DO NOTHING
+	`
+	tag, err := r.db.ServicePool.Exec(ctx, query, b.ID, b.TenantID, string(metadata))
+	if err != nil {
+		return false, fmt.Errorf("insert broker if missing: %w", err)
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
 // GetByID resolve o corretor dentro do tenant informado.
 //
 // SECURITY (achado A19): filtra por `tenant_id` e falha fechado com tenant
