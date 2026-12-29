@@ -205,11 +205,15 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
   const navigate = useNavigate();
   const { leads, updateLeadStatus } = useLeadsContext();
   const { agents, registeredBrokers, syncBrokers, refreshBrokers } = useAgentsContext();
-  const realBrokers = Array.isArray(registeredBrokers)
-    ? registeredBrokers
-    : Array.isArray(agents)
-      ? agents
-      : [];
+  const realBrokers = useMemo(
+    () =>
+      Array.isArray(registeredBrokers)
+        ? registeredBrokers
+        : Array.isArray(agents)
+          ? agents
+          : [],
+    [registeredBrokers, agents],
+  );
   const { user: authUser } = useAuth();
   const { can, isLoading: permissionsLoading } = usePermissionsContext();
   const canWriteBrokers = !permissionsLoading && can("brokers:write");

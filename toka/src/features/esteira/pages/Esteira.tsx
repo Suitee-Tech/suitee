@@ -471,26 +471,30 @@ function EsteiraBoard() {
        key: "actions",
        header: "Ações",
        cell: (deal) => (
-         <div className="flex items-center justify-end gap-2" onClick={(e) => e.stopPropagation()}>
+         <div
+           role="group"
+           aria-label="Ações do negócio"
+           className="flex items-center justify-end gap-2"
+         >
            <Can permission="deals:write">
-             <Button variant="ghost" size="icon" onClick={() => handleOpenEdit(deal)} className="size-9 text-muted-foreground hover:text-primary-600 hover:bg-primary-50" aria-label="Editar Negócio" title="Editar Negócio">
+             <Button variant="ghost" size="icon" onClick={(e) => { e.stopPropagation(); handleOpenEdit(deal); }} className="size-9 text-muted-foreground hover:text-primary-600 hover:bg-primary-50" aria-label="Editar Negócio" title="Editar Negócio">
                <PenTool className="w-4 h-4" />
              </Button>
            </Can>
            <Can permission="system:view_audit_trail">
-             <Button variant="ghost" size="icon" onClick={() => setAuditDealId(deal.id)} className="size-9 text-muted-foreground hover:text-violet-600 hover:bg-violet-50" aria-label="Histórico de Alterações" title="Histórico de Alterações">
+             <Button variant="ghost" size="icon" onClick={(e) => { e.stopPropagation(); setAuditDealId(deal.id); }} className="size-9 text-muted-foreground hover:text-violet-600 hover:bg-violet-50" aria-label="Histórico de Alterações" title="Histórico de Alterações">
                <History className="w-4 h-4" />
              </Button>
            </Can>
            {deal.stage !== 'Perdido' ? (
              <Can permission="deals:write">
-               <Button variant="ghost" size="icon" onClick={() => moveDeal(deal.id, 'Perdido')} className="size-9 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft" aria-label="Marcar como Perdido" title="Marcar como Perdido">
+               <Button variant="ghost" size="icon" onClick={(e) => { e.stopPropagation(); moveDeal(deal.id, 'Perdido'); }} className="size-9 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft" aria-label="Marcar como Perdido" title="Marcar como Perdido">
                  <XCircle className="w-4 h-4" />
                </Button>
              </Can>
            ) : (
              <Can permission="deals:delete">
-               <Button variant="ghost" size="icon" onClick={() => requestDelete(deal.id)} className="size-9 text-status-critical hover:text-white hover:bg-status-critical" aria-label="Excluir Definitivamente" title="Excluir Definitivamente">
+               <Button variant="ghost" size="icon" onClick={(e) => { e.stopPropagation(); requestDelete(deal.id); }} className="size-9 text-status-critical hover:text-white hover:bg-status-critical" aria-label="Excluir Definitivamente" title="Excluir Definitivamente">
                  <XCircle className="w-4 h-4" />
                </Button>
              </Can>
@@ -526,7 +530,7 @@ function EsteiraBoard() {
      const stageInfo = ALL_STAGES.find((s) => s.id === deal.stage);
      const StageIcon = stageInfo?.icon || ArrowRightLeft;
      return (
-       <article
+       <div
          key={deal.id}
          role="button"
          tabIndex={0}
@@ -610,8 +614,9 @@ function EsteiraBoard() {
          </div>
 
          <div
+           role="group"
+           aria-label="Ações do negócio"
            className="mt-3 flex items-center justify-between gap-2 border-t border-border/60 pt-2.5"
-           onClick={(e) => e.stopPropagation()}
          >
            <span className="flex items-center gap-1 text-micro font-medium text-muted-foreground tabular-nums">
              <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -622,7 +627,8 @@ function EsteiraBoard() {
                <Button
                  variant="ghost"
                  size="icon"
-                 onClick={() => handleOpenEdit(deal)}
+                 onClick={(e) => { e.stopPropagation(); handleOpenEdit(deal); }}
+                 onKeyDown={(e) => e.stopPropagation()}
                  className="size-8 text-muted-foreground hover:text-primary hover:bg-primary/10"
                  aria-label="Editar Negócio"
                  title="Editar Negócio"
@@ -634,7 +640,8 @@ function EsteiraBoard() {
                <Button
                  variant="ghost"
                  size="icon"
-                 onClick={() => setAuditDealId(deal.id)}
+                 onClick={(e) => { e.stopPropagation(); setAuditDealId(deal.id); }}
+                 onKeyDown={(e) => e.stopPropagation()}
                  className="size-8 text-muted-foreground hover:text-foreground hover:bg-muted"
                  aria-label="Histórico de Alterações"
                  title="Histórico de Alterações"
@@ -647,7 +654,8 @@ function EsteiraBoard() {
                  <Button
                    variant="ghost"
                    size="icon"
-                   onClick={() => moveDeal(deal.id, "Perdido")}
+                   onClick={(e) => { e.stopPropagation(); moveDeal(deal.id, "Perdido"); }}
+                   onKeyDown={(e) => e.stopPropagation()}
                    className="size-8 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft"
                    aria-label="Marcar como Perdido"
                    title="Marcar como Perdido"
@@ -660,7 +668,8 @@ function EsteiraBoard() {
                  <Button
                    variant="ghost"
                    size="icon"
-                   onClick={() => requestDelete(deal.id)}
+                   onClick={(e) => { e.stopPropagation(); requestDelete(deal.id); }}
+                   onKeyDown={(e) => e.stopPropagation()}
                    className="size-8 text-status-critical hover:text-white hover:bg-status-critical"
                    aria-label="Excluir Definitivamente"
                    title="Excluir Definitivamente"
@@ -671,7 +680,7 @@ function EsteiraBoard() {
              )}
            </div>
          </div>
-       </article>
+       </div>
      );
    })
  )}

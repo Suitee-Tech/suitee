@@ -178,7 +178,6 @@ export function TwoFactorChallengeStep({
               id="mfa-recovery-input"
               type="text"
               autoComplete="one-time-code"
-              autoFocus
               spellCheck={false}
               value={recoveryCode}
               onChange={(e) => {
@@ -216,7 +215,6 @@ export function TwoFactorChallengeStep({
               inputMode="numeric"
               autoComplete="one-time-code"
               pattern={REGEXP_ONLY_DIGITS}
-              autoFocus
               value={cleanOtp}
               aria-labelledby="mfa-otp-label"
               onChange={(val) => {

@@ -133,12 +133,12 @@ describe("ContractRentalTab", () => {
     );
 
     await waitFor(() => expect(screen.getByText(/Aluguel Parcial 03\/2026/)).toBeInTheDocument());
-    expect(screen.getByText("2 mês(es) projetado(s)")).toBeInTheDocument();
+    expect(screen.getByText("2 meses projetados")).toBeInTheDocument();
     expect(screen.queryByText("Mês Cancelado")).not.toBeInTheDocument();
     expect(screen.queryByText("Mês Estornado")).not.toBeInTheDocument();
     expect(screen.getByText(/1\.700,00/)).toBeInTheDocument();
     expect(screen.getByText(/800,00/)).toBeInTheDocument();
-    expect(screen.getByText("0 paga(s) · 1 parcial(is)")).toBeInTheDocument();
+    expect(screen.getByText("0 pagas · 1 parcial")).toBeInTheDocument();
     expect(screen.getByText("Aluguel Vencido 04/2025")).toBeInTheDocument();
   });
 });

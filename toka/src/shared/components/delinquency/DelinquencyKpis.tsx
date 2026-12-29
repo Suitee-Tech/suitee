@@ -1,8 +1,8 @@
-import { AlertCircle, Phone, Shield, Gavel, TrendingUp, Clock, RefreshCw } from 'lucide-react';
+import { AlertCircle, Phone, Shield, Gavel, TrendingUp, Clock } from 'lucide-react';
 import type { DelinquencyDashboard } from '../../services/delinquency.service';
 import { Button } from '../../ui/button';
 import { MetricValue } from '../../ui/metric-value';
-import { formatCurrencyBRL } from '../../utils/format';
+import { formatCount, formatCurrencyBRL, formatDecimalBR } from '../../utils/format';
 import { formatMetric, formatPercent } from './delinquencyUi';
 
 /**
@@ -31,25 +31,25 @@ export function DelinquencyKpis({
       label: 'Total em Atraso',
       icon: AlertCircle,
       value: formatMetric(stats?.total_debt_amount, true),
-      hint: `${formatMetric(stats?.total_overdue)} cobrança(s) em atraso`,
+      hint: `${formatCount(stats?.total_overdue, 'cobrança', 'cobranças')} em atraso`,
     },
     {
       label: 'Em Cobrança',
       icon: Phone,
       value: formatMetric(collectionStats?.active),
-      hint: `${formatMetric(stats?.average_days_overdue)} dias em média`,
+      hint: `${formatDecimalBR(stats?.average_days_overdue)} dias em média`,
     },
     {
       label: 'Garantias Acionadas',
       icon: Shield,
       value: formatMetric(collectionStats?.guarantee_activated),
-      hint: `${formatMetric(collectionStats?.negotiated)} negociado(s)`,
+      hint: formatCount(collectionStats?.negotiated, 'negociado', 'negociados'),
     },
     {
       label: 'Processos Judiciais',
       icon: Gavel,
       value: formatMetric(collectionStats?.judicial),
-      hint: `${formatMetric(collectionStats?.resolved)} resolvido(s)`,
+      hint: formatCount(collectionStats?.resolved, 'resolvido', 'resolvidos'),
     },
   ];
 
@@ -63,16 +63,16 @@ export function DelinquencyKpis({
             {stats ? ` · Ticket médio ${formatCurrencyBRL(stats.average_debt_amount)}` : ''}
           </span>
         </div>
-        <div className="flex items-center gap-2">
-          {error && (
+        {error && (
+          <div className="flex items-center gap-2">
             <span className="text-sm text-status-critical" role="status">
               {error}
             </span>
-          )}
-          <Button variant="outline" size="sm" onClick={onReload} loading={loading} loadingText="Atualizando...">
-            <RefreshCw className="w-4 h-4" /> Atualizar indicadores
-          </Button>
-        </div>
+            <Button variant="outline" size="sm" onClick={onReload} loading={loading}>
+              Tentar novamente
+            </Button>
+          </div>
+        )}
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">

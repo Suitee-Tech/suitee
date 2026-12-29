@@ -44,7 +44,7 @@ import { InspectionDiffDialog } from "./inspection/InspectionDiffDialog";
 import { maintenanceService, type MaintenanceTicket } from "../services/maintenance.service";
 import { EmptyState } from "../ui/EmptyState";
 import { Button } from "../ui/button";
-import { formatCompetencia, formatISODateBR } from "../utils/format";
+import { formatCompetencia, formatCount, formatISODateBR } from "../utils/format";
 import { chargeDueLabel, CHARGE_DUE_TONE_CLASS } from "../utils/chargeDueLabel";
 import { normalizeChargeStatus } from "../utils/charge";
 import { summarizeContractPlan } from "../lib/finance/contractPlan";
@@ -345,7 +345,7 @@ function PrevisibilidadeSection({
         <SummaryCard
           label="A receber"
           value={formatCurrency(planTotals.open)}
-          subtitle={`${openCount} cobrança(s) em aberto`}
+          subtitle={`${formatCount(openCount, "cobrança", "cobranças")} em aberto`}
           tone="warning"
         />
         <SummaryCard
@@ -353,8 +353,8 @@ function PrevisibilidadeSection({
           value={formatCurrency(planTotals.received)}
           subtitle={
             partialPaidCount > 0
-              ? `${fullPaidCount} paga(s) · ${partialPaidCount} parcial(is)`
-              : `${fullPaidCount} cobrança(s) paga(s)`
+              ? `${formatCount(fullPaidCount, "paga", "pagas")} · ${formatCount(partialPaidCount, "parcial", "parciais")}`
+              : `${formatCount(fullPaidCount, "cobrança paga", "cobranças pagas")}`
           }
           tone="ok"
         />
@@ -372,7 +372,7 @@ function PrevisibilidadeSection({
             <Calendar className="w-5 h-5 text-primary-600" />
             Calendário de cobranças
           </h3>
-          <span className="text-xs text-muted-foreground">{monthlySummary.length} mês(es) projetado(s)</span>
+          <span className="text-xs text-muted-foreground">{formatCount(monthlySummary.length, "mês projetado", "meses projetados")}</span>
         </div>
         {loading ? (
           <div className="p-8 flex items-center justify-center text-muted-foreground">
@@ -411,7 +411,7 @@ function PrevisibilidadeSection({
                 >
                   <p className="text-xs text-muted-foreground">{formatCompetencia(m.month)}</p>
                   <p className="text-sm font-bold text-foreground">{formatCurrency(m.total)}</p>
-                  <p className="text-xs text-muted-foreground mt-1">{m.charges.length} cobrança(s)</p>
+                  <p className="text-xs text-muted-foreground mt-1">{formatCount(m.charges.length, "cobrança", "cobranças")}</p>
                 </div>
               );
             })}

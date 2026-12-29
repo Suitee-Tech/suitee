@@ -15,11 +15,9 @@ import {
  Info,
  MoreHorizontal,
  Pencil,
- Plus,
  Receipt,
  Search,
  Send,
- Settings,
  Wallet,
  XCircle,
  Zap,
@@ -105,11 +103,11 @@ export function CobrancasSection({
  cobrancaStatusFilter,
  cobrancaStatusOpen,
  filtersDispatch,
- navigate,
+ navigate: _navigate,
  onRegisterPayment,
  setSelectedTransaction,
  setEditing,
- setShowNovaCobranca,
+ setShowNovaCobranca: _setShowNovaCobranca,
  setSelectedChargeId,
  setExportConfig,
  setAudit,
@@ -223,90 +221,95 @@ export function CobrancasSection({
  { label: "Em Atraso", value: formatCurrency(lateTotal), icon: AlertCircle, tone: "critical" as const },
  ];
 
- const renderRowActions = (tx: typeof transactionsList[number], align: "end" | "wrap" = "end") => (
-  <div className={clsx("flex flex-wrap items-center gap-2 relative", align === "end" ? "justify-end" : "justify-start sm:justify-end")}>
-  {tx._includedInTotals && (tx.status === 'Pendente' || tx.status === 'Parcial') && (
-  <Button
-  variant="outline"
-  size="sm"
-  className="text-status-ok hover:text-status-ok hover:bg-status-ok-soft border-status-ok/20"
-  onClick={() => {
-  // Baixa é formulário (valor/destinos ou método + data + comprovante),
-  // resolvida pelo mesmo handler do detalhe do lançamento: cobrança abre a
-  // baixa de cobrança e as demais origens, a baixa padronizada de lançamento.
-  onRegisterPayment(tx, tx._pendingAmount + tx._lateAmount);
-  }}
-  >
-  <CheckCircle2 className="w-3.5 h-3.5" /> Baixar
-  </Button>
-  )}
-  {tx._source === 'transaction' && (
-  <Button
-  variant="ghost"
-  size="sm"
-  onClick={() => {
-  const originalTx = transactions.find(t => t.id === tx.id);
-  if (originalTx) setEditing({ tx: originalTx, mode: 'cobranca' });
-  }}
-  className="text-muted-foreground hover:text-primary-600 hover:bg-primary-50"
-  >
-  <Pencil className="w-3.5 h-3.5" /> Editar
-  </Button>
-  )}
-  <Button
-    variant="ghost"
-    size="sm"
-    onClick={() => {
-      // Para charges, abre o drawer especializado (audit/line items/ações
-      // condicionais por status). Caso contrário, mantém o painel legado
-      // de Transaction, que ainda atende outras origens.
-      if (tx._source === 'charge' && tx._chargeId) {
-        setSelectedChargeId(tx._chargeId as string);
-      } else {
-        setSelectedTransaction(tx);
-      }
-    }}
-    className="text-muted-foreground hover:text-primary-600 hover:bg-primary-50"
-  >
-    <Eye className="w-4 h-4" /> Detalhes
-  </Button>
-  {tx._source === 'charge' && tx._chargeId && (() => {
-    const liveCharge = charges.find((c: Charge) => c.id === tx._chargeId);
-    if (!liveCharge) return null;
-    const acts = availableChargeActions(liveCharge.status);
-    if (acts.length === 0) return null;
-    return (
+ const renderRowActions = (tx: typeof transactionsList[number], align: "end" | "wrap" = "end") => {
+  const canSettle = tx._includedInTotals && (tx.status === 'Pendente' || tx.status === 'Parcial');
+  const openDetails = () => {
+    if (tx._source === 'charge' && tx._chargeId) {
+      setSelectedChargeId(tx._chargeId as string);
+    } else {
+      setSelectedTransaction(tx);
+    }
+  };
+  const liveCharge = tx._source === 'charge' && tx._chargeId
+    ? charges.find((c: Charge) => c.id === tx._chargeId)
+    : undefined;
+  const chargeActs = liveCharge ? availableChargeActions(liveCharge.status) : [];
+  const originalTx = tx._source === 'transaction'
+    ? transactions.find(t => t.id === tx.id)
+    : undefined;
+
+  return (
+    <div
+      className={clsx(
+        "flex items-center gap-1.5 relative",
+        align === "end" ? "flex-nowrap justify-end whitespace-nowrap shrink-0" : "flex-wrap justify-start sm:justify-end",
+      )}
+    >
+      {canSettle ? (
+        <Button
+          variant="outline"
+          size="sm"
+          className="text-status-ok hover:text-status-ok hover:bg-status-ok-soft border-status-ok/20 whitespace-nowrap shrink-0"
+          onClick={() => {
+            onRegisterPayment(tx, tx._pendingAmount + tx._lateAmount);
+          }}
+        >
+          <CheckCircle2 className="w-3.5 h-3.5" /> Baixar
+        </Button>
+      ) : (
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={openDetails}
+          className="text-muted-foreground hover:text-primary-600 hover:bg-primary-50 whitespace-nowrap shrink-0"
+        >
+          <Eye className="w-4 h-4" /> Detalhes
+        </Button>
+      )}
       <DropdownMenu>
         <DropdownMenuTrigger
           type="button"
-          className="inline-flex items-center justify-center h-8 w-8 rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+          className="inline-flex shrink-0 items-center justify-center h-8 w-8 rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
           aria-label="Mais ações"
           title="Mais ações"
         >
           <MoreHorizontal className="w-4 h-4" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-52">
-          {acts.includes('pay') && (
+          {canSettle && (
+            <DropdownMenuItem onSelect={openDetails}>
+              <Eye className="w-4 h-4 mr-2" /> Detalhes
+            </DropdownMenuItem>
+          )}
+          {originalTx && (
+            <DropdownMenuItem onSelect={() => setEditing({ tx: originalTx, mode: 'cobranca' })}>
+              <Pencil className="w-4 h-4 mr-2" /> Editar
+            </DropdownMenuItem>
+          )}
+          {liveCharge && chargeActs.includes('pay') && (
             <DropdownMenuItem onSelect={() => handleChargeAction('pay', liveCharge)}>
               <DollarSign className="w-4 h-4 mr-2" /> Marcar Pago
             </DropdownMenuItem>
           )}
-          {acts.includes('edit') && (
+          {liveCharge && chargeActs.includes('edit') && (
             <DropdownMenuItem onSelect={() => handleChargeAction('edit', liveCharge)}>
               <Pencil className="w-4 h-4 mr-2" /> Editar
             </DropdownMenuItem>
           )}
-          {acts.includes('notify') && (
+          {liveCharge && chargeActs.includes('notify') && (
             <DropdownMenuItem onSelect={() => handleChargeAction('notify', liveCharge)}>
               <Send className="w-4 h-4 mr-2" /> Notificar
             </DropdownMenuItem>
           )}
-          {acts.includes('receipt') && (
+          {liveCharge && chargeActs.includes('receipt') && (
             <DropdownMenuItem onSelect={() => handleChargeAction('receipt', liveCharge)}>
               <Receipt className="w-4 h-4 mr-2" /> Recibo
             </DropdownMenuItem>
           )}
-          {acts.includes('cancel') && (
+          <DropdownMenuItem onSelect={() => setAudit({ entityId: tx.id, label: tx.desc })}>
+            <History className="w-4 h-4 mr-2" /> Histórico de alterações
+          </DropdownMenuItem>
+          {liveCharge && chargeActs.includes('cancel') && (
             <>
               <DropdownMenuSeparator />
               <DropdownMenuItem
@@ -319,20 +322,9 @@ export function CobrancasSection({
           )}
         </DropdownMenuContent>
       </DropdownMenu>
-    );
-  })()}
-  <Button
-  variant="ghost"
-  size="icon"
-  onClick={() => setAudit({ entityId: tx.id, label: tx.desc })}
-  className="size-8 text-muted-foreground"
-  aria-label="Histórico de alterações"
-  title="Histórico de alterações"
-  >
-  <History className="w-3.5 h-3.5" />
-  </Button>
-  </div>
- );
+    </div>
+  );
+ };
 
  return (
  <div className="space-y-6 animate-in fade-in duration-300">
@@ -341,89 +333,14 @@ export function CobrancasSection({
    <Info className="mt-0.5 h-4 w-4 shrink-0 text-status-info" />
    <div>
     {reconciliation.consolidatedTransactionIDs.length > 0 && (
-     <p><strong className="text-foreground">{reconciliation.consolidatedTransactionIDs.length}</strong> projeção(ões) vinculada(s) foram consolidadas na cobrança canônica e não entram novamente nos totais.</p>
+     <p><strong className="text-foreground">{reconciliation.consolidatedTransactionIDs.length}</strong> {reconciliation.consolidatedTransactionIDs.length === 1 ? 'projeção vinculada foi consolidada' : 'projeções vinculadas foram consolidadas'} na cobrança canônica e não {reconciliation.consolidatedTransactionIDs.length === 1 ? 'entra' : 'entram'} novamente nos totais.</p>
     )}
     {reconciliation.unresolvedProjectionIDs.length > 0 && (
-     <p><strong className="text-foreground">{reconciliation.unresolvedProjectionIDs.length}</strong> documento(s) aparecem como <strong className="text-foreground">A apurar</strong> e ficam fora do total consolidado até a cobrança vinculada estar disponível.</p>
+     <p><strong className="text-foreground">{reconciliation.unresolvedProjectionIDs.length}</strong> {reconciliation.unresolvedProjectionIDs.length === 1 ? 'documento aparece' : 'documentos aparecem'} como <strong className="text-foreground">A apurar</strong> e {reconciliation.unresolvedProjectionIDs.length === 1 ? 'fica' : 'ficam'} fora do total consolidado até a cobrança vinculada estar disponível.</p>
     )}
    </div>
   </div>
  )}
-
- <div className="flex flex-wrap items-center justify-between gap-3">
-  <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-   <Info className="w-4 h-4 shrink-0 text-primary-600" aria-hidden="true" />
-   <span>Cobranças de locação, venda e manutenções unificadas em uma única fila de recebimento.</span>
-  </div>
-  <div className="flex flex-wrap items-center gap-2">
-            <Can permission="finance:export">
-              <Button
- variant="outline"
- size="sm"
- onClick={() => setExportConfig({
- title: "Relatório de Cobranças e Transações",
- subtitle: "Módulo Financeiro — Suíte",
- filterDescription: [cobrancaSearch && `Busca: "${cobrancaSearch}"`, cobrancaStatusFilter !== 'Todos' && `Status: ${cobrancaStatusFilter}`, activeTab !== 'todas' && 'Apenas Manutenções'].filter(Boolean).join(' | ') || undefined,
- columns: [
- { key: 'id', label: 'ID' },
- { key: 'pessoa', label: 'Pessoa / Contrato' },
- { key: 'imovel', label: 'Imóvel' },
- { key: 'categoria', label: 'Categoria' },
- { key: 'desc', label: 'Descrição' },
- { key: 'valor', label: 'Valor (R$)', align: 'right', format: (v: number) => formatCurrency(v) },
- { key: 'data', label: 'Vencimento' },
- { key: 'recebidoEm', label: 'Recebido em' },
- { key: 'status', label: 'Status' },
- ],
- data: filteredList,
- dateKey: 'data',
- summaryRows: [
- { label: 'Total', value: formatCurrency(allTotal) },
- { label: 'Pagas', value: formatCurrency(paidTotal), color: '#059669' },
- { label: 'Pendentes', value: formatCurrency(pendingTotal), color: '#d97706' },
- { label: 'Em Atraso', value: formatCurrency(lateTotal), color: '#e11d48' },
- ],
- recalcSummary: (d) => {
- const trusted = d.filter((t: any) => t._includedInTotals !== false);
- const paid = trusted.reduce((a: number, c: any) => a + (c._paidAmount || 0), 0);
- const pending = trusted.reduce((a: number, c: any) => a + (c._pendingAmount || 0), 0);
- const late = trusted.reduce((a: number, c: any) => a + (c._lateAmount || 0), 0);
- return [
- { label: 'Total', value: formatCurrency(paid + pending + late) },
- { label: 'Pagas', value: formatCurrency(paid), color: '#059669' },
- { label: 'Pendentes', value: formatCurrency(pending), color: '#d97706' },
- { label: 'Em Atraso', value: formatCurrency(late), color: '#e11d48' },
- ];
- },
- })}
-              >
-                <Download className="w-4 h-4" /> Exportar
-              </Button>
-            </Can>
-            <Can permission="system:view_audit_trail">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setAudit({ entityId: '__all__', label: 'Todas as Transacoes' })}
-              >
-                <History className="w-4 h-4" /> Histórico
-              </Button>
-            </Can>
-            <Can permission="charges:write">
-              <Button variant="outline" size="sm" onClick={() => navigate('/financeiro/regua')}>
-                <Settings className="w-4 h-4" /> Régua
-              </Button>
-            </Can>
-            <Can permission="finance:write">
-              <Button
-                size="sm"
-                onClick={() => setShowNovaCobranca(true)}
-              >
-                <Plus className="w-4 h-4" /> Nova Cobrança
-              </Button>
-            </Can>
-          </div>
- </div>
 
  {!focusMode && (
   <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -483,6 +400,51 @@ export function CobrancasSection({
  className="w-full pl-9 pr-4 py-2 border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
  />
  </div>
+ <Can permission="finance:export">
+ <Button
+ variant="outline"
+ size="sm"
+ className="shrink-0 whitespace-nowrap"
+ onClick={() => setExportConfig({
+ title: "Relatório de Cobranças e Transações",
+ subtitle: "Módulo Financeiro — Suitee",
+ filterDescription: [cobrancaSearch && `Busca: "${cobrancaSearch}"`, cobrancaStatusFilter !== 'Todos' && `Status: ${cobrancaStatusFilter}`, activeTab !== 'todas' && 'Apenas Manutenções'].filter(Boolean).join(' | ') || undefined,
+ columns: [
+ { key: 'id', label: 'ID' },
+ { key: 'pessoa', label: 'Pessoa / Contrato' },
+ { key: 'imovel', label: 'Imóvel' },
+ { key: 'categoria', label: 'Categoria' },
+ { key: 'desc', label: 'Descrição' },
+ { key: 'valor', label: 'Valor (R$)', align: 'right', format: (v: number) => formatCurrency(v) },
+ { key: 'data', label: 'Vencimento' },
+ { key: 'recebidoEm', label: 'Recebido em' },
+ { key: 'status', label: 'Status' },
+ ],
+ data: filteredList,
+ dateKey: 'data',
+ summaryRows: [
+ { label: 'Total', value: formatCurrency(allTotal) },
+ { label: 'Pagas', value: formatCurrency(paidTotal), color: '#059669' },
+ { label: 'Pendentes', value: formatCurrency(pendingTotal), color: '#d97706' },
+ { label: 'Em Atraso', value: formatCurrency(lateTotal), color: '#e11d48' },
+ ],
+ recalcSummary: (d) => {
+ const trusted = d.filter((t: any) => t._includedInTotals !== false);
+ const paid = trusted.reduce((a: number, c: any) => a + (c._paidAmount || 0), 0);
+ const pending = trusted.reduce((a: number, c: any) => a + (c._pendingAmount || 0), 0);
+ const late = trusted.reduce((a: number, c: any) => a + (c._lateAmount || 0), 0);
+ return [
+ { label: 'Total', value: formatCurrency(paid + pending + late) },
+ { label: 'Pagas', value: formatCurrency(paid), color: '#059669' },
+ { label: 'Pendentes', value: formatCurrency(pending), color: '#d97706' },
+ { label: 'Em Atraso', value: formatCurrency(late), color: '#e11d48' },
+ ];
+ },
+ })}
+ >
+ <Download className="w-4 h-4" /> Exportar
+ </Button>
+ </Can>
  <span className="text-xs text-muted-foreground whitespace-nowrap self-end sm:self-auto">{filteredList.length} de {transactionsList.length} movimentações</span>
  </div>
  </div>

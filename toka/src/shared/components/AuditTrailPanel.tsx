@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { downloadCsv } from "../utils/csvExport";
-import { formatDateISOBRT } from "../utils/format";
+import { formatCount, formatDateISOBRT } from "../utils/format";
+import { getPrintPalette } from "../lib/printTheme";
 import { printHtml } from "../utils/printDocument";
 import { escapeCsvCell, escapeHtml } from "../utils/sanitizeHtmlUrl";
 import { useQuery } from "@tanstack/react-query";
@@ -269,6 +270,7 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose, ge
   };
 
   const handleExportPDF = () => {
+    const palette = getPrintPalette();
     const now = new Date();
     const dateStr = now.toLocaleDateString("pt-BR", { day: "2-digit", month: "long", year: "numeric" });
     const timeStr = now.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
@@ -287,13 +289,13 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose, ge
           })
           .join("; ");
 
-        return `<tr style="background:${i % 2 === 0 ? "#fff" : "#f8fafc"};">
-<td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size:11px;white-space:nowrap;">${escapeHtml(ts.date)}<br/><span style="color:#94a3b8;">${escapeHtml(ts.time)}</span></td>
-<td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size:11px;">${escapeHtml(entry.user)}</td>
-<td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size:11px;">${escapeHtml(entityTypeLabel)}</td>
-<td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size:11px;font-weight:600;">${escapeHtml(entry.entityId)}</td>
-<td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size:11px;">${escapeHtml(actionLabel)}</td>
-<td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size:11px;max-width:280px;word-break:break-word;">${escapeHtml(changesText)}</td>
+        return `<tr style="background:${i % 2 === 0 ? palette.white : palette.surface};">
+<td style="padding:8px 12px;border-bottom:1px solid ${palette.border};font-size:11px;white-space:nowrap;">${escapeHtml(ts.date)}<br/><span style="color:${palette.subtle};">${escapeHtml(ts.time)}</span></td>
+<td style="padding:8px 12px;border-bottom:1px solid ${palette.border};font-size:11px;">${escapeHtml(entry.user)}</td>
+<td style="padding:8px 12px;border-bottom:1px solid ${palette.border};font-size:11px;">${escapeHtml(entityTypeLabel)}</td>
+<td style="padding:8px 12px;border-bottom:1px solid ${palette.border};font-size:11px;font-weight:600;">${escapeHtml(entry.entityId)}</td>
+<td style="padding:8px 12px;border-bottom:1px solid ${palette.border};font-size:11px;">${escapeHtml(actionLabel)}</td>
+<td style="padding:8px 12px;border-bottom:1px solid ${palette.border};font-size:11px;max-width:280px;word-break:break-word;">${escapeHtml(changesText)}</td>
 </tr>`;
       })
       .join("");
@@ -312,32 +314,32 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose, ge
 
     const html = `<!DOCTYPE html><html><head><meta charset="utf-8"/><title>${escapeHtml(titleText)}</title>
 <style>@media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } @page { size: landscape; margin: 12mm; } }</style>
-</head><body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0f172a;max-width:1100px;margin:0 auto;padding:32px;">
-<div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:24px;">
+</head><body style="font-family:'Figtree',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:${palette.ink};max-width:1100px;margin:0 auto;padding:32px;">
+<div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:24px;border-bottom:2px solid ${palette.primary};padding-bottom:16px;">
 <div>
 <h1 style="font-size:22px;font-weight:700;margin:0;">${escapeHtml(titleText)}</h1>
-<p style="font-size:12px;color:#64748b;margin:4px 0 0;">Gerado em ${escapeHtml(dateStr)} as ${escapeHtml(timeStr)} | ${filteredEntries.length} registro(s)${filterText ? ` | ${escapeHtml(filterText)}` : ""}</p>
+<p style="font-size:12px;color:${palette.muted};margin:4px 0 0;">Gerado em ${escapeHtml(dateStr)} às ${escapeHtml(timeStr)} | ${formatCount(filteredEntries.length, "registro", "registros")}${filterText ? ` | ${escapeHtml(filterText)}` : ""}</p>
 </div>
 <div style="text-align:right;">
-<p style="font-size:14px;font-weight:700;color:#0f172a;margin:0;">suitee</p>
-<p style="font-size:10px;color:#94a3b8;margin:2px 0 0;">Trilha de auditoria</p>
+<p style="font-size:14px;font-weight:700;color:${palette.primary};margin:0;">Suitee</p>
+<p style="font-size:10px;color:${palette.subtle};margin:2px 0 0;">Trilha de auditoria</p>
 </div>
 </div>
-<table style="width:100%;border-collapse:collapse;border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;">
+<table style="width:100%;border-collapse:collapse;border:1px solid ${palette.border};border-radius:8px;overflow:hidden;">
 <thead>
-<tr style="background:#f1f5f9;">
-<th style="padding:10px 12px;text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:0.5px;color:#64748b;border-bottom:2px solid #e2e8f0;">Data/Hora</th>
-<th style="padding:10px 12px;text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:0.5px;color:#64748b;border-bottom:2px solid #e2e8f0;">Usuário</th>
-<th style="padding:10px 12px;text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:0.5px;color:#64748b;border-bottom:2px solid #e2e8f0;">Entidade</th>
-<th style="padding:10px 12px;text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:0.5px;color:#64748b;border-bottom:2px solid #e2e8f0;">ID</th>
-<th style="padding:10px 12px;text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:0.5px;color:#64748b;border-bottom:2px solid #e2e8f0;">Ação</th>
-<th style="padding:10px 12px;text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:0.5px;color:#64748b;border-bottom:2px solid #e2e8f0;">Alterações</th>
+<tr style="background:${palette.surfaceHeader};">
+<th style="padding:10px 12px;text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:0.5px;color:${palette.muted};border-bottom:2px solid ${palette.border};">Data/Hora</th>
+<th style="padding:10px 12px;text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:0.5px;color:${palette.muted};border-bottom:2px solid ${palette.border};">Usuário</th>
+<th style="padding:10px 12px;text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:0.5px;color:${palette.muted};border-bottom:2px solid ${palette.border};">Entidade</th>
+<th style="padding:10px 12px;text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:0.5px;color:${palette.muted};border-bottom:2px solid ${palette.border};">ID</th>
+<th style="padding:10px 12px;text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:0.5px;color:${palette.muted};border-bottom:2px solid ${palette.border};">Ação</th>
+<th style="padding:10px 12px;text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:0.5px;color:${palette.muted};border-bottom:2px solid ${palette.border};">Alterações</th>
 </tr>
 </thead>
 <tbody>${tableRows}</tbody>
 </table>
-<div style="margin-top:24px;text-align:center;font-size:10px;color:#94a3b8;">
-Documento gerado automaticamente pelo suitee - Trilha de auditoria
+<div style="margin-top:24px;text-align:center;font-size:10px;color:${palette.subtle};">
+Documento gerado automaticamente pelo Suitee - Trilha de auditoria
 </div>
 </body></html>`;
 
@@ -359,7 +361,9 @@ Documento gerado automaticamente pelo suitee - Trilha de auditoria
             <div>
               <h2 className="text-lg font-bold text-foreground">Histórico de Alterações</h2>
               <p className="text-xs text-muted-foreground mt-0.5">
-                {entityId ? `${entityLabel || entityId} - ${filteredEntries.length} registro(s)` : `${filteredEntries.length} registro(s) no sistema`}
+                {entityId
+                  ? `${entityLabel || entityId} - ${formatCount(filteredEntries.length, "registro", "registros")}`
+                  : `${formatCount(filteredEntries.length, "registro", "registros")} no sistema`}
               </p>
             </div>
           </div>
@@ -701,7 +705,7 @@ Documento gerado automaticamente pelo suitee - Trilha de auditoria
           >
             <FileTextIcon className="w-3.5 h-3.5" /> PDF
           </Button>
-          <span className="text-caption text-muted-foreground ml-1">{filteredEntries.length} registro(s)</span>
+          <span className="text-caption text-muted-foreground ml-1">{formatCount(filteredEntries.length, "registro", "registros")}</span>
         </div>
         <Button variant="outline" onClick={onClose}>
           Fechar

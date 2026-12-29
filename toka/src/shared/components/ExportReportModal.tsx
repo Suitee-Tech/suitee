@@ -79,12 +79,16 @@ function generateCSV(config: ExportConfig): string {
   return BOM + lines.join("\r\n");
 }
 
+import { getPrintPalette } from "../lib/printTheme";
+import { formatCount } from "../utils/format";
+
 function safeAlign(align?: string): "left" | "center" | "right" {
   if (align === "center" || align === "right") return align;
   return "left";
 }
 
 function generatePDFHTML(config: ExportConfig): string {
+  const palette = getPrintPalette();
   const now = new Date();
   const dateStr = now.toLocaleDateString("pt-BR", { day: "2-digit", month: "long", year: "numeric" });
   const timeStr = now.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
@@ -95,9 +99,9 @@ function generatePDFHTML(config: ExportConfig): string {
 ${config.summaryRows
   .map(
     (sr) => `
-<div style="flex:1;min-width:140px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 16px;">
-<div style="font-size:11px;color:#64748b;margin-bottom:4px;">${escapeHtml(sr.label)}</div>
-<div style="font-size:18px;font-weight:700;color:${safeCssColor(sr.color, "#0f172a")};">${escapeHtml(sr.value)}</div>
+<div style="flex:1;min-width:140px;background:${palette.surface};border:1px solid ${palette.border};border-radius:8px;padding:12px 16px;">
+<div style="font-size:11px;color:${palette.muted};margin-bottom:4px;">${escapeHtml(sr.label)}</div>
+<div style="font-size:18px;font-weight:700;color:${safeCssColor(sr.color, palette.ink)};">${escapeHtml(sr.value)}</div>
 </div>
 `,
   )
@@ -108,11 +112,11 @@ ${config.summaryRows
   const tableRows = config.data
     .map(
       (row, i) => `
-<tr style="background:${i % 2 === 0 ? "#fff" : "#f8fafc"};">
+<tr style="background:${i % 2 === 0 ? palette.white : palette.surface};">
 ${config.columns
   .map(
     (col) => `
-<td style="padding:8px 12px;font-size:12px;color:#334155;text-align:${safeAlign(col.align)};border-bottom:1px solid #f1f5f9;">
+<td style="padding:8px 12px;font-size:12px;color:${palette.body};text-align:${safeAlign(col.align)};border-bottom:1px solid ${palette.divider};">
 ${escapeHtml(formatCellValue(col, row))}
 </td>
 `,
@@ -131,7 +135,7 @@ ${escapeHtml(formatCellValue(col, row))}
 <style>
 @page { margin: 20mm 15mm; size: A4 landscape; }
 * { margin: 0; padding: 0; box-sizing: border-box; }
-body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; color: #0f172a; padding: 0; }
+body { font-family: 'Figtree', system-ui, -apple-system, sans-serif; color: ${palette.ink}; padding: 0; }
 @media print {
 body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .no-print { display: none !important; }
@@ -140,28 +144,28 @@ body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 </head>
 <body>
 <div style="max-width:1100px;margin:0 auto;padding:32px 0;">
-<div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:24px;padding-bottom:16px;border-bottom:2px solid #4f46e5;">
+<div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:24px;padding-bottom:16px;border-bottom:2px solid ${palette.primary};">
 <div>
-<div style="font-size:10px;font-weight:700;color:#4f46e5;letter-spacing:1.5px;text-transform:uppercase;margin-bottom:4px;">suitee Imobiliario</div>
-<h1 style="font-size:22px;font-weight:800;color:#0f172a;margin-bottom:4px;">${escapeHtml(config.title)}</h1>
-${config.subtitle ? `<p style="font-size:12px;color:#64748b;">${escapeHtml(config.subtitle)}</p>` : ""}
-${config.filterDescription ? `<p style="font-size:11px;color:#94a3b8;margin-top:4px;">Filtros: ${escapeHtml(config.filterDescription)}</p>` : ""}
+<div style="font-size:10px;font-weight:700;color:${palette.primary};letter-spacing:1.5px;text-transform:uppercase;margin-bottom:4px;">Suitee Imobiliário</div>
+<h1 style="font-size:22px;font-weight:800;color:${palette.ink};margin-bottom:4px;">${escapeHtml(config.title)}</h1>
+${config.subtitle ? `<p style="font-size:12px;color:${palette.muted};">${escapeHtml(config.subtitle)}</p>` : ""}
+${config.filterDescription ? `<p style="font-size:11px;color:${palette.subtle};margin-top:4px;">Filtros: ${escapeHtml(config.filterDescription)}</p>` : ""}
 </div>
 <div style="text-align:right;">
-<div style="font-size:11px;color:#64748b;">Gerado em</div>
-<div style="font-size:13px;font-weight:600;color:#334155;">${escapeHtml(dateStr)}</div>
-<div style="font-size:11px;color:#94a3b8;">${escapeHtml(timeStr)}</div>
+<div style="font-size:11px;color:${palette.muted};">Gerado em</div>
+<div style="font-size:13px;font-weight:600;color:${palette.body};">${escapeHtml(dateStr)}</div>
+<div style="font-size:11px;color:${palette.subtle};">${escapeHtml(timeStr)}</div>
 </div>
 </div>
 ${summaryHTML}
-<div style="margin-top:24px;border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;">
+<div style="margin-top:24px;border:1px solid ${palette.border};border-radius:8px;overflow:hidden;">
 <table style="width:100%;border-collapse:collapse;">
 <thead>
-<tr style="background:#f1f5f9;">
+<tr style="background:${palette.surfaceHeader};">
 ${config.columns
   .map(
     (col) => `
-<th style="padding:10px 12px;font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.5px;text-align:${safeAlign(col.align)};border-bottom:2px solid #e2e8f0;">
+<th style="padding:10px 12px;font-size:10px;font-weight:700;color:${palette.muted};text-transform:uppercase;letter-spacing:0.5px;text-align:${safeAlign(col.align)};border-bottom:2px solid ${palette.border};">
 ${escapeHtml(col.label)}
 </th>
 `,
@@ -174,12 +178,12 @@ ${tableRows}
 </tbody>
 </table>
 </div>
-<div style="margin-top:24px;padding-top:12px;border-top:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center;">
-<div style="font-size:10px;color:#94a3b8;">Total de registros: ${config.data.length}</div>
-<div style="font-size:10px;color:#94a3b8;">Documento gerado automaticamente pelo suitee - ${escapeHtml(dateStr)}</div>
+<div style="margin-top:24px;padding-top:12px;border-top:1px solid ${palette.border};display:flex;justify-content:space-between;align-items:center;">
+<div style="font-size:10px;color:${palette.subtle};">Total: ${formatCount(config.data.length, "registro", "registros")}</div>
+<div style="font-size:10px;color:${palette.subtle};">Documento gerado automaticamente pelo Suitee - ${escapeHtml(dateStr)}</div>
 </div>
 <div class="no-print" style="margin-top:32px;text-align:center;">
-<button onclick="window.print()" style="padding:12px 32px;background:#4f46e5;color:white;border:none;border-radius:8px;font-size:14px;font-weight:700;cursor:pointer;">
+<button onclick="window.print()" style="padding:12px 32px;background:${palette.primary};color:${palette.white};border:none;border-radius:8px;font-size:14px;font-weight:700;cursor:pointer;">
 Imprimir / Salvar como PDF
 </button>
 </div>

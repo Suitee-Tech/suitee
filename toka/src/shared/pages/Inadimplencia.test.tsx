@@ -356,7 +356,7 @@ describe('Gestão de inadimplência', () => {
 
     expect(dialog).toHaveTextContent('2x a cada 30 dia(s)');
     expect(dialog).toHaveTextContent('cobrança charge-3');
-    expect(dialog).toHaveTextContent(/2 cobrança\(s\) originais deste caso foram canceladas/);
+    expect(dialog).toHaveTextContent(/2 cobranças originais deste caso foram canceladas/);
     // O formulário de criação não aparece: o caso já tem acordo.
     expect(within(dialog).queryByLabelText('Valor Total do Acordo *')).not.toBeInTheDocument();
 
@@ -669,7 +669,7 @@ describe('cobranças vencidas sem caso aberto (efeito do processamento)', () => 
     // O efeito do processamento tem de aparecer: a lista de cobranças vencidas
     // é recarregada junto com casos e indicadores.
     await waitFor(() => expect(mocks.getOverdue).toHaveBeenCalledTimes(2));
-    expect(mocks.success).toHaveBeenCalledWith(expect.stringContaining('1 cobrança(s) revertida(s) para pendente'));
+    expect(mocks.success).toHaveBeenCalledWith(expect.stringContaining('1 cobrança revertida para pendente'));
   });
 
   it('esconde a faixa sem charges:read e não chama o endpoint de cobranças', async () => {

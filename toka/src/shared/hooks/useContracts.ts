@@ -11,7 +11,7 @@ import {
   type RepairRentalAllocationsEligibility,
 } from "../services/charge.service";
 import { unwrapApiData } from "../services/api";
-import { formatCurrencyBRL } from "../utils/format";
+import { formatCount, formatCurrencyBRL } from "../utils/format";
 import { transferService, type CreateTransferDTO } from "../services/transfer.service";
 import { rentalChargeConfigService, type SyncBundledBillsResult } from "../services/rentalChargeConfig.service";
 import {
@@ -350,10 +350,10 @@ export function useSyncBundledBillsMutation(contractId: string | null | undefine
       qc.invalidateQueries({ queryKey: lancamentosKeys.transfers(tenantId) });
 
       const changes: string[] = [];
-      if (res.pending_charges_updated > 0) changes.push(`${res.pending_charges_updated} cobrança(s) em aberto atualizada(s)`);
-      if (res.paid_charges_reclassified > 0) changes.push(`${res.paid_charges_reclassified} cobrança(s) paga(s) reclassificada(s)`);
-      if (res.managed_bills_created > 0) changes.push(`${res.managed_bills_created} conta(s) administrada(s) criada(s)`);
-      if (res.managed_bills_cancelled > 0) changes.push(`${res.managed_bills_cancelled} conta(s) cancelada(s)`);
+      if (res.pending_charges_updated > 0) changes.push(formatCount(res.pending_charges_updated, "cobrança em aberto atualizada", "cobranças em aberto atualizadas"));
+      if (res.paid_charges_reclassified > 0) changes.push(formatCount(res.paid_charges_reclassified, "cobrança paga reclassificada", "cobranças pagas reclassificadas"));
+      if (res.managed_bills_created > 0) changes.push(formatCount(res.managed_bills_created, "conta administrada criada", "contas administradas criadas"));
+      if (res.managed_bills_cancelled > 0) changes.push(formatCount(res.managed_bills_cancelled, "conta cancelada", "contas canceladas"));
       if (changes.length > 0) {
         toast.success("Contas inclusas sincronizadas", { description: changes.join(" · ") });
       } else {

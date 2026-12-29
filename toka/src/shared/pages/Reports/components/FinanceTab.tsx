@@ -21,7 +21,7 @@ import { useFocusMode } from "../../../context/FocusModeContext";
 import { ReportKPICard } from "../../../components/reports/ReportKPICard";
 import { ChartCard } from "../../../components/reports/ChartCard";
 import { ComparisonIndicator } from "../../../components/reports/ComparisonIndicator";
-import { COLORS, currency } from "../helpers";
+import { CHART_AXIS_TICK, CHART_GRID_STROKE, CHART_TOOLTIP_STYLE, COLORS, currency } from "../helpers";
 import { formatCompactAxisTick } from "../../../utils/format";
 import { MetricValue } from "../../../ui/metric-value";
 import { RC } from "./RC";
@@ -135,10 +135,10 @@ export function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRe
                   <stop offset="100%" stopColor={COLORS.rose} stopOpacity={0} />
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-              <XAxis dataKey="month" tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} tickFormatter={formatCompactAxisTick} />
-              <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} formatter={(v) => currency(Number(v))} />
+              <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID_STROKE} />
+              <XAxis dataKey="month" tick={CHART_AXIS_TICK} axisLine={false} tickLine={false} />
+              <YAxis tick={CHART_AXIS_TICK} axisLine={false} tickLine={false} tickFormatter={formatCompactAxisTick} />
+              <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(v) => currency(Number(v))} />
               <Legend wrapperStyle={{ fontSize: 11 }} />
               <Area type="monotone" dataKey="entradas" name="Entradas" stroke={COLORS.emerald} fill="url(#gradEntrada)" strokeWidth={2} isAnimationActive={false} />
               <Area type="monotone" dataKey="saidas" name="Saídas" stroke={COLORS.rose} fill="url(#gradSaida)" strokeWidth={2} isAnimationActive={false} />
@@ -171,7 +171,7 @@ export function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRe
                 ))}
               </Pie>
               <Legend wrapperStyle={{ fontSize: 11 }} />
-              <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} formatter={(v) => currency(Number(v))} />
+              <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(v) => currency(Number(v))} />
             </RechartsPie>
           </RC>
         </ChartCard>
@@ -183,7 +183,7 @@ export function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRe
             <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
             <XAxis dataKey="month" tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} />
             <YAxis tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} tickFormatter={formatCompactAxisTick} />
-            <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} formatter={(v) => currency(Number(v))} />
+            <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(v) => currency(Number(v))} />
             <Legend wrapperStyle={{ fontSize: 11 }} />
             <Line type="monotone" dataKey="receita" name="Receita" stroke={COLORS.emerald} strokeWidth={2.5} dot={{ r: 3 }} isAnimationActive={false} />
             <Line type="monotone" dataKey="despesa" name="Despesa" stroke={COLORS.rose} strokeWidth={2.5} dot={{ r: 3 }} isAnimationActive={false} />

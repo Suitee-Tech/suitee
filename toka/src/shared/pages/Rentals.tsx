@@ -63,7 +63,7 @@ import { ReadjustContractPanel } from "../components/ReadjustContractPanel";
 import { TerminateContractModal } from "../components/ContractLifecycleModals";
 import type { UtilityAccount, UtilityAccountType } from "../services/utilityAccount.service";
 import type { ReminderRule } from "../services/reminderRule.service";
-import { formatCurrencyBRL, formatDateISOBRT, formatISODateBR, monthStartISOBRT, parseMoneyBR } from "../utils/format";
+import { formatCount, formatCurrencyBRL, formatDateISOBRT, formatISODateBR, monthStartISOBRT, parseMoneyBR } from "../utils/format";
 import { buildContractIssues, showContractIssueToasts } from "../utils/contractIssues";
 import { usePermissionsContext } from "../context/PermissionsContext";
 import { useAuditLogContext } from "../context/AuditLogContext";
@@ -1363,7 +1363,7 @@ export function Rentals() {
      return;
    }
    const remaining = new Set(ids);
-   confirmAction(`Enviar lembrete para ${ids.length} cobrança(s)?`, async () => {
+   confirmAction(`Enviar lembrete para ${formatCount(ids.length, "cobrança", "cobranças")}?`, async () => {
      const results = await Promise.allSettled([...remaining].map(async id => {
        await notifyChargeMutation.mutateAsync(id);
        remaining.delete(id);

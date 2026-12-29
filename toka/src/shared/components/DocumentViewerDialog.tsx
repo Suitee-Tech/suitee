@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { Button } from "../ui/button";
 import { cn } from "../ui/utils";
-import { fetchPrivateContent, getGatewayOrigin, toGatewayUrl } from "../services/api";
+import { fetchPrivateContent, getGatewayOrigin, isPrivateApiUrl, toGatewayUrl } from "../services/api";
 import { safeExternalUrl } from "../utils/sanitizeHtmlUrl";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
 import {
@@ -181,21 +181,6 @@ function inferFromMagicBytes(bytes: Uint8Array): FileKind {
     }
   }
   return "unknown";
-}
-
-// isPrivateApiUrl reconhece conteúdo servido por rota autenticada da API (não
-// Storage público/assinado). Só esse tipo precisa de busca autenticada: as URLs
-// do Storage já são portáveis pelo navegador.
-function isPrivateApiUrl(url: string): boolean {
-  if (!url) return false;
-  try {
-    const parsed = new URL(url, getGatewayOrigin());
-    if (parsed.origin !== getGatewayOrigin()) return false;
-    if (parsed.pathname.startsWith("/storage/v1/")) return false;
-    return parsed.pathname.startsWith("/api/");
-  } catch {
-    return false;
-  }
 }
 
 type PrivateContent = {

@@ -95,7 +95,7 @@ describe("GuaranteeSelectorCard", () => {
     expect(provider.value).toBe("Porto Seguro");
     expect(policyRef.value).toBe("AP-999");
 
-    fireEvent.click(screen.getByRole("button", { name: /Caução/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Caução/i }));
     const caucaoRef = screen.getByLabelText("Nº da apólice / proposta / ref.") as HTMLInputElement;
     expect(caucaoRef.value).toBe("");
     expect(screen.getByText(/Teto legal \(Art\. 38 §2º\)/i)).toBeInTheDocument();
@@ -104,7 +104,7 @@ describe("GuaranteeSelectorCard", () => {
   it("disables selection and hides save button when user lacks deals:write", () => {
     mockPerms = { "deals:write": false, "deals:approve": false };
     renderCard(baseView());
-    expect(screen.getByRole("button", { name: /Seguro-fiança/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^Seguro-fiança/i })).toBeDisabled();
     expect(screen.queryByRole("button", { name: /Salvar simulação/i })).not.toBeInTheDocument();
   });
 

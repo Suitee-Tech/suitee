@@ -1,3 +1,22 @@
+/** Formata um número decimal no padrão pt-BR (vírgula como separador). */
+export const formatDecimalBR = (
+  value: number | null | undefined,
+  maximumFractionDigits = 1,
+): string => {
+  if (value === null || value === undefined || !Number.isFinite(value)) return '—';
+  return new Intl.NumberFormat('pt-BR', { maximumFractionDigits }).format(value);
+};
+
+/** Formata contagem com singular/plural natural em pt-BR (ex.: "1 cobrança", "3 cobranças"). */
+export const formatCount = (
+  count: number | null | undefined,
+  singular: string,
+  plural: string,
+): string => {
+  if (count === null || count === undefined || !Number.isFinite(count)) return `— ${plural}`;
+  return `${formatDecimalBR(count, 0)} ${count === 1 ? singular : plural}`;
+};
+
 const BRL_FORMATTER = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 
 export const formatCurrencyBRL = (value: number | null | undefined): string => {

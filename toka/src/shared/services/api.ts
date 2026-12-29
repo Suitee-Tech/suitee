@@ -98,6 +98,24 @@ export const getGatewayOrigin = (): string => {
  }
 };
 
+/**
+ * Reconhece conteúdo servido por rota autenticada da API (não Storage
+ * público/assinado). Só esse tipo precisa de `fetchPrivateContent` para enviar
+ * `Authorization` e `X-Tenant-Id` (e renovar o token em caso de 401).
+ */
+export function isPrivateApiUrl(url: string): boolean {
+ if (!url) return false;
+ try {
+ const gatewayOrigin = getGatewayOrigin();
+ const parsed = new URL(url, gatewayOrigin);
+ if (parsed.origin !== gatewayOrigin) return false;
+ if (parsed.pathname.startsWith('/storage/v1/')) return false;
+ return parsed.pathname.startsWith('/api/');
+ } catch {
+ return false;
+ }
+}
+
 export const getWsUrl = (): string => {
  const envWs = getEnv('VITE_WS_URL');
  if (envWs) return envWs;

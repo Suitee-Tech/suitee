@@ -188,7 +188,6 @@ const EmailVerificationForm = ({
               inputMode="numeric"
               autoComplete="one-time-code"
               pattern={REGEXP_ONLY_DIGITS}
-              autoFocus
               value={cleanCode}
               onChange={(val) => {
                 setCode(val.replace(/\D/g, "").slice(0, 6));

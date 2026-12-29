@@ -1,4 +1,4 @@
-import { useState, useCallback, useContext, forwardRef, useImperativeHandle } from "react";
+import { useState, useCallback, useContext, useMemo, forwardRef, useImperativeHandle } from "react";
 import { QueryClientContext } from "@tanstack/react-query";
 import { clsx } from "clsx";
 import { Info, ShieldCheck } from "lucide-react";
@@ -95,7 +95,7 @@ export const AnalysisRulesTab = forwardRef<TabRef, AnalysisRulesTabProps>(
     const queryClient = useContext(QueryClientContext);
     const tenantId = getActiveCompanyId(useOptionalAuth()?.user) ?? null;
     const copy = CONTEXT_COPY[dealType];
-    const defaultRoleRules = DEFAULT_ANALYSIS_POLICY.rules[dealType] ?? {};
+    const defaultRoleRules = useMemo(() => DEFAULT_ANALYSIS_POLICY.rules[dealType] ?? {}, [dealType]);
 
     const [spouseInherits, setSpouseInherits] = useState<boolean>(true);
     const [roleRules, setRoleRules] = useState<AnalysisRoleRules>(() =>

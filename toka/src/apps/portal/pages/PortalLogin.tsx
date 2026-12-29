@@ -285,7 +285,6 @@ export function PortalLogin() {
                             inputMode="numeric"
                             autoComplete="one-time-code"
                             pattern={REGEXP_ONLY_DIGITS}
-                            autoFocus
                             value={code.replace(/\D/g, "").slice(0, 6)}
                             onChange={setCode}
                             aria-labelledby="portal-activation-code-label"
@@ -444,7 +443,6 @@ export function PortalLogin() {
                     type="text"
                     maxLength={MAX_CODE_LENGTH}
                     value={code}
-                    autoFocus
                     inputMode="numeric"
                     autoComplete="one-time-code"
                     aria-describedby="portal-verification-code-help"

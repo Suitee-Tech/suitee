@@ -10,6 +10,7 @@ export const ticketStatusLabel = (status?: string) => {
   if (s === "assigned") return "Atribuído";
   if (s === "in_progress") return "Em andamento";
   if (s === "awaiting_client") return "Aguardando cliente";
+  if (s === "awaiting_info") return "Aguardando informações";
   if (s === "resolved") return "Resolvido";
   if (s === "closed") return "Fechado";
   return status || "-";
@@ -20,6 +21,7 @@ export const ticketPriorityLabel = (priority?: string) => {
   if (p === "urgent") return "Urgente";
   if (p === "high") return "Alta";
   if (p === "medium") return "Média";
+  if (p === "normal") return "Normal";
   if (p === "low") return "Baixa";
   return priority || "-";
 };
@@ -58,6 +60,7 @@ export const badgeVariantForTicketStatus = (status?: string): BadgeVariant => {
   if (s === "assigned") return "secondary";
   if (s === "in_progress") return "default";
   if (s === "awaiting_client") return "secondary";
+  if (s === "awaiting_info") return "secondary";
   if (s === "resolved") return "default";
   if (s === "closed") return "outline";
   if (s === "cancelled") return "destructive";

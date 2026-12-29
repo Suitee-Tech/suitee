@@ -197,12 +197,21 @@ export const EMOJI_CATEGORIES = [
 
 export const QUICK_REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🔥"];
 
+function parseValidDate(iso?: string | null): Date | null {
+  if (!iso) return null;
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
 export function formatMessageTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  const date = parseValidDate(iso);
+  if (!date) return "";
+  return date.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 }
 
 export function formatChannelTime(iso: string): string {
-  const date = new Date(iso);
+  const date = parseValidDate(iso);
+  if (!date) return "";
   const now = new Date();
   const diff = now.getTime() - date.getTime();
   const days = Math.floor(diff / 86400000);
@@ -213,7 +222,8 @@ export function formatChannelTime(iso: string): string {
 }
 
 export function formatDateSeparator(iso: string): string {
-  const date = new Date(iso);
+  const date = parseValidDate(iso);
+  if (!date) return "";
   const now = new Date();
   const diff = now.getTime() - date.getTime();
   const days = Math.floor(diff / 86400000);

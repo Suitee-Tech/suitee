@@ -131,7 +131,10 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
   const { addProperty, updateProperty, setProperties } = usePropertiesContext();
   const { leads } = useLeadsContext();
   const { agents, registeredBrokers, syncBrokers, refreshBrokers } = useAgentsContext();
-  const realBrokers = Array.isArray(registeredBrokers) ? registeredBrokers : (Array.isArray(agents) ? agents : []);
+  const realBrokers = useMemo(
+    () => (Array.isArray(registeredBrokers) ? registeredBrokers : Array.isArray(agents) ? agents : []),
+    [registeredBrokers, agents],
+  );
   const { user } = useAuth();
   const { can, isLoading: permissionsLoading } = usePermissionsContext();
   const tenantId = user?.current_company_id;

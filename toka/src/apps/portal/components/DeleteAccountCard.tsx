@@ -141,11 +141,12 @@ export function DeleteAccountCard() {
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">
+              <label htmlFor="delete-account-security-code" className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">
                 Código de segurança (e-mail ou TOTP)
               </label>
               <div className="flex gap-2">
                 <Input
+                  id="delete-account-security-code"
                   value={securityCode}
                   onChange={(e) => setSecurityCode(e.target.value)}
                   placeholder="6 dígitos"
@@ -169,10 +170,11 @@ export function DeleteAccountCard() {
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">
+              <label htmlFor="delete-account-reason" className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">
                 Motivo (opcional)
               </label>
               <Textarea
+                id="delete-account-reason"
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
                 placeholder="Ex.: mudei de imobiliária, não preciso mais do serviço, etc."

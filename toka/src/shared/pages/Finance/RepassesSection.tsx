@@ -22,7 +22,7 @@ import { PageState, PageStateSkeleton } from "../../ui/page-state";
 import { Button } from "../../ui/button";
 import type { FilterAction } from "./state";
 import { formatCurrency } from "./presentation";
-import { formatCompetencia, formatISODateBR } from "../../utils/format";
+import { formatCompetencia, formatCount, formatISODateBR } from "../../utils/format";
 import { groupFinanceList, groupHeaderCell } from "./listGroups";
 import { reconcileTransferTransactions } from "../../lib/finance/economicRecords";
 import { normalizeStatus } from "../../lib/lancamentos/status";
@@ -330,7 +330,7 @@ export function RepassesSection({
  }
  openConfirm({
  title: 'Aprovar Repasses Pendentes',
- description: `Deseja aprovar ${pendingTransfers.length} repasse(s) pendente(s)? O pagamento continuará exigindo processamento e comprovante individual.`,
+ description: `Deseja aprovar ${formatCount(pendingTransfers.length, 'repasse pendente', 'repasses pendentes')}? O pagamento continuará exigindo processamento e comprovante individual.`,
  confirmLabel: 'Aprovar Todos',
  variant: 'default',
  doubleConfirm: true,
@@ -369,9 +369,9 @@ export function RepassesSection({
   <div className="flex items-start gap-2 rounded-xl border border-status-info/30 bg-status-info-soft/50 px-4 py-3 text-sm text-muted-foreground" role="status">
    <Info className="mt-0.5 h-4 w-4 shrink-0 text-status-info" />
    <p>
-    {reconciliation.consolidatedTransactionIDs.length > 0 && <><strong className="text-foreground">{reconciliation.consolidatedTransactionIDs.length}</strong> lançamento(s) com vínculo exato foram consolidados. </>}
-    {reconciliation.legacyTransactionIDs.length > 0 && <><strong className="text-foreground">{reconciliation.legacyTransactionIDs.length}</strong> registro(s) legado(s) aparecem como <strong className="text-foreground">A apurar</strong> e não compõem os totais canônicos.</>}
-    {unreconciledTransfers.length > 0 && <> <strong className="text-foreground">{unreconciledTransfers.length}</strong> repasse(s) sem origem econômica ou cobertura exata aparecem como <strong className="text-foreground">A apurar</strong> e permanecem somente leitura.</>}
+    {reconciliation.consolidatedTransactionIDs.length > 0 && <><strong className="text-foreground">{reconciliation.consolidatedTransactionIDs.length}</strong> {reconciliation.consolidatedTransactionIDs.length === 1 ? "lançamento com vínculo exato foi consolidado." : "lançamentos com vínculo exato foram consolidados."} </>}
+    {reconciliation.legacyTransactionIDs.length > 0 && <><strong className="text-foreground">{reconciliation.legacyTransactionIDs.length}</strong> {reconciliation.legacyTransactionIDs.length === 1 ? "registro legado aparece" : "registros legados aparecem"} como <strong className="text-foreground">A apurar</strong> e não {reconciliation.legacyTransactionIDs.length === 1 ? "compõe" : "compõem"} os totais canônicos.</>}
+    {unreconciledTransfers.length > 0 && <> <strong className="text-foreground">{unreconciledTransfers.length}</strong> {unreconciledTransfers.length === 1 ? "repasse sem origem econômica ou cobertura exata aparece" : "repasses sem origem econômica ou cobertura exata aparecem"} como <strong className="text-foreground">A apurar</strong> e {unreconciledTransfers.length === 1 ? "permanece" : "permanecem"} somente leitura.</>}
    </p>
   </div>
  )}

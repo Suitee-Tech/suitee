@@ -37,13 +37,13 @@ export function GuaranteeComparatorGrid({
         </h4>
         <Tooltip>
           <TooltipTrigger asChild>
-            <span
-              tabIndex={0}
+            <button
+              type="button"
               className="inline-flex cursor-help items-center gap-1 rounded-full border border-border bg-muted/40 px-2.5 py-0.5 text-xs text-muted-foreground hover:border-primary/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
             >
               <Info className="size-3.5 shrink-0" aria-hidden="true" />
               Faixas referenciais sem cotação
-            </span>
+            </button>
           </TooltipTrigger>
           <TooltipContent side="top" className="max-w-xs leading-relaxed">
             Enquanto não há cotação formal da seguradora/garantidora ou valor negociado no formulário, os cards exibem faixas referenciais de mercado ou limites legais. Ao preencher o formulário, o card selecionado atualiza imediatamente com o valor informado.
@@ -106,13 +106,13 @@ export function GuaranteeComparatorGrid({
                     Entrada:
                     <Tooltip>
                       <TooltipTrigger asChild>
-                        <span
-                          tabIndex={0}
+                        <button
+                          type="button"
                           aria-label={`Detalhes da estimativa de ${option.shortLabel}`}
-                          className="inline-flex cursor-help text-muted-foreground/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 rounded-sm"
+                          className="inline-flex cursor-help border-0 bg-transparent p-0 text-muted-foreground/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 rounded-sm"
                         >
                           <Info className="size-3" aria-hidden="true" />
-                        </span>
+                        </button>
                       </TooltipTrigger>
                       <TooltipContent side="top" className="max-w-xs leading-relaxed">
                         {sim.estimateExplanation}
@@ -127,7 +127,7 @@ export function GuaranteeComparatorGrid({
                         : " (custo)"
                       : ""}
                     {isQuoted ? (
-                      <span className="ml-1 rounded bg-primary/15 px-1 py-0.5 text-[9px] uppercase text-primary">
+                      <span className="ml-1 rounded bg-primary/15 px-1 py-0.5 text-micro uppercase text-primary">
                         form.
                       </span>
                     ) : sim.estimateSource === "REFERENCE_ESTIMATE" ? (
@@ -144,7 +144,7 @@ export function GuaranteeComparatorGrid({
                   </span>
                 </div>
                 {sim.externalGuaranteeMonthlyCents > 0 && (
-                  <p className="text-[11px] text-muted-foreground">
+                  <p className="text-micro text-muted-foreground">
                     * + {sim.estimateSource === "REFERENCE_ESTIMATE" ? "~" : ""}
                     {formatCurrencyBRL(sim.externalGuaranteeMonthlyCents / 100)}/mês pago à parte
                     {sim.estimateSource === "REFERENCE_ESTIMATE" ? " (est.)" : ""}

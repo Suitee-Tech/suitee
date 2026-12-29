@@ -48,7 +48,7 @@ import {
 } from "../../../../shared/utils/docx";
 import { classifyContractTemplate, sortTemplatesByPriority } from "../../../../shared/utils/contractTemplateMeta";
 import { formatPhoneBR } from "../../../../shared/utils/masks";
-import { formatISODateBR } from "../../../../shared/utils/format";
+import { formatCount, formatISODateBR } from "../../../../shared/utils/format";
 import { SuperDocEditor, SuperDocRef } from "@superdoc-dev/react";
 import "@superdoc-dev/react/style.css";
 import {
@@ -1307,7 +1307,7 @@ export function ContractTab({
               checklist.length === 0
                 ? "Sem checklist"
                 : pendingDocs > 0
-                  ? `${pendingDocs} pendente(s)`
+                  ? formatCount(pendingDocs, "pendente", "pendentes")
                   : "Sem pendências"
             }
             hint={

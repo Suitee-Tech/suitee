@@ -168,13 +168,13 @@ function PriceLayerCard({
           {tooltip && (
             <Tooltip>
               <TooltipTrigger asChild>
-                <span
-                  tabIndex={0}
+                <button
+                  type="button"
                   aria-label={`Explicação sobre ${label}`}
-                  className="inline-flex cursor-help text-muted-foreground/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+                  className="inline-flex cursor-help rounded-sm border-0 bg-transparent p-0 text-muted-foreground/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
                 >
                   <Info className="size-3.5" aria-hidden="true" />
-                </span>
+                </button>
               </TooltipTrigger>
               <TooltipContent side="top" className="max-w-xs leading-relaxed">
                 {tooltip}
@@ -185,7 +185,7 @@ function PriceLayerCard({
         {badge && (
           <span
             className={clsx(
-              "rounded-full px-2 py-0.5 text-[10px] font-bold uppercase",
+              "rounded-full px-2 py-0.5 text-micro font-bold uppercase",
               badgeTone === "ok"
                 ? "bg-status-ok-soft text-status-ok"
                 : "bg-status-warning-soft text-status-warning",

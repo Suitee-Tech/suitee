@@ -15,6 +15,7 @@ import { getMediaUrl } from "../../../media";
 import { Avatar, AvatarImage, AvatarFallback } from "../../../ui/avatar";
 import { Button } from "../../../ui/button";
 import { CHANNEL_TYPE_META, avatarColor, getInitials } from "../presentation";
+import { formatCount } from "../../../utils/format";
 
 interface ChatHeaderProps {
   activeChannel: Channel;
@@ -106,7 +107,7 @@ export function ChatHeader({
               <>
                 <Users className="w-3 h-3 flex-shrink-0" />
                 <span className="truncate">
-                  <span className="hidden sm:inline">{activeChannel.participants?.length || 1} participante(s)</span>
+                  <span className="hidden sm:inline">{formatCount(activeChannel.participants?.length || 1, "participante", "participantes")}</span>
                   <span className="sm:hidden">{activeChannel.participants?.length || 1}</span>
                 </span>
               </>

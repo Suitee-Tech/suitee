@@ -51,7 +51,7 @@ import { ContractStatus } from "../../contracts/types";
 import { SignatureStatusBadge } from "../../components/signature/SignatureStatusBadge";
 import { DocumentsTab } from "../../components/DocumentsTab";
 import type { UtilityAccount, UtilityAccountType } from "../../services/utilityAccount.service";
-import { formatCompactAxisTick, formatISODateBR } from "../../utils/format";
+import { formatCompactAxisTick, formatCount, formatISODateBR } from "../../utils/format";
 import { formatPropertyAddress } from "../../data";
 import {
  DETAIL_TABS,
@@ -576,7 +576,7 @@ export function RentalDetailView({
      return;
    }
    const remaining = new Set(overdue.map(charge => charge.id));
-   confirmAction(`Disparar lembrete para ${overdue.length} cobrança(s) em atraso?`, async () => {
+   confirmAction(`Disparar lembrete para ${formatCount(overdue.length, "cobrança", "cobranças")} em atraso?`, async () => {
      const results = await Promise.allSettled([...remaining].map(async id => {
        await handleSendChargeReminder(id, { skipConfirm: true });
        remaining.delete(id);
@@ -673,7 +673,7 @@ export function RentalDetailView({
  <div className="flex items-center justify-between gap-3 px-4 py-3 bg-primary-50 border border-primary-200 rounded-xl">
  <div className="flex items-center gap-2 text-xs font-bold text-primary-700">
  <CheckCircle2 className="w-4 h-4" />
- {selectedChargeIds.size} cobrança(s) selecionada(s)
+ {formatCount(selectedChargeIds.size, "cobrança selecionada", "cobranças selecionadas")}
  </div>
  <div className="flex items-center gap-2">
  {perms.financeWrite && (

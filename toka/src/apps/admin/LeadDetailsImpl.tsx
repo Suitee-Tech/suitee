@@ -801,9 +801,15 @@ export function LeadDetails() {
               const isCompleted = idx <= currentIdx;
               const isCurrent = idx === currentIdx;
               return (
-                <div
+                <button
                   key={stage}
-                  className={clsx("relative z-10 flex flex-col items-center gap-2 cursor-pointer group", !isEditing && "hover:opacity-80")}
+                  type="button"
+                  disabled={isEditing}
+                  aria-current={isCurrent ? "step" : undefined}
+                  className={clsx(
+                    "relative z-10 flex flex-col items-center gap-2 border-0 bg-transparent p-0 cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 rounded-full disabled:cursor-default",
+                    !isEditing && "hover:opacity-80",
+                  )}
                   onClick={async () => {
                     if (!isEditing) {
                       const updated = { ...lead, status: stage };
@@ -834,7 +840,7 @@ export function LeadDetails() {
                   >
                     {stage}
                   </span>
-                </div>
+                </button>
               );
             })}
           </div>
@@ -1596,16 +1602,22 @@ export function LeadDetails() {
       <CaptacaoWizard open={isCaptacaoWizardOpen} onClose={() => setIsCaptacaoWizardOpen(false)} initialOwnerLeadId={id ?? undefined} />
 
       {isDisqualifyOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => { if (!isDisqualifying) setIsDisqualifyOpen(false); }}>
-          <div className="bg-card rounded-2xl shadow-xl w-full max-w-md p-6" onClick={(e) => e.stopPropagation()}>
-            <h3 className="text-lg font-bold text-foreground mb-1">Desqualificar lead</h3>
+        <div
+          role="presentation"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isDisqualifying) setIsDisqualifyOpen(false);
+          }}
+        >
+          <div role="dialog" aria-modal="true" aria-labelledby="disqualify-lead-title" className="bg-card rounded-2xl shadow-xl w-full max-w-md p-6">
+            <h3 id="disqualify-lead-title" className="text-lg font-bold text-foreground mb-1">Desqualificar lead</h3>
             <p className="text-sm text-muted-foreground mb-4">
               Informe o motivo. O lead será marcado como desqualificado e o motivo fica registrado no histórico.
             </p>
-            <label className="block text-xs font-semibold text-muted-foreground mb-1">Motivo</label>
+            <label htmlFor="disqualify-lead-reason" className="block text-xs font-semibold text-muted-foreground mb-1">Motivo</label>
             {/* Select de motivo via Radix Select para consistência visual */}
             <Select value={disqualifyReason} onValueChange={setDisqualifyReason}>
-              <SelectTrigger className="w-full mb-3">
+              <SelectTrigger id="disqualify-lead-reason" className="w-full mb-3">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -1632,9 +1644,15 @@ export function LeadDetails() {
       )}
 
       {isDeleteOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => { if (!isDeleting) setIsDeleteOpen(false); }}>
-          <div className="bg-card rounded-2xl shadow-xl w-full max-w-md p-6" onClick={(e) => e.stopPropagation()}>
-            <h3 className="text-lg font-bold text-foreground mb-1">Excluir lead</h3>
+        <div
+          role="presentation"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isDeleting) setIsDeleteOpen(false);
+          }}
+        >
+          <div role="dialog" aria-modal="true" aria-labelledby="delete-lead-title" className="bg-card rounded-2xl shadow-xl w-full max-w-md p-6">
+            <h3 id="delete-lead-title" className="text-lg font-bold text-foreground mb-1">Excluir lead</h3>
             <p className="text-sm text-muted-foreground mb-4">
               Tem certeza que deseja excluir o lead <strong>{lead.name}</strong>? Ele será removido da lista e o registro ficará preservado na auditoria. Leads vinculados a negócios ativos não podem ser excluídos.
             </p>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { BadgeCheck, CircleUser, Info, Play, X } from "lucide-react";
+import { BadgeCheck, CircleUser, Info, MessageSquare, Play, RefreshCw, Search, X } from "lucide-react";
 import { PageHeader } from "../ui/page-header";
+import { EmptyState } from "../ui/EmptyState";
 
 import { useAuth } from "../context/AuthContext";
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
@@ -120,37 +121,10 @@ export default function Chamados() {
   return (
     <div className="p-6">
       <PageHeader title="Chamados" description="Gerencie chamados e suporte interno.">
-        <div className="flex flex-wrap items-center gap-2">
-          <Select value={status} onValueChange={setStatus}>
-            <SelectTrigger className="w-[220px]">
-              <SelectValue placeholder="Status" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">Todos</SelectItem>
-              <SelectItem value="open">Aberto ({counts.open || 0})</SelectItem>
-              <SelectItem value="assigned">Atribuído ({counts.assigned || 0})</SelectItem>
-              <SelectItem value="in_progress">Em andamento ({counts.in_progress || 0})</SelectItem>
-              <SelectItem value="awaiting_client">Aguardando cliente ({counts.awaiting_client || 0})</SelectItem>
-              <SelectItem value="resolved">Resolvido ({counts.resolved || 0})</SelectItem>
-              <SelectItem value="closed">Fechado ({counts.closed || 0})</SelectItem>
-            </SelectContent>
-          </Select>
-
-          <Select value={type} onValueChange={setType}>
-            <SelectTrigger className="w-[200px]">
-              <SelectValue placeholder="Tipo" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">Todos</SelectItem>
-              <SelectItem value="support">Suporte</SelectItem>
-              <SelectItem value="maintenance">Manutenção</SelectItem>
-              <SelectItem value="billing">Financeiro</SelectItem>
-              <SelectItem value="documentation">Documentação</SelectItem>
-              <SelectItem value="general">Geral</SelectItem>
-            </SelectContent>
-          </Select>
-          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar..." className="w-56" />
-        </div>
+        <Button variant="outline" size="sm" onClick={() => void loadList()} loading={isLoading}>
+          <RefreshCw className="w-4 h-4" />
+          Atualizar
+        </Button>
       </PageHeader>
 
       <CrossSellBanner
@@ -164,14 +138,70 @@ export default function Chamados() {
 
       <div className="grid grid-cols-12 gap-4">
         <Card className="col-span-12 xl:col-span-7 overflow-hidden">
-          <CardHeader className="border-b">
+          <CardHeader className="border-b border-border space-y-3">
             <CardTitle className="text-base">Lista</CardTitle>
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="flex flex-col gap-1">
+                <label htmlFor="chamados-status-filter" className="text-xs font-medium text-muted-foreground">
+                  Status
+                </label>
+                <Select value={status} onValueChange={setStatus}>
+                  <SelectTrigger id="chamados-status-filter" className="w-[160px]">
+                    <SelectValue placeholder="Todos" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Todos</SelectItem>
+                    <SelectItem value="open">Aberto ({counts.open || 0})</SelectItem>
+                    <SelectItem value="assigned">Atribuído ({counts.assigned || 0})</SelectItem>
+                    <SelectItem value="in_progress">Em andamento ({counts.in_progress || 0})</SelectItem>
+                    <SelectItem value="awaiting_client">Aguardando cliente ({counts.awaiting_client || 0})</SelectItem>
+                    <SelectItem value="resolved">Resolvido ({counts.resolved || 0})</SelectItem>
+                    <SelectItem value="closed">Fechado ({counts.closed || 0})</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <label htmlFor="chamados-type-filter" className="text-xs font-medium text-muted-foreground">
+                  Tipo
+                </label>
+                <Select value={type} onValueChange={setType}>
+                  <SelectTrigger id="chamados-type-filter" className="w-[145px]">
+                    <SelectValue placeholder="Todos" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Todos</SelectItem>
+                    <SelectItem value="support">Suporte</SelectItem>
+                    <SelectItem value="maintenance">Manutenção</SelectItem>
+                    <SelectItem value="billing">Financeiro</SelectItem>
+                    <SelectItem value="documentation">Documentação</SelectItem>
+                    <SelectItem value="general">Geral</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="relative flex-1 min-w-[180px]">
+                <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+                <Input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Buscar chamado..."
+                  aria-label="Buscar chamados"
+                  className="pl-9"
+                />
+              </div>
+            </div>
           </CardHeader>
           <CardContent className="px-0">
             {isLoading ? (
               <div className="p-8 text-center text-muted-foreground">Carregando...</div>
             ) : filtered.length === 0 ? (
-              <div className="p-8 text-center text-muted-foreground">Nenhum chamado encontrado.</div>
+              <EmptyState
+                icon={Search}
+                title="Nenhum chamado encontrado"
+                message={search || status !== "all" || type !== "all" ? "Tente ajustar os filtros ou o termo de busca." : "Quando houver chamados registrados, eles aparecerão aqui."}
+                className="border-none bg-transparent"
+              />
             ) : (
               <Table>
                 <TableHeader>
@@ -207,12 +237,17 @@ export default function Chamados() {
         </Card>
 
         <Card className="col-span-12 xl:col-span-5">
-          <CardHeader className="border-b">
+          <CardHeader className="border-b border-border">
             <CardTitle className="text-base">Detalhes</CardTitle>
           </CardHeader>
           <CardContent>
             {!selected ? (
-              <div className="text-sm text-muted-foreground">Selecione um chamado para ver detalhes.</div>
+              <EmptyState
+                icon={MessageSquare}
+                title="Nenhum chamado selecionado"
+                message="Selecione um chamado na lista ao lado para visualizar o histórico e responder."
+                className="border-none bg-transparent py-10"
+              />
             ) : (
               <div className="flex flex-col h-full">
                 <div className="flex items-start justify-between gap-3">

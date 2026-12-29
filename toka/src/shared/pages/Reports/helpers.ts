@@ -65,16 +65,27 @@ export const propertyTypeLabel = (raw: string): string => {
 };
 
 export const COLORS = {
-  primary: "#6366f1",
-  emerald: "#10b981",
-  amber: "#f59e0b",
-  rose: "#f43f5e",
-  sky: "#0ea5e9",
+  primary: "hsl(var(--primary))",
+  emerald: "hsl(var(--status-ok))",
+  amber: "hsl(var(--status-warning))",
+  rose: "hsl(var(--status-critical))",
+  sky: "hsl(var(--status-info))",
   violet: "#8b5cf6",
-  slate: "#64748b",
+  slate: "hsl(var(--muted-foreground))",
   teal: "#14b8a6",
   orange: "#f97316",
   pink: "#ec4899",
+};
+
+export const CHART_GRID_STROKE = "hsl(var(--border))";
+export const CHART_AXIS_TICK = { fontSize: 11, fill: "hsl(var(--muted-foreground))" };
+export const CHART_AXIS_LABEL_TICK = { fontSize: 11, fill: "hsl(var(--foreground))" };
+export const CHART_TOOLTIP_STYLE = {
+  borderRadius: 12,
+  border: "1px solid hsl(var(--border))",
+  backgroundColor: "hsl(var(--card))",
+  color: "hsl(var(--foreground))",
+  fontSize: 12,
 };
 
 export const PIE_COLORS = [COLORS.primary, COLORS.emerald, COLORS.amber, COLORS.rose, COLORS.sky, COLORS.violet, COLORS.teal, COLORS.orange];
@@ -85,7 +96,7 @@ export function currency(v: number): string {
 
 export function pct(v: number | null | undefined): string {
   if (v === null || v === undefined || !Number.isFinite(v)) return "N/D";
-  return `${v.toFixed(1)}%`;
+  return `${new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(v)}%`;
 }
 
 export const chargeStatusLabel = (charge: Charge): string => {
