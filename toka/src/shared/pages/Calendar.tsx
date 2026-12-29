@@ -381,7 +381,7 @@ export function Calendar() {
   ];
 
   return (
-    <div className="flex flex-col h-full bg-muted overflow-auto">
+    <div className="flex flex-col min-h-full bg-muted">
       {dealsError && <div role="alert" className="mx-6 mt-4 rounded-xl border border-destructive/30 bg-card p-4 flex items-center justify-between gap-4 text-sm">
         <p>{dealsError}</p><Button variant="outline" onClick={() => void refreshDeals()}>Tentar novamente</Button>
       </div>}

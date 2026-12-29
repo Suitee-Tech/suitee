@@ -298,7 +298,7 @@ export function RentalDetails() {
   };
 
   return (
-    <div className="flex flex-col h-full bg-muted overflow-y-auto overflow-x-hidden min-w-0">
+    <div className="flex flex-col min-h-full bg-muted overflow-x-clip min-w-0">
       {confirmationDialog}
       <div className="px-4 sm:px-6 pt-4 lg:px-8">
         <Breadcrumb>

@@ -125,7 +125,7 @@ export function Properties() {
   };
 
   return (
-    <div className="flex flex-col h-full bg-muted overflow-auto">
+    <div className="flex flex-col min-h-full bg-muted">
       <div className="flex-none px-6 py-4 lg:px-8 border-b border-border bg-card sticky top-0 z-10">
         <div className="flex flex-col gap-4">
           <PageHeader

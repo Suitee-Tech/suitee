@@ -496,7 +496,7 @@ export function PropertyDetails() {
   const hasNav = gallery.length > 1;
 
   return (
-    <div className="flex flex-col h-full bg-muted overflow-auto">
+    <div className="flex flex-col min-h-full bg-muted">
       <ExpandableSidePanel
         open={editOpen && canWrite}
         onClose={() => {

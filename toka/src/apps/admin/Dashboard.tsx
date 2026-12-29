@@ -316,7 +316,7 @@ export function Dashboard() {
   const companyName = currentCompany?.name || "Sua Imobiliária";
 
   return (
-    <div className="flex flex-col h-full bg-muted overflow-auto">
+    <div className="flex flex-col min-h-full bg-muted">
       {/*
         `z-20` (e não `z-10`) porque a linha do tempo da Agenda do Dia usa
         `z-10` nos marcadores: como eles vêm DEPOIS no DOM, com o mesmo

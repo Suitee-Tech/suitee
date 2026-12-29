@@ -615,7 +615,7 @@ export function LeadDetails() {
   const showQuickContactBar = !isEditing && !(lead.sharedFrom && !lead.email && !lead.phone);
 
   return (
-    <div className="flex flex-col h-full bg-muted overflow-x-hidden overflow-y-auto">
+    <div className="flex flex-col min-h-full bg-muted overflow-x-clip">
       <div className="flex-none px-6 py-4 lg:px-8 border-b border-border bg-card sticky top-0 z-20">
         <div className="flex items-center gap-4 mb-4">
           <Button variant="ghost" size="icon" onClick={() => navigate(-1)}>

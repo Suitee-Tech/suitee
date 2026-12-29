@@ -116,7 +116,7 @@ export function Partners() {
       ? "—"
       : new Set(content.data?.map((p) => p.property.id)).size;
   return (
-    <div className="h-full overflow-auto bg-muted p-4 sm:p-6">
+    <div className="min-h-full bg-muted p-4 sm:p-6">
       <PageHeader title="Parceiros & Franquias" description="Gerencie parcerias e relacionamentos com outras imobiliárias.">
         {canManage && (
           <Button onClick={() => setNewOpen(true)}>
