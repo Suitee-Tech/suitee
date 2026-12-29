@@ -43,7 +43,7 @@ O **Suitee** é uma plataforma completa e modular projetada para simplificar a g
 
 - **Backend**: Go 1.27.5+, RabbitMQ, Postgres (Supabase), Redis
 - **Frontend**: React, Vite, TypeScript, TailwindCSS
-- **Infraestrutura**: Docker e Docker Compose para desenvolvimento local e containers modulares
+- **Infraestrutura**: Docker, Docker Compose, AWS (`suitee-prod` em ECS EC2 ARM64 / Terraform) e deploy direto na Hostinger por SSH/rsync
 
 ## 🏗️ Estrutura de Microsserviços
 
@@ -221,7 +221,6 @@ O painel estará disponível em `http://localhost:5173`.
 
 ## ☁️ Produção na AWS (`suitee-prod`)
 
-A operação de produção do Suitee roda na AWS em `sa-east-1`, provisionada via Terraform ([`infra/README.md`](./infra/README.md)):
 
 - **Compute & registry:** cluster ECS `suitee-prod` em EC2 `linux/arm64` com imagens publicadas no ECR (`suitee/*`).
 - **Entrada & segurança:** Application Load Balancer (`suitee-alb`) protegido por AWS WAF (`suitee-prod-web-acl`, incluindo `rate_limit` por IP e regras gerenciadas da AWS), TLS 1.3 via ACM e Cloud Map/Service Connect entre microsserviços.
@@ -236,7 +235,6 @@ aws ecr get-login-password --region sa-east-1 | docker login --username AWS --pa
 docker buildx build --platform linux/arm64 --provenance=false --sbom=false -t <ECR_URI>:<TAG> -f toka/Dockerfile --push toka
 ```
 
-Consulte [`infra/README.md`](./infra/README.md) para a estrutura dos módulos Terraform (`network`, `database`, `cognito`, `storage`, `cache`, `messaging`, `compute`, `secrets`, `ecr`, `budgets`).
 
 ## ☁️ Testar e Hospedar na VPS (Hostinger)
 

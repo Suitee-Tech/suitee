@@ -19,6 +19,10 @@ import (
 const (
 	defaultGeneralRateLimit = 3000
 	authRateLimit           = 20
+	// authSessionRateLimit isolates cookie refresh and tenant context switches
+	// from credential/OTP/brute-force routes so reloads and multi-tab sessions
+	// cannot lock users out of /auth/login (or burn the 20/min bucket in pairs).
+	authSessionRateLimit = 60
 	// aiRateLimit é o teto de chamadas ao MODELO por janela. O painel do
 	// assistente é conversacional: abrir a aba consome `/ai/tools` e
 	// `/ai/conversations`, cada mensagem consome `/ai/chat` e a lista de
@@ -88,6 +92,16 @@ func NewIPRateLimiterWithRedis(rdb *redis.Client) *IPRateLimiter {
 	return &IPRateLimiter{visitors: make(map[string]*visitorEntry), rdb: rdb}
 }
 
+func isAuthSessionRateLimitPath(method, path string) bool {
+	if method != http.MethodPost {
+		return false
+	}
+	return path == "/api/v1/auth/refresh" ||
+		path == "/api/v1/auth/portal/refresh" ||
+		path == "/api/v1/auth/switch-context" ||
+		path == "/api/v1/auth/switch-company"
+}
+
 func isStrictAuthRateLimitPath(method, path string) bool {
 	if strings.HasPrefix(path, "/api/v1/auth/login") ||
 		strings.HasPrefix(path, "/api/v1/auth/register") ||
@@ -95,13 +109,11 @@ func isStrictAuthRateLimitPath(method, path string) bool {
 		strings.HasPrefix(path, "/api/v1/auth/forgot-password") ||
 		strings.HasPrefix(path, "/api/v1/auth/reset-password") ||
 		strings.HasPrefix(path, "/api/v1/auth/oauth/") ||
-		strings.HasPrefix(path, "/api/v1/auth/refresh") ||
 		strings.HasPrefix(path, "/api/v1/auth/invitations/") ||
 		strings.HasPrefix(path, "/api/v1/auth/check-email") ||
 		strings.HasPrefix(path, "/api/v1/auth/check-phone") ||
 		strings.HasPrefix(path, "/api/v1/auth/otp/") ||
 		strings.HasPrefix(path, "/api/v1/auth/portal/") ||
-		strings.HasPrefix(path, "/api/v1/auth/switch-context") ||
 		strings.HasPrefix(path, "/api/v1/auth/accept-invite") ||
 		strings.HasPrefix(path, "/api/v1/auth/security-code/") ||
 		strings.HasPrefix(path, "/api/v1/settings/change-password") {
@@ -183,7 +195,13 @@ func (l *IPRateLimiter) Middleware() gin.HandlerFunc {
 		// consultas de disponibilidade e o pedido de OTP — são as que permitem
 		// enumerar contato e gerar custo de envio. O limite por CONTATO vive no
 		// toca-auth (OTP_RATE_LIMIT_PER_CONTACT); aqui é a borda por IP.
-		if isStrictAuthRateLimitPath(c.Request.Method, path) {
+		// Check session lifecycle paths before the strict auth prefix check so
+		// /api/v1/auth/portal/refresh lands in auth_session instead of matching
+		// the /api/v1/auth/portal/ credential prefix.
+		if isAuthSessionRateLimitPath(c.Request.Method, path) {
+			limit = authSessionRateLimit
+			endpointGroup = "auth_session"
+		} else if isStrictAuthRateLimitPath(c.Request.Method, path) {
 			limit = authRateLimit
 			endpointGroup = "auth"
 		}

@@ -121,7 +121,7 @@ func resolveAndValidatePlanAccess(c *gin.Context, financialServiceURL, scopeLabe
 // existing data and choose a plan. Plan-management and session routes stay open.
 func RequireActiveSubscription(financialServiceURL string, enabled bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if !enabled || c.Request.Method == http.MethodOptions || skipPlanAccess(c.Request.URL.Path) || strings.TrimSpace(c.GetHeader("Authorization")) == "" {
+		if !enabled || c.Request.Method == http.MethodOptions || skipPlanAccessForRequest(c.Request.Method, c.Request.URL.Path) || strings.TrimSpace(c.GetHeader("Authorization")) == "" {
 			c.Next()
 			return
 		}
@@ -285,6 +285,16 @@ func resolvePlanAccess(c *gin.Context, financialServiceURL string) (*planAccessE
 	return &envelope, http.StatusOK, nil
 }
 
+func skipPlanAccessForRequest(method, path string) bool {
+	// Tenant bootstrap (`POST /api/v1/companies`) runs before the caller has any
+	// company or functional_role; calling `/platform-subscription/access` here
+	// always triggers a false-positive 403 `authz.denied` audit entry.
+	if method == http.MethodPost && path == "/api/v1/companies" {
+		return true
+	}
+	return skipPlanAccess(path)
+}
+
 func skipPlanAccess(path string) bool {
 	for _, prefix := range []string{
 		"/api/v1/auth",
@@ -295,6 +305,7 @@ func skipPlanAccess(path string) bool {
 		// para continuar e escolher o novo plano; bloquear este PATCH criava
 		// um ciclo em que o modal de termos não conseguia ser concluído.
 		"/api/v1/settings/preferences",
+		"/api/v1/lgpd",
 		"/api/v1/platform-subscription",
 		"/api/v1/client-portal",
 		"/api/v1/notifications",

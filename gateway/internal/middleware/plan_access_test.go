@@ -105,18 +105,25 @@ func TestRequireActiveSubscription_AllowsEntitledWritesAndSkipsExemptPaths(t *te
 	}
 	// Assinatura, sessão e portal ficam fora do bloqueio de gravação: é por onde
 	// o cliente regulariza e por onde o portal do cliente continua funcionando.
-	for _, path := range []string{"/api/v1/platform-subscription/checkout", "/api/v1/auth/refresh", "/api/v1/client-portal/invites", "/api/v1/settings/preferences"} {
+	for _, path := range []string{"/api/v1/platform-subscription/checkout", "/api/v1/auth/refresh", "/api/v1/client-portal/invites", "/api/v1/settings/preferences", "/api/v1/companies", "/api/v1/lgpd/me/account"} {
 		if recorder := runRequest(t, middleware, http.MethodPost, path, map[string]string{"Authorization": "Bearer t"}); recorder.Code != http.StatusOK {
 			t.Errorf("%s deveria passar sem consultar o plano, veio %d", path, recorder.Code)
 		}
+	}
+	if recorder := runRequest(t, middleware, http.MethodDelete, "/api/v1/lgpd/me/account", map[string]string{"Authorization": "Bearer t"}); recorder.Code != http.StatusOK {
+		t.Errorf("DELETE /api/v1/lgpd/me/account deveria passar sem consultar o plano, veio %d", recorder.Code)
+	}
+	// Mutations on existing companies still consult plan access.
+	if recorder := runRequest(t, middleware, http.MethodPut, "/api/v1/companies/comp-1", map[string]string{"Authorization": "Bearer t"}); recorder.Code != http.StatusOK {
+		t.Errorf("PUT /api/v1/companies/comp-1 deveria passar com assinatura vigente, veio %d", recorder.Code)
 	}
 	// Webhooks do provedor não carregam token de usuário: quem valida é o
 	// segredo/assinatura do próprio provedor, não o plano.
 	if recorder := runRequest(t, middleware, http.MethodPost, "/webhooks/abacatepay", nil); recorder.Code != http.StatusOK {
 		t.Fatalf("webhook deveria passar, veio %d", recorder.Code)
 	}
-	if got := atomic.LoadInt32(calls); got != 1 {
-		t.Fatalf("só a gravação autenticada deveria consultar o plano, chamadas=%d", got)
+	if got := atomic.LoadInt32(calls); got != 2 {
+		t.Fatalf("só POST /leads e PUT /companies/:id deveriam consultar o plano, chamadas=%d", got)
 	}
 }
 

@@ -168,41 +168,50 @@ func TestRedisCache_DoesNotStoreSetCookieOrPrivateResponses(t *testing.T) {
 
 func TestRateLimiter_AuthRefreshUsesStrictBucketAndAllowsSubStepRetry(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	for _, path := range []string{"/api/v1/auth/refresh", "/api/v1/auth/reset-password", "/api/v1/auth/oauth/login"} {
-		t.Run(path, func(t *testing.T) {
+	for _, tc := range []struct {
+		path  string
+		limit int
+	}{
+		{"/api/v1/auth/refresh", authSessionRateLimit},
+		{"/api/v1/auth/reset-password", authRateLimit},
+		{"/api/v1/auth/oauth/login", authRateLimit},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
 			engine := gin.New()
 			engine.SetTrustedProxies(nil)
 			engine.Use(NewIPRateLimiter().Middleware())
-			engine.POST(path, func(c *gin.Context) { c.Status(http.StatusOK) })
+			engine.POST(tc.path, func(c *gin.Context) { c.Status(http.StatusOK) })
 
-			for i := 0; i < 20; i++ {
-				req := httptest.NewRequest(http.MethodPost, path, nil)
+			for i := 0; i < tc.limit; i++ {
+				req := httptest.NewRequest(http.MethodPost, tc.path, nil)
 				req.RemoteAddr = "198.51.100.77:1234"
 				w := httptest.NewRecorder()
 				engine.ServeHTTP(w, req)
 				if w.Code != http.StatusOK {
-					t.Fatalf("%s req %d = %d, want 200", path, i, w.Code)
+					t.Fatalf("%s req %d = %d, want 200", tc.path, i, w.Code)
 				}
 			}
-			req := httptest.NewRequest(http.MethodPost, path, nil)
+			req := httptest.NewRequest(http.MethodPost, tc.path, nil)
 			req.RemoteAddr = "198.51.100.77:1234"
 			w := httptest.NewRecorder()
 			engine.ServeHTTP(w, req)
 			if w.Code != http.StatusTooManyRequests {
-				t.Fatalf("%s 21st req = %d, want 429", path, w.Code)
+				t.Fatalf("%s %dth req = %d, want 429", tc.path, tc.limit+1, w.Code)
 			}
 		})
 	}
 
 	// Verifica que tentativas apressadas antes de 1 passo de recarga não sobrescrevem
-	// lastSeen (evitando starvation eterno em clientes com retry rápido).
+	// lastSeen (evitando starvation eterno em clientes com retry rápido) e que
+	// esgotar `auth_session` não bloqueia `/api/v1/auth/login`.
 	l := NewIPRateLimiter()
 	subEngine := gin.New()
 	subEngine.SetTrustedProxies(nil)
 	subEngine.Use(l.Middleware())
 	subEngine.POST("/api/v1/auth/refresh", func(c *gin.Context) { c.Status(http.StatusOK) })
+	subEngine.POST("/api/v1/auth/login", func(c *gin.Context) { c.Status(http.StatusOK) })
 
-	for i := 0; i < 20; i++ {
+	for i := 0; i < authSessionRateLimit; i++ {
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/refresh", nil)
 		req.RemoteAddr = "198.51.100.78:1234"
 		w := httptest.NewRecorder()
@@ -212,9 +221,18 @@ func TestRateLimiter_AuthRefreshUsesStrictBucketAndAllowsSubStepRetry(t *testing
 		}
 	}
 
+	reqLogin := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", nil)
+	reqLogin.RemoteAddr = "198.51.100.78:1234"
+	wLogin := httptest.NewRecorder()
+	subEngine.ServeHTTP(wLogin, reqLogin)
+	if wLogin.Code != http.StatusOK {
+		t.Fatalf("exhausting auth_session must not block /auth/login: got %d", wLogin.Code)
+	}
+
 	l.mu.Lock()
-	v := l.visitors["198.51.100.78:auth"]
-	origLastSeen := time.Now().Add(-2500 * time.Millisecond)
+	v := l.visitors["198.51.100.78:auth_session"]
+	// authSessionRateLimit=60/min => 1s refill step; probe at 800ms then advance to 1.1s.
+	origLastSeen := time.Now().Add(-800 * time.Millisecond)
 	v.lastSeen = origLastSeen
 	l.mu.Unlock()
 
@@ -223,13 +241,12 @@ func TestRateLimiter_AuthRefreshUsesStrictBucketAndAllowsSubStepRetry(t *testing
 	wEarly := httptest.NewRecorder()
 	subEngine.ServeHTTP(wEarly, reqEarly)
 	if wEarly.Code != http.StatusTooManyRequests {
-		t.Fatalf("early retry before 3s step got %d, want 429", wEarly.Code)
+		t.Fatalf("early retry before 1s step got %d, want 429", wEarly.Code)
 	}
 
 	l.mu.Lock()
 	afterEarlyLastSeen := v.lastSeen
-	// Avança para além do limite de 3s mantendo o crédito acumulado de 2.5s.
-	v.lastSeen = afterEarlyLastSeen.Add(-600 * time.Millisecond)
+	v.lastSeen = afterEarlyLastSeen.Add(-300 * time.Millisecond)
 	l.mu.Unlock()
 
 	if !afterEarlyLastSeen.Equal(origLastSeen) {

@@ -1,11 +1,54 @@
 package events
 
 import (
+	"errors"
+	"fmt"
 	"testing"
 	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
 )
+
+type fakeAcknowledger struct {
+	acked  bool
+	nacked bool
+	req    bool
+}
+
+func (f *fakeAcknowledger) Ack(_ uint64, _ bool) error {
+	f.acked = true
+	return nil
+}
+
+func (f *fakeAcknowledger) Nack(_ uint64, _ bool, requeue bool) error {
+	f.nacked = true
+	f.req = requeue
+	return nil
+}
+
+func (f *fakeAcknowledger) Reject(_ uint64, requeue bool) error {
+	f.nacked = true
+	f.req = requeue
+	return nil
+}
+
+func TestPermanentErrorRoutesDirectlyToDLQ(t *testing.T) {
+	baseErr := errors.New("resend api error (status 422): validation_error")
+	wrapped := fmt.Errorf("send invite: %w", MarkPermanent(baseErr))
+	if !IsPermanent(wrapped) {
+		t.Fatal("expected wrapped PermanentError to be detected")
+	}
+	if IsPermanent(baseErr) {
+		t.Fatal("expected plain error not to be permanent")
+	}
+
+	ack := &fakeAcknowledger{}
+	bus := &RabbitMQEventBus{}
+	bus.retryOrDeadLetter(amqp.Delivery{Acknowledger: ack}, "test.retry", "auth.client.invited", wrapped)
+	if !ack.nacked || ack.req || ack.acked {
+		t.Fatalf("expected direct Nack(requeue=false), got %+v", ack)
+	}
+}
 
 func TestRetryCountAcceptsAMQPIntegerRepresentations(t *testing.T) {
 	for _, tc := range []struct {

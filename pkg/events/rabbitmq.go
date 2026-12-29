@@ -816,6 +816,11 @@ func copyAMQPHeaders(headers amqp.Table) amqp.Table {
 }
 
 func (b *RabbitMQEventBus) retryOrDeadLetter(d amqp.Delivery, retryQueueName, eventName string, cause error) {
+	if IsPermanent(cause) {
+		log.Printf("Event %s failed permanently; routing directly to DLQ: %v", eventName, cause)
+		_ = d.Nack(false, false)
+		return
+	}
 	currentAttempt := retryCount(d.Headers)
 	if currentAttempt >= handlerMaxRetries {
 		log.Printf("Event %s exhausted %d handler retries; routing to DLQ: %v", eventName, currentAttempt, cause)

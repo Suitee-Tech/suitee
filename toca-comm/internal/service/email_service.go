@@ -20,6 +20,7 @@ import (
 
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/config"
+	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/logger"
 )
 
@@ -207,11 +208,20 @@ func (s *EmailService) sendResendEmail(ctx context.Context, payload resendEmailR
 	defer resp.Body.Close()
 
 	if resp.StatusCode >= 400 {
+		var apiErr error
 		var errResp map[string]interface{}
 		if err := json.NewDecoder(io.LimitReader(resp.Body, 32_000)).Decode(&errResp); err == nil {
-			return fmt.Errorf("resend api error (status %d): %v", resp.StatusCode, errResp)
+			apiErr = fmt.Errorf("resend api error (status %d): %v", resp.StatusCode, errResp)
+		} else {
+			apiErr = fmt.Errorf("resend api error: status %d", resp.StatusCode)
 		}
-		return fmt.Errorf("resend api error: status %d", resp.StatusCode)
+		// 4xx (except 408/429) indicates invalid payload/address/configuration that
+		// will fail identically on retry — dead-letter immediately instead of
+		// burning all RabbitMQ retry attempts.
+		if resp.StatusCode < 500 && resp.StatusCode != http.StatusRequestTimeout && resp.StatusCode != http.StatusTooManyRequests {
+			return events.MarkPermanent(apiErr)
+		}
+		return apiErr
 	}
 
 	var successResp struct {

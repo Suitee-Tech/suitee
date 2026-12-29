@@ -4,9 +4,11 @@ import {
   isRecoverableStatus,
   needsSessionRecovery,
   recoveryRetryDelay,
+  resolveRecoveryRetryDelay,
   shouldCheckSessionOnWake,
   TOKEN_RENEW_SKEW_SECONDS,
   tokenExpiryMs,
+  tokenTenantId,
 } from "./sessionRecovery";
 
 /** JWT de mentira: só o payload importa (o `exp` é lido sem validar assinatura). */
@@ -62,5 +64,20 @@ describe("sessionRecovery", () => {
     expect(recoveryRetryDelay(1, 100)).toBe(200);
     expect(recoveryRetryDelay(2, 100)).toBe(400);
     expect(recoveryRetryDelay(20, 100)).toBeLessThanOrEqual(4_000);
+  });
+
+  it("lê tenant_id top-level ou em app_metadata", () => {
+    expect(tokenTenantId(fakeJwt({ tenant_id: "tenant-cognito" }))).toBe("tenant-cognito");
+    expect(tokenTenantId(fakeJwt({ app_metadata: { tenant_id: "tenant-supabase" } }))).toBe("tenant-supabase");
+    expect(tokenTenantId(fakeJwt({ sub: "user-1" }))).toBeNull();
+    expect(tokenTenantId(null)).toBeNull();
+  });
+
+  it("respeita Retry-After em 429 e interrompe retry imediato para janelas longas", () => {
+    expect(resolveRecoveryRetryDelay({ response: { status: 429, headers: { "retry-after": "60" } } }, 0, 500)).toBeNull();
+    expect(resolveRecoveryRetryDelay({ response: { status: 429, data: { retry_after_s: 30 } } }, 0, 500)).toBeNull();
+    expect(resolveRecoveryRetryDelay({ response: { status: 429, headers: { "retry-after": "2" } } }, 0, 500)).toBe(2_000);
+    expect(resolveRecoveryRetryDelay({ response: { status: 429 } }, 0, 500)).toBe(2_000);
+    expect(resolveRecoveryRetryDelay({ response: { status: 503 } }, 1, 500)).toBe(1_000);
   });
 });

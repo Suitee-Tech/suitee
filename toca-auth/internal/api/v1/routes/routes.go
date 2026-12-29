@@ -161,7 +161,8 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 		groupService,
 	).WithServiceRepos(accountServiceRepo, credentialServiceRepo).
 		WithDB(pgDB).
-		WithFinancialClient(finClient)
+		WithFinancialClient(finClient).
+		WithEventBus(eventBus)
 
 	invitationService := service.NewInvitationService(
 		accountRepo,
