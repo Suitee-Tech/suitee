@@ -587,7 +587,7 @@ export function Finance() {
   };
 
   return (
-    <div className="flex flex-col h-full bg-muted/50 overflow-auto font-sans relative">
+    <div className="flex flex-col min-h-full bg-muted/50 font-sans relative">
       <div className="flex-none px-6 lg:px-8 py-4 border-b border-border bg-card sticky top-0 z-10 space-y-4">
         <PageHeader
           title="Visão financeira"

@@ -84,7 +84,7 @@ export function Notifications() {
   const unreadCount = notifications.filter((n) => !n.is_read).length;
 
   return (
-    <div className="flex-1 flex flex-col min-w-0 bg-muted/30 h-full overflow-y-auto">
+    <div className="flex-1 flex flex-col min-w-0 bg-muted/30 min-h-full">
       <div className="flex-none flex flex-col sm:flex-row sm:items-center justify-between p-4 sm:px-6 sm:h-[68px] gap-4 border-b border-border bg-card">
         <div className="flex items-center gap-3 min-w-0">
           <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
