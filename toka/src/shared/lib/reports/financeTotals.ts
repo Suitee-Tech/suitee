@@ -22,10 +22,10 @@ import type { OwnerTransfer } from "../../services/transfer.service";
 
 /** Total em centavos de uma cobrança, na unidade em que o backend a guarda. */
 export const chargeTotalCents = (charge: Charge): number => {
-  if (typeof charge.total_amount === "number" && charge.total_amount > 0) {
+  if (typeof charge.total_amount === "number" && Number.isFinite(charge.total_amount) && charge.total_amount >= 0) {
     return Math.round(charge.total_amount * 100);
   }
-  return Math.round((charge.amount || 0) * 100);
+  return Math.round((Number.isFinite(charge.amount) ? charge.amount : 0) * 100);
 };
 
 /** Parcela da cobrança que pertence economicamente à agência, em centavos. */
@@ -43,15 +43,52 @@ export const chargeAgencyCents = (charge: Charge): number => {
 
 /** Saldo aberto de uma cobrança (total menos pago), em centavos. */
 export const chargeOpenCents = (charge: Charge): number => {
-  const paid = typeof charge.paid_amount === "number" ? Math.round(charge.paid_amount * 100) : 0;
+  const status = chargeReceivableStatus(charge);
+  if (status === "encerrado" || (String(charge.status ?? "").toUpperCase() === "PAID" || String(charge.status ?? "").toUpperCase() === "PAGA" || String(charge.status ?? "").toUpperCase() === "PAGO")) {
+    return 0;
+  }
+  const paid = typeof charge.paid_amount === "number" && Number.isFinite(charge.paid_amount)
+    ? Math.max(0, Math.round(charge.paid_amount * 100))
+    : 0;
   return Math.max(0, chargeTotalCents(charge) - paid);
 };
 
-export type ChargeReceivableStatus = "pago" | "pendente" | "vencido";
+export type ChargeReceivableStatus = "pago" | "pendente" | "vencido" | "encerrado";
 
-/** Normaliza o status de uma cobrança para as três categorias do relatório. */
+const isPartialCharge = (charge: Charge): boolean => {
+  const raw = String(charge.status ?? "").toUpperCase();
+  return raw === "PARTIALLY_PAID" || raw === "PARCIAL";
+};
+
+const chargePaidCents = (charge: Charge): number =>
+  typeof charge.paid_amount === "number" && Number.isFinite(charge.paid_amount)
+    ? Math.max(0, Math.round(charge.paid_amount * 100))
+    : 0;
+
+const chargeRealizedAgencyCents = (charge: Charge): number => {
+  const agency = chargeAgencyCents(charge);
+  if (!isPartialCharge(charge)) return agency;
+  const total = chargeTotalCents(charge);
+  if (total <= 0) return 0;
+  return Math.round((agency * Math.min(chargePaidCents(charge), total)) / total);
+};
+
+/** Normaliza o status de uma cobrança para as categorias do relatório. */
 export const chargeReceivableStatus = (charge: Charge): ChargeReceivableStatus => {
   const raw = String(charge.status ?? "").toUpperCase();
+  if (
+    raw === "CANCELLED" ||
+    raw === "CANCELADA" ||
+    raw === "CANCELADO" ||
+    raw === "REVERSED" ||
+    raw === "REVERSADA" ||
+    raw === "REVERTIDA" ||
+    raw === "REVERTIDO" ||
+    raw === "ESTORNADA" ||
+    raw === "ESTORNADO"
+  ) {
+    return "encerrado";
+  }
   if (raw === "PAID" || raw === "PAGA" || raw === "PAGO" || raw === "PARTIALLY_PAID" || raw === "PARCIAL") {
     return "pago";
   }
@@ -121,8 +158,13 @@ export function computeChargePortfolio(charges: Charge[]): ChargePortfolio {
 
   for (const charge of charges) {
     const status = chargeReceivableStatus(charge);
-    if (status === "pago") {
-      grossReceivedCents += chargeTotalCents(charge);
+    if (status === "encerrado") continue;
+    if (isPartialCharge(charge)) {
+      grossReceivedCents += chargePaidCents(charge);
+      pendingCents += chargeOpenCents(charge);
+    } else if (status === "pago") {
+      const paid = chargePaidCents(charge);
+      grossReceivedCents += paid > 0 ? paid : chargeTotalCents(charge);
     } else if (status === "vencido") {
       overdueCents += chargeOpenCents(charge);
     } else {
@@ -153,9 +195,18 @@ export const monthLabelOf = (key: string): string => {
 };
 
 export const monthKeyOf = (iso: string): string => {
+  const dateOnly = /^(\d{4})-(\d{2})-\d{2}$/.exec(String(iso ?? "").trim());
+  if (dateOnly) return `${dateOnly[1]}-${dateOnly[2]}`;
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "2-digit",
+  }).formatToParts(date);
+  const year = parts.find((p) => p.type === "year")?.value;
+  const month = parts.find((p) => p.type === "month")?.value;
+  return year && month ? `${year}-${month}` : "";
 };
 
 const centsToReais = (cents: number): number => cents / 100;
@@ -193,8 +244,9 @@ export function computeFinanceTotals(
   for (const charge of charges) {
     if (!inWindow(chargeEconomicDate(charge))) continue;
     if (chargeReceivableStatus(charge) !== "pago") continue;
-    revenueCents += chargeAgencyCents(charge);
-    receivedCents += chargeAgencyCents(charge);
+    const realized = chargeRealizedAgencyCents(charge);
+    revenueCents += realized;
+    receivedCents += realized;
   }
 
   for (const transfer of transfers) {
@@ -251,7 +303,7 @@ export function computeFinanceMonthly(
     if (!inWindow(date)) continue;
     const status = chargeReceivableStatus(charge);
     if (status !== "pago") continue;
-    bucketFor(monthKeyOf(date)).revenue += centsToReais(chargeAgencyCents(charge));
+    bucketFor(monthKeyOf(date)).revenue += centsToReais(chargeRealizedAgencyCents(charge));
   }
   for (const commission of commissions) {
     const status = String(commission.status ?? "").toUpperCase();

@@ -162,10 +162,20 @@ func (s *EmailService) sendSMTPEmail(ctx context.Context, payload resendEmailReq
 	if err := client.Mail(fromAddress.Address); err != nil {
 		return fmt.Errorf("SMTP MAIL FROM: %w", err)
 	}
-	for _, to := range payload.To {
-		if err := client.Rcpt(to); err != nil {
-			return fmt.Errorf("SMTP RCPT TO %s: %w", to, err)
+	recipients := make([]string, 0, len(payload.To))
+	for _, rawTo := range payload.To {
+		cleanTo := strings.NewReplacer("\r", "", "\n", "").Replace(strings.TrimSpace(rawTo))
+		parsed, err := mail.ParseAddress(cleanTo)
+		if err != nil || parsed.Address == "" || strings.ContainsAny(parsed.Address, "\r\n") {
+			return fmt.Errorf("SMTP invalid recipient address")
 		}
+		if err := client.Rcpt(parsed.Address); err != nil {
+			return fmt.Errorf("SMTP RCPT TO %s: %w", parsed.Address, err)
+		}
+		recipients = append(recipients, parsed.Address)
+	}
+	if len(recipients) == 0 {
+		return fmt.Errorf("SMTP missing recipient address")
 	}
 
 	data, err := client.Data()
@@ -177,7 +187,7 @@ func (s *EmailService) sendSMTPEmail(ctx context.Context, payload resendEmailReq
 	body := strings.ReplaceAll(payload.HTML, "\n", "\r\n")
 	var msg bytes.Buffer
 	fmt.Fprintf(&msg, "From: %s\r\n", fromAddress.String())
-	fmt.Fprintf(&msg, "To: %s\r\n", strings.Join(payload.To, ", "))
+	fmt.Fprintf(&msg, "To: %s\r\n", strings.Join(recipients, ", "))
 	if subject != "" {
 		fmt.Fprintf(&msg, "Subject: %s\r\n", mime.QEncoding.Encode("UTF-8", subject))
 	}

@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
 	"github.com/oginoino/toca/pkg/clients"
+	"github.com/oginoino/toca/pkg/timeutil"
 	"github.com/oginoino/toca/toca-financial/internal/domain/journal"
 	"github.com/oginoino/toca/toca-financial/internal/domain/managed_bill"
 	"github.com/oginoino/toca/toca-financial/internal/domain/rental_charge_config"
@@ -130,7 +132,15 @@ func (st *MonthlyStatement) RebuildFlowSummaries() {
 				brokerage += *t.BrokerageAmount
 			}
 			if t.EconomicBreakdown != nil {
-				summary.DiscountAmount += float64(t.EconomicBreakdown.DiscountCents) / 100
+				impliedGap := t.GrossRent - t.NetAmount - t.AdminFeeAmount - t.MaintenanceDeductions - t.OtherDeductions
+				if impliedGap < 0 {
+					impliedGap = 0
+				}
+				reportedDiscount := float64(t.EconomicBreakdown.DiscountCents) / 100
+				if reportedDiscount > impliedGap {
+					reportedDiscount = math.Round(impliedGap*100) / 100
+				}
+				summary.DiscountAmount += reportedDiscount
 				summary.IntermediationAmount += float64(t.EconomicBreakdown.IntermediationRevenueCents) / 100
 				summary.IntermediationCommissionFundedAmount += float64(t.EconomicBreakdown.CommissionFundedCents) / 100
 			}
@@ -215,13 +225,22 @@ func (s *OwnerStatementService) GenerateMonthly(ctx context.Context, tenantID, o
 		return nil, errors.New("month must be 1..12")
 	}
 	refMonth := fmt.Sprintf("%04d-%02d", year, month)
-	transfers, _, err := s.transferRepo.Search(ctx, tenantID, transfer.SearchFilter{
-		OwnerID:        ownerLeadID,
-		ReferenceMonth: refMonth,
-		Limit:          200, // 200 transfers de um único owner num mês é teto folgado
-	})
-	if err != nil {
-		return nil, err
+	const transferPageSize = int64(200)
+	var transfers []*transfer.OwnerTransfer
+	for offset := int64(0); ; offset += transferPageSize {
+		page, total, err := s.transferRepo.Search(ctx, tenantID, transfer.SearchFilter{
+			OwnerID:        ownerLeadID,
+			ReferenceMonth: refMonth,
+			Limit:          transferPageSize,
+			Offset:         offset,
+		})
+		if err != nil {
+			return nil, err
+		}
+		transfers = append(transfers, page...)
+		if int64(len(page)) < transferPageSize || offset+int64(len(page)) >= total {
+			break
+		}
 	}
 
 	stmt := &MonthlyStatement{
@@ -235,7 +254,7 @@ func (s *OwnerStatementService) GenerateMonthly(ctx context.Context, tenantID, o
 	}
 	contractFlows := make(map[string]string)
 	for _, t := range transfers {
-		if t == nil {
+		if t == nil || t.Status == transfer.StatusCancelled {
 			continue
 		}
 		breakdownFlow := ""
@@ -326,13 +345,22 @@ func (s *OwnerStatementService) GenerateMonthly(ctx context.Context, tenantID, o
 	stmt.ManagedBills = []ManagedBillLine{}
 	for contractID := range contractIDs {
 		if s.managedBillRepo != nil {
-			bills, _, err := s.managedBillRepo.List(ctx, tenantID, managed_bill.Filter{
-				ContractID:      contractID,
-				CompetenceMonth: refMonth,
-				Limit:           200,
-			})
-			if err != nil {
-				return nil, fmt.Errorf("list managed bills for contract %s: %w", contractID, err)
+			const billPageSize = int64(200)
+			var bills []*managed_bill.ManagedBill
+			for offset := int64(0); ; offset += billPageSize {
+				page, total, err := s.managedBillRepo.List(ctx, tenantID, managed_bill.Filter{
+					ContractID:      contractID,
+					CompetenceMonth: refMonth,
+					Limit:           billPageSize,
+					Offset:          offset,
+				})
+				if err != nil {
+					return nil, fmt.Errorf("list managed bills for contract %s: %w", contractID, err)
+				}
+				bills = append(bills, page...)
+				if int64(len(page)) < billPageSize || offset+int64(len(page)) >= total {
+					break
+				}
 			}
 			for _, b := range bills {
 				if b == nil {
@@ -348,17 +376,38 @@ func (s *OwnerStatementService) GenerateMonthly(ctx context.Context, tenantID, o
 					Status:      string(b.Status),
 					DueDate:     &due,
 				})
-				stmt.ManagedBillsTotal += float64(b.AmountCents) / 100
+				if b.Status != managed_bill.StatusCancelled {
+					stmt.ManagedBillsTotal += float64(b.AmountCents) / 100
+				}
 			}
 		}
 		if s.journalRepo != nil {
-			entries, _, err := s.journalRepo.List(ctx, tenantID, contractID, 0, 1000)
-			if err != nil {
-				return nil, fmt.Errorf("list journal entries for contract %s: %w", contractID, err)
+			loc := timeutil.LocationForTenant(ctx, tenantID)
+			const journalPageSize = int64(1000)
+			var entries []*journal.Entry
+			for offset := int64(0); ; offset += journalPageSize {
+				page, total, err := s.journalRepo.List(ctx, tenantID, contractID, journalPageSize, offset)
+				if err != nil {
+					return nil, fmt.Errorf("list journal entries for contract %s: %w", contractID, err)
+				}
+				entries = append(entries, page...)
+				if int64(len(page)) < journalPageSize || offset+int64(len(page)) >= total {
+					break
+				}
 			}
 			for _, e := range entries {
 				if e == nil {
 					continue
+				}
+				entryDate := e.Date
+				if entryDate.IsZero() {
+					entryDate = e.CreatedAt
+				}
+				if !entryDate.IsZero() {
+					localDate := entryDate.In(loc)
+					if localDate.Year() != year || int(localDate.Month()) != month {
+						continue
+					}
 				}
 				for _, leg := range e.Legs {
 					sign := int64(1)
@@ -425,6 +474,9 @@ func (s *OwnerStatementService) LatestBalance(ctx context.Context, tenantID, own
 		OwnerLeadID: ownerLeadID,
 	}
 	for _, t := range transfers {
+		if t == nil || t.Status == transfer.StatusCancelled {
+			continue
+		}
 		baseTotal, baseReserved := t.OwnerBalanceBaseTotalCents, t.OwnerBalanceBaseReservedCents
 		if baseTotal <= 0 && baseReserved <= 0 && t.OwnerBalance != nil {
 			// Rolling-deployment compat: rows anteriores ao campo base.
@@ -449,12 +501,16 @@ func (s *OwnerStatementService) LatestBalance(ctx context.Context, tenantID, own
 		summary.UpdatedAt = t.UpdatedAt
 		return summary, nil
 	}
-	// Nenhuma row com subledger: usa o transfer mais recente (se houver)
+	// Nenhuma row com subledger: usa o transfer não-cancelado mais recente
 	// apenas para timestamps e reporta HasBalance=false.
-	if len(transfers) > 0 {
-		summary.TransferID = transfers[0].ID
-		summary.ReferenceMonth = transfers[0].ReferenceMonth
-		summary.UpdatedAt = transfers[0].UpdatedAt
+	for _, t := range transfers {
+		if t == nil || t.Status == transfer.StatusCancelled {
+			continue
+		}
+		summary.TransferID = t.ID
+		summary.ReferenceMonth = t.ReferenceMonth
+		summary.UpdatedAt = t.UpdatedAt
+		break
 	}
 	return summary, nil
 }

@@ -123,6 +123,28 @@ describe("financeTotals · fronteira econômica da imobiliária", () => {
     expect(chargeReceivableStatus(rentCharge("PENDING"))).toBe("pendente");
     expect(chargeReceivableStatus(rentCharge("OVERDUE"))).toBe("vencido");
     expect(chargeReceivableStatus(rentCharge("PARTIALLY_PAID"))).toBe("pago");
+    expect(chargeReceivableStatus(rentCharge("CANCELLED"))).toBe("encerrado");
+    expect(chargeReceivableStatus(rentCharge("REVERSED"))).toBe("encerrado");
+  });
+
+  it("exclui canceladas e estornadas da carteira e separa pago x aberto na parcial", () => {
+    const partial: Charge = {
+      ...rentCharge("PARTIALLY_PAID", "2026-09-12T12:00:00Z"),
+      paid_amount: 400,
+    };
+    const portfolio = computeChargePortfolio([
+      rentCharge("CANCELLED"),
+      rentCharge("REVERSED"),
+      partial,
+    ]);
+    expect(portfolio.pending).toBe(600);
+    expect(portfolio.overdue).toBe(0);
+    expect(portfolio.grossReceived).toBe(400);
+
+    const totals = computeFinanceTotals([rentCharge("CANCELLED"), rentCharge("REVERSED"), partial], [], [], window2026);
+    expect(totals.revenue).toBe(40);
+    expect(totals.received).toBe(40);
+    expect(totals.pending).toBe(600);
   });
 
   it("agrupa a série mensal por mês econômico", () => {

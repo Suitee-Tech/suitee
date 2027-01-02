@@ -30,8 +30,19 @@ export type ChargeContextLabels = {
   nature: string;
 };
 
-export function getChargeContextLabels(type?: string | null): ChargeContextLabels {
-  const isSale = type === "SALE";
+const SALE_CONTRACT_TYPES = new Set(["SALE", "VENDA"]);
+const RENT_CONTRACT_TYPES = new Set(["RENT", "LOCACAO", "LOCAÇÃO"]);
+
+export function isSaleContractType(contractType?: string | null): boolean {
+  const normalized = contractType?.trim().toUpperCase() ?? "";
+  return SALE_CONTRACT_TYPES.has(normalized);
+}
+
+export function getChargeContextLabels(type?: string | null, contractType?: string | null): ChargeContextLabels {
+  const normalizedType = type?.trim().toUpperCase() ?? "";
+  const isSale =
+    SALE_CONTRACT_TYPES.has(normalizedType) ||
+    (isSaleContractType(contractType) && !RENT_CONTRACT_TYPES.has(normalizedType));
   return {
     isSale,
     buyer: isSale ? "Comprador" : "Inquilino",

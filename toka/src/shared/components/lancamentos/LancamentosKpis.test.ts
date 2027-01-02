@@ -134,7 +134,7 @@ describe("classifyLancamentos", () => {
 
     expect(result.aReceber).toEqual({
       count: 2,
-      amount: 1750.5,
+      amount: 1249.5,
     });
   });
 });

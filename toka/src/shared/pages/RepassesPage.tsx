@@ -135,7 +135,7 @@ export default function RepassesPage() {
           onProcess={async (transferId, evidence) => {
             await processTransfer(transferId, evidence);
             modals.close();
-            toast.success("Repasse processado", { description: "Comprovante registrado no audit trail." });
+            toast.success("Repasse processado", { description: "Comprovante registrado na trilha de auditoria." });
           }}
         />
       )}
@@ -164,6 +164,7 @@ export default function RepassesPage() {
         variant={modals.confirm?.variant}
         doubleConfirm={modals.confirm?.doubleConfirm}
         doubleConfirmLabel={modals.confirm?.doubleConfirmLabel}
+        input={modals.confirm?.input}
         onConfirm={modals.confirm?.onConfirm ?? (() => {})}
         onCancel={modals.closeConfirm}
       />

@@ -36,9 +36,11 @@ const InteligenciaPage = withSuspense(lazy(() => import("./pages/Inteligencia"))
 const PrivacyPagePage = withSuspense(lazy(() => import("./pages/PrivacyPage").then((m) => ({ default: m.PrivacyPage }))));
 const TermsPagePage = withSuspense(lazy(() => import("./pages/TermsPage").then((m) => ({ default: m.TermsPage }))));
 const VerifySignaturePage = withSuspense(lazy(() => import("./pages/VerifySignature").then((m) => ({ default: m.VerifySignature }))));
+const SandboxCheckoutPage = withSuspense(lazy(() => import("../apps/portal/pages/SandboxCheckoutPage").then((m) => ({ default: m.SandboxCheckoutPage }))));
 
 export const router = createBrowserRouter([
   ...getPortalRouteObjects(),
+  { path: "/pagamentos/sandbox/:chargeId", Component: SandboxCheckoutPage, errorElement: routeError },
   {
     Component: AdminRoot,
     errorElement: routeError,

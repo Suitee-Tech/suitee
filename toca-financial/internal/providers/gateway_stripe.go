@@ -3,6 +3,8 @@ package providers
 import (
 	"context"
 	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -15,66 +17,96 @@ import (
 
 const stripeWebhookMaxSkew = 5 * time.Minute
 
-// StripeGateway adapta o Stripe à interface PaymentGateway.
-//
-// Documentação: https://stripe.com/docs/api
-//
-// Variáveis de ambiente:
-//   PAYMENT_GATEWAY_PROVIDER=stripe
-//   PAYMENT_GATEWAY_API_KEY=<sk_live_... ou sk_test_...>
-//   PAYMENT_GATEWAY_WEBHOOK_SECRET=<whsec_...>  (Stripe Webhook signing secret)
-//   PAYMENT_GATEWAY_WEBHOOK_ALLOWED_IPS=         (opcional, Stripe usa HMAC)
-//
-// Esta implementação cria um PaymentIntent com metadata["charge_id"] = ChargeID
-// para correlação no webhook. Para pix brasileiro, usa payment_method_types=["pix"].
+// StripeGateway adapts Stripe Checkout Sessions & Webhooks (https://stripe.com/docs/api).
 type StripeGateway struct {
 	cfg    GatewayConfig
 	client *http.Client
 }
 
 func NewStripeGateway(cfg GatewayConfig) *StripeGateway {
-	base := cfg.BaseURL
+	base := strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
 	if base == "" {
 		base = "https://api.stripe.com/v1"
 	}
 	cfg.BaseURL = base
 	return &StripeGateway{
 		cfg:    cfg,
-		client: &http.Client{Timeout: 15 * time.Second},
+		client: newGatewayHTTPClient(cfg, 15*time.Second),
 	}
 }
 
 func (g *StripeGateway) ProviderName() string { return "stripe" }
 
-// CreatePaymentLink cria um PaymentIntent no Stripe e retorna o client_secret
-// ou um Checkout Session URL dependendo do modo.
+func (g *StripeGateway) headers(formEncoded bool, idempotencyKey string) map[string]string {
+	h := map[string]string{
+		"Authorization":  "Bearer " + g.cfg.APIKey,
+		"User-Agent":     "Suitee-Financial/1.0",
+		"Stripe-Version": "2024-06-20",
+	}
+	if formEncoded {
+		h["Content-Type"] = "application/x-www-form-urlencoded"
+	}
+	if strings.TrimSpace(idempotencyKey) != "" {
+		h["Idempotency-Key"] = strings.TrimSpace(idempotencyKey)
+	}
+	return h
+}
+
+// Ping verifies the Stripe API key via GET /balance.
+func (g *StripeGateway) Ping(ctx context.Context) error {
+	resp, err := doHTTP(ctx, g.client, http.MethodGet, g.cfg.BaseURL+"/balance", nil, g.headers(false, ""))
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return fmt.Errorf("%w: stripe auth HTTP %d", ErrPaymentProviderRejected, resp.StatusCode)
+	}
+	if resp.StatusCode >= 400 {
+		return fmt.Errorf("%w: stripe ping HTTP %d", ErrPaymentProviderUnavailable, resp.StatusCode)
+	}
+	return nil
+}
+
 func (g *StripeGateway) CreatePaymentLink(ctx context.Context, in PaymentLinkInput) (*PaymentLink, error) {
-	// Usamos Checkout Session para ter URL pronta (não requer integração JS).
 	params := url.Values{}
-	params.Set("payment_method_types[]", "pix")
-	params.Add("payment_method_types[]", "card")
+	methods := resolveStripeMethods(in.EnabledMethods, g.cfg.EnabledMethods)
+	for _, m := range methods {
+		params.Add("payment_method_types[]", m)
+	}
+	desc := strings.TrimSpace(in.Description)
+	if desc == "" {
+		desc = fmt.Sprintf("Cobrança %s", in.ChargeID)
+	}
 	params.Set("line_items[0][price_data][currency]", "brl")
 	params.Set("line_items[0][price_data][unit_amount]", fmt.Sprintf("%d", in.AmountCents))
-	params.Set("line_items[0][price_data][product_data][name]", fmt.Sprintf("Cobrança %s", in.ChargeID))
+	params.Set("line_items[0][price_data][product_data][name]", desc)
 	params.Set("line_items[0][quantity]", "1")
 	params.Set("mode", "payment")
+	// Duplicate metadata onto PaymentIntent so charge.refunded carries charge_id.
 	params.Set("metadata[charge_id]", in.ChargeID)
 	params.Set("metadata[tenant_id]", in.TenantID)
-	params.Set("customer_email", in.CustomerEmail)
-	params.Set("success_url", g.cfg.SuccessURL)
-	params.Set("cancel_url", g.cfg.CancelURL)
-	body := strings.NewReader(params.Encode())
+	params.Set("payment_intent_data[metadata][charge_id]", in.ChargeID)
+	params.Set("payment_intent_data[metadata][tenant_id]", in.TenantID)
+	if strings.TrimSpace(in.CustomerEmail) != "" {
+		params.Set("customer_email", strings.TrimSpace(in.CustomerEmail))
+	}
+	successURL := firstNonEmpty(in.SuccessURL, g.cfg.SuccessURL)
+	cancelURL := firstNonEmpty(in.CancelURL, g.cfg.CancelURL)
+	if successURL != "" {
+		params.Set("success_url", successURL)
+	}
+	if cancelURL != "" {
+		params.Set("cancel_url", cancelURL)
+	}
 
-	resp, err := doHTTP(ctx, g.client, "POST",
-		g.cfg.BaseURL+"/checkout/sessions",
-		body,
-		map[string]string{
-			"Authorization": "Bearer " + g.cfg.APIKey,
-			"Content-Type":  "application/x-www-form-urlencoded",
-			"User-Agent":    "Suitee-Financial/1.0",
-			"Stripe-Version": "2024-06-20",
-		},
-	)
+	idemKey := strings.TrimSpace(in.IdempotencyKey)
+	if idemKey == "" && in.ChargeID != "" {
+		sum := sha256.Sum256([]byte(fmt.Sprintf("stripe:%s:%s:%d", in.TenantID, in.ChargeID, in.AmountCents)))
+		idemKey = hex.EncodeToString(sum[:16])
+	}
+
+	resp, err := doHTTP(ctx, g.client, http.MethodPost, g.cfg.BaseURL+"/checkout/sessions", strings.NewReader(params.Encode()), g.headers(true, idemKey))
 	if err != nil {
 		return nil, err
 	}
@@ -84,9 +116,10 @@ func (g *StripeGateway) CreatePaymentLink(ctx context.Context, in PaymentLinkInp
 		return nil, fmt.Errorf("%w: stripe HTTP %d: %s", ErrPaymentProviderRejected, resp.StatusCode, string(raw))
 	}
 	var out struct {
-		ID         string `json:"id"`
-		URL        string `json:"url"`
-		ExpiresAt  int64  `json:"expires_at"`
+		ID            string `json:"id"`
+		URL           string `json:"url"`
+		PaymentIntent string `json:"payment_intent"`
+		ExpiresAt     int64  `json:"expires_at"`
 	}
 	if err := json.Unmarshal(raw, &out); err != nil || out.URL == "" {
 		return nil, fmt.Errorf("%w: stripe parse checkout session", ErrPaymentProviderUnavailable)
@@ -96,15 +129,37 @@ func (g *StripeGateway) CreatePaymentLink(ctx context.Context, in PaymentLinkInp
 		exp = time.Unix(out.ExpiresAt, 0).UTC()
 	}
 	return &PaymentLink{
-		URL:        out.URL,
-		ExternalID: out.ID,
-		Provider:   "stripe",
-		ExpiresAt:  exp,
+		URL:                out.URL,
+		ExternalID:         out.ID,
+		PSPSessionID:       out.ID,
+		PSPPaymentIntentID: out.PaymentIntent,
+		Provider:           "stripe",
+		ExpiresAt:          exp,
 	}, nil
 }
 
-// VerifyWebhookSignature verifica a assinatura Stripe-Signature (HMAC-SHA256 com timestamp).
-// Referência: https://stripe.com/docs/webhooks/signatures
+// CancelPaymentLink expires an open Stripe Checkout Session (404/410/already expired = nil).
+func (g *StripeGateway) CancelPaymentLink(ctx context.Context, externalID string) error {
+	externalID = strings.TrimSpace(externalID)
+	if externalID == "" {
+		return nil
+	}
+	resp, err := doHTTP(ctx, g.client, http.MethodPost, g.cfg.BaseURL+"/checkout/sessions/"+url.PathEscape(externalID)+"/expire", nil, g.headers(true, ""))
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone {
+		return nil
+	}
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	lower := strings.ToLower(string(body))
+	if strings.Contains(lower, "already expired") || strings.Contains(lower, "status of `expired`") {
+		return nil
+	}
+	return fmt.Errorf("%w: stripe expire HTTP %d: %s", ErrPaymentProviderRejected, resp.StatusCode, string(body))
+}
+
 func (g *StripeGateway) VerifyWebhookSignature(header http.Header, body []byte) error {
 	if strings.TrimSpace(g.cfg.WebhookSecret) == "" {
 		return ErrGatewaySignatureInvalid
@@ -113,7 +168,6 @@ func (g *StripeGateway) VerifyWebhookSignature(header http.Header, body []byte) 
 	if sig == "" {
 		return ErrGatewaySignatureInvalid
 	}
-	// Stripe usa: "t=<ts>,v1=<hmac>[,v1=<rotated-hmac>...]"
 	parts := strings.Split(sig, ",")
 	var ts string
 	var v1Sigs []string
@@ -138,7 +192,6 @@ func (g *StripeGateway) VerifyWebhookSignature(header http.Header, body []byte) 
 	if skew > stripeWebhookMaxSkew || skew < -stripeWebhookMaxSkew {
 		return ErrGatewaySignatureInvalid
 	}
-	// payload = timestamp + "." + body
 	payload := append([]byte(ts+"."), body...)
 	expected := hmacSHA256Hex([]byte(g.cfg.WebhookSecret), payload)
 	for _, candidate := range v1Sigs {
@@ -149,18 +202,25 @@ func (g *StripeGateway) VerifyWebhookSignature(header http.Header, body []byte) 
 	return ErrGatewaySignatureInvalid
 }
 
-// ParseWebhookEvent mapeia eventos do Stripe para GatewayWebhookEvent.
 func (g *StripeGateway) ParseWebhookEvent(body []byte) (*GatewayWebhookEvent, error) {
 	var payload struct {
-		Type string `json:"type"`
-		Data struct {
+		ID       string `json:"id"`
+		Type     string `json:"type"`
+		Livemode *bool  `json:"livemode"`
+		Data     struct {
 			Object struct {
-				ID              string            `json:"id"`
-				Metadata        map[string]string `json:"metadata"`
-				AmountReceived  int64             `json:"amount_received"`
-				AmountTotal     int64             `json:"amount_total"`
-				Created         int64             `json:"created"`
-				PaymentIntent   string            `json:"payment_intent"`
+				ID                  string            `json:"id"`
+				Object              string            `json:"object"`
+				Metadata            map[string]string `json:"metadata"`
+				AmountReceived      int64             `json:"amount_received"`
+				AmountTotal         int64             `json:"amount_total"`
+				AmountRefunded      int64             `json:"amount_refunded"`
+				PaymentStatus       string            `json:"payment_status"`
+				PaymentMethodTypes  []string          `json:"payment_method_types"`
+				Created             int64             `json:"created"`
+				PaymentIntent       string            `json:"payment_intent"`
+				ReceiptURL          string            `json:"receipt_url"`
+				HostedInvoiceURL    string            `json:"hosted_invoice_url"`
 			} `json:"object"`
 		} `json:"data"`
 	}
@@ -168,23 +228,27 @@ func (g *StripeGateway) ParseWebhookEvent(body []byte) (*GatewayWebhookEvent, er
 		return nil, ErrGatewayEventNotRecognized
 	}
 
-	chargeID := payload.Data.Object.Metadata["charge_id"]
+	chargeID := strings.TrimSpace(payload.Data.Object.Metadata["charge_id"])
 	if chargeID == "" {
 		return nil, ErrGatewayChargeNotFound
 	}
 
+	paymentStatus := strings.ToLower(strings.TrimSpace(payload.Data.Object.PaymentStatus))
 	var eventType GatewayEventType
 	switch payload.Type {
-	case "checkout.session.completed", "payment_intent.succeeded":
+	case "checkout.session.completed":
+		// Fail-closed: async methods (e.g. boleto/delayed PIX) emit completed while unpaid.
+		if paymentStatus == "paid" {
+			eventType = GatewayEventPaymentConfirmed
+		} else {
+			eventType = GatewayEventPaymentPending
+		}
+	case "payment_intent.succeeded", "checkout.session.async_payment_succeeded":
 		eventType = GatewayEventPaymentConfirmed
-	case "payment_intent.payment_failed":
+	case "payment_intent.payment_failed", "checkout.session.async_payment_failed":
 		eventType = GatewayEventPaymentFailed
 	case "charge.refunded":
 		eventType = GatewayEventPaymentRefunded
-	case "checkout.session.async_payment_succeeded":
-		eventType = GatewayEventPaymentConfirmed
-	case "checkout.session.async_payment_failed":
-		eventType = GatewayEventPaymentFailed
 	default:
 		return nil, ErrGatewayEventNotRecognized
 	}
@@ -197,15 +261,118 @@ func (g *StripeGateway) ParseWebhookEvent(body []byte) (*GatewayWebhookEvent, er
 	if payload.Data.Object.Created > 0 {
 		paidAt = time.Unix(payload.Data.Object.Created, 0)
 	}
+	method := "UNKNOWN"
+	if len(payload.Data.Object.PaymentMethodTypes) > 0 {
+		method = normalizePaymentMethod(payload.Data.Object.PaymentMethodTypes[0])
+	}
+	isSim := false
+	if payload.Livemode != nil && !*payload.Livemode {
+		isSim = true
+	}
 
-	return &GatewayWebhookEvent{
-		EventType:   eventType,
-		ChargeID:    chargeID,
-		ExternalID:  payload.Data.Object.ID,
-		AmountCents: amount,
-		PaidAt:      paidAt,
-		Provider:    "stripe",
-		RawPayload:  body,
-	}, nil
+	evt := &GatewayWebhookEvent{
+		EventType:         eventType,
+		ExternalEventID:   strings.TrimSpace(payload.ID),
+		ChargeID:          chargeID,
+		ExternalID:        payload.Data.Object.ID,
+		ProviderTenantID:  strings.TrimSpace(payload.Data.Object.Metadata["tenant_id"]),
+		PaymentMethodUsed: method,
+		PaymentStatus:     paymentStatus,
+		AmountCents:       amount,
+		RefundedCents:     payload.Data.Object.AmountRefunded,
+		PaidAt:            paidAt,
+		Provider:          "stripe",
+		ReceiptURL:        SafeHTTPSReceiptURL(firstNonEmpty(payload.Data.Object.ReceiptURL, payload.Data.Object.HostedInvoiceURL)),
+		IsSimulated:       isSim,
+		RawPayload:        body,
+	}
+	switch {
+	case strings.HasPrefix(evt.ExternalID, "cs_"):
+		evt.PSPSessionID = evt.ExternalID
+		evt.PSPPaymentIntentID = payload.Data.Object.PaymentIntent
+	case strings.HasPrefix(evt.ExternalID, "pi_"):
+		evt.PSPPaymentIntentID = evt.ExternalID
+	case strings.HasPrefix(evt.ExternalID, "ch_"):
+		evt.PSPChargeID = evt.ExternalID
+		evt.PSPPaymentIntentID = payload.Data.Object.PaymentIntent
+	}
+	return evt, nil
 }
 
+// FetchPaymentReceipt resolves Stripe's public receipt_url for a charge (ch_),
+// payment_intent (pi_), or checkout.session (cs_).
+func (g *StripeGateway) FetchPaymentReceipt(ctx context.Context, externalID string) (string, error) {
+	id := strings.TrimSpace(externalID)
+	if id == "" {
+		return "", ErrGatewayChargeNotFound
+	}
+	var endpoint string
+	switch {
+	case strings.HasPrefix(id, "ch_"):
+		endpoint = g.cfg.BaseURL + "/charges/" + url.PathEscape(id)
+	case strings.HasPrefix(id, "pi_"):
+		endpoint = g.cfg.BaseURL + "/payment_intents/" + url.PathEscape(id) + "?expand[]=latest_charge"
+	case strings.HasPrefix(id, "cs_"):
+		endpoint = g.cfg.BaseURL + "/checkout/sessions/" + url.PathEscape(id) + "?expand[]=payment_intent.latest_charge"
+	default:
+		return "", nil
+	}
+	resp, err := doHTTP(ctx, g.client, http.MethodGet, endpoint, nil, g.headers(false, ""))
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return "", fmt.Errorf("%w: stripe auth HTTP %d", ErrPaymentProviderRejected, resp.StatusCode)
+	}
+	if resp.StatusCode >= 400 {
+		return "", fmt.Errorf("%w: stripe receipt HTTP %d", ErrPaymentProviderUnavailable, resp.StatusCode)
+	}
+	var parsed struct {
+		ReceiptURL   string `json:"receipt_url"`
+		LatestCharge struct {
+			ReceiptURL string `json:"receipt_url"`
+		} `json:"latest_charge"`
+		PaymentIntent struct {
+			LatestCharge struct {
+				ReceiptURL string `json:"receipt_url"`
+			} `json:"latest_charge"`
+		} `json:"payment_intent"`
+	}
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return "", fmt.Errorf("%w: stripe receipt parse failed", ErrPaymentProviderUnavailable)
+	}
+	return SafeHTTPSReceiptURL(firstNonEmpty(
+		parsed.ReceiptURL,
+		parsed.LatestCharge.ReceiptURL,
+		parsed.PaymentIntent.LatestCharge.ReceiptURL,
+	)), nil
+}
+
+func resolveStripeMethods(inputMethods, cfgMethods []string) []string {
+	src := inputMethods
+	if len(src) == 0 {
+		src = cfgMethods
+	}
+	out := make([]string, 0, len(src))
+	seen := make(map[string]bool)
+	for _, m := range src {
+		switch normalizePaymentMethod(m) {
+		case "PIX":
+			if !seen["pix"] {
+				seen["pix"] = true
+				out = append(out, "pix")
+			}
+		case "CARD":
+			if !seen["card"] {
+				seen["card"] = true
+				out = append(out, "card")
+			}
+		}
+	}
+	if len(out) == 0 {
+		return []string{"pix", "card"}
+	}
+	return out
+}

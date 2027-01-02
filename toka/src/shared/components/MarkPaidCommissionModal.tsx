@@ -220,10 +220,12 @@ export function MarkPaidCommissionModal({
             <p className="text-xs text-muted-foreground">{proofHint}</p>
           </PanelSection>
 
-          <FinancialActionNotice>
-            A correção é registrada no audit trail. O status e o valor financeiro permanecem inalterados ao anexar
-            evidência a uma comissão já paga.
-          </FinancialActionNotice>
+          {attachingProof && (
+            <FinancialActionNotice>
+              A correção é registrada na trilha de auditoria. O status e o valor financeiro permanecem inalterados ao anexar
+              evidência a uma comissão já paga.
+            </FinancialActionNotice>
+          )}
         </form>
       </Form>
     </FinancialActionPanel>

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/domain/valueobjects"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
@@ -34,6 +35,7 @@ import (
 // Todas as operações são idempotentes pelo `reference_id`/`source_event_id`
 // derivados do chamado.
 type MaintenanceBillingService struct {
+	db               *database.PostgresDB
 	chargeService    *ChargeService
 	rentalConfigRepo rental_charge_config.Repository
 	chargeRepo       charge.RepositoryInterface
@@ -42,6 +44,13 @@ type MaintenanceBillingService struct {
 	txService        *TransactionService
 	journal          *JournalService
 	now              func() time.Time
+}
+
+// WithDB enables atomic SQL transactions wrapping maintenance journal writes
+// with their accompanying charge, transfer, or credit-note updates.
+func (s *MaintenanceBillingService) WithDB(db *database.PostgresDB) *MaintenanceBillingService {
+	s.db = db
+	return s
 }
 
 // WithTransactions habilita o crédito avulso (devolução ao inquilino ou ao
@@ -302,22 +311,28 @@ func (s *MaintenanceBillingService) Apply(
 		log.Printf("[INFO] maintenance.billing: ticket=%s sem lançamento — %s", in.TicketID, nature.Reason)
 		return nil, nil
 	}
-	if nature.AdvancesFromAgency {
-		if err := s.postAgencyAdvance(ctx, in, amount); err != nil {
-			return nil, err
+	var target *MaintenanceBillingTarget
+	err = runInServiceOrFallbackTx(ctx, s.db, func(txCtx context.Context) error {
+		if nature.AdvancesFromAgency {
+			if err := s.postAgencyAdvance(txCtx, in, amount); err != nil {
+				return err
+			}
 		}
+		var applyErr error
+		switch resolveTarget(in.PayerRole, in.Target) {
+		case TargetNextCharge:
+			target, applyErr = s.applyToNextTenantCharge(txCtx, in, amount, sourceEventID, nature)
+		case TargetNextTransfer:
+			target, applyErr = s.applyToNextOwnerTransfer(txCtx, in, amount)
+		case TargetStandalone:
+			target, applyErr = s.createStandaloneMaintenanceCharge(txCtx, in, amount, sourceEventID, nature)
+		}
+		return applyErr
+	})
+	if err != nil {
+		return nil, err
 	}
-
-	switch resolveTarget(in.PayerRole, in.Target) {
-	case TargetNextCharge:
-		return s.applyToNextTenantCharge(ctx, in, amount, sourceEventID, nature)
-	case TargetNextTransfer:
-		return s.applyToNextOwnerTransfer(ctx, in, amount)
-	case TargetStandalone:
-		return s.createStandaloneMaintenanceCharge(ctx, in, amount, sourceEventID, nature)
-	default:
-		return nil, nil
-	}
+	return target, nil
 }
 
 // applyToNextTenantCharge soma o valor à próxima cobrança em aberto do
@@ -683,12 +698,16 @@ func (s *MaintenanceBillingService) postAgencyMaintenanceExpense(ctx context.Con
 }
 
 // postDeductionAdjustment contabiliza o incremento da retenção quando o custo
-// final sobe depois do lançamento original. O source_event_id é qualificado
-// pelo valor para não colidir com a baixa do valor anterior.
+// final sobe depois do lançamento original, na mesma conta de recuperação usada
+// na retenção original (`deductionRecoveryAccount`). O source_event_id inclui o
+// par (valor anterior, novo valor) para não colidir em ajustes repetidos.
 func (s *MaintenanceBillingService) postDeductionAdjustment(
 	ctx context.Context,
 	in MaintenanceBillingInput,
 	target *transfer.OwnerTransfer,
+	nature maintenanceNature,
+	oldCents int64,
+	newCents int64,
 	amount float64,
 ) error {
 	if s.journal == nil || target == nil || amount <= 0 {
@@ -709,7 +728,7 @@ func (s *MaintenanceBillingService) postDeductionAdjustment(
 				TransferID: target.ID, BeneficiaryPartyID: target.OwnerID,
 			},
 			{
-				Account: journal.AccountRevenue, Direction: journal.Credit, AmountCents: cents,
+				Account: deductionRecoveryAccount(nature), Direction: journal.Credit, AmountCents: cents,
 				TransferID: target.ID, BeneficiaryPartyID: target.OwnerID,
 			},
 		},
@@ -718,7 +737,10 @@ func (s *MaintenanceBillingService) postDeductionAdjustment(
 		return fmt.Errorf("build maintenance adjustment entry for ticket %s: %w", in.TicketID, err)
 	}
 	entry.OperationID = target.ID
-	sourceEventID := events.DeriveNotificationID(in.TicketID, "maintenance.recovery-adjustment", target.ReferenceMonth, fmt.Sprintf("%d", cents))
+	sourceEventID := events.DeriveNotificationID(
+		in.TicketID, "maintenance.recovery-adjustment", target.ReferenceMonth,
+		fmt.Sprintf("%d", oldCents), fmt.Sprintf("%d", newCents),
+	)
 	if err := s.journal.CreateWithSourceEventID(ctx, sourceEventID, entry); err != nil {
 		return fmt.Errorf("post maintenance adjustment for ticket %s: %w", in.TicketID, err)
 	}
@@ -726,11 +748,15 @@ func (s *MaintenanceBillingService) postDeductionAdjustment(
 }
 
 // postDeductionReversal desfaz a recuperação quando o custo final é menor que
-// o retido: receita devolvida, passivo com o proprietário restabelecido.
+// o retido: reduz a conta de recuperação original e restabelece o passivo com
+// o proprietário. O source_event_id inclui o par (valor anterior, novo valor).
 func (s *MaintenanceBillingService) postDeductionReversal(
 	ctx context.Context,
 	in MaintenanceBillingInput,
 	target *transfer.OwnerTransfer,
+	nature maintenanceNature,
+	oldCents int64,
+	newCents int64,
 	amount float64,
 ) error {
 	if s.journal == nil || target == nil || amount <= 0 {
@@ -747,7 +773,7 @@ func (s *MaintenanceBillingService) postDeductionReversal(
 		s.now(),
 		[]journal.Leg{
 			{
-				Account: journal.AccountRevenue, Direction: journal.Debit, AmountCents: cents,
+				Account: deductionRecoveryAccount(nature), Direction: journal.Debit, AmountCents: cents,
 				TransferID: target.ID, BeneficiaryPartyID: target.OwnerID,
 			},
 			{
@@ -760,7 +786,10 @@ func (s *MaintenanceBillingService) postDeductionReversal(
 		return fmt.Errorf("build maintenance credit entry for ticket %s: %w", in.TicketID, err)
 	}
 	entry.OperationID = target.ID
-	sourceEventID := events.DeriveNotificationID(in.TicketID, "maintenance.recovery-reversal", target.ReferenceMonth)
+	sourceEventID := events.DeriveNotificationID(
+		in.TicketID, "maintenance.recovery-reversal", target.ReferenceMonth,
+		fmt.Sprintf("%d", oldCents), fmt.Sprintf("%d", newCents),
+	)
 	if err := s.journal.CreateWithSourceEventID(ctx, sourceEventID, entry); err != nil {
 		return fmt.Errorf("post maintenance credit for ticket %s: %w", in.TicketID, err)
 	}
@@ -878,10 +907,16 @@ func (s *MaintenanceBillingService) creditNextTransfer(ctx context.Context, in M
 		ReferenceID: reference,
 	})
 	target.Calculate()
-	if err := s.transferRepo.Update(ctx, target); err != nil {
-		return creditCents, fmt.Errorf("apply maintenance credit on transfer %s: %w", target.ID, err)
+	nature, err := s.natureFor(ctx, in)
+	if err != nil {
+		return creditCents, err
 	}
-	if err := s.postDeductionReversal(ctx, in, target, float64(applied)/100); err != nil {
+	if err := runInServiceOrFallbackTx(ctx, s.db, func(txCtx context.Context) error {
+		if err := s.transferRepo.Update(txCtx, target); err != nil {
+			return fmt.Errorf("apply maintenance credit on transfer %s: %w", target.ID, err)
+		}
+		return s.postDeductionReversal(txCtx, in, target, nature, roomCents, roomCents-applied, float64(applied)/100)
+	}); err != nil {
 		return creditCents, err
 	}
 	log.Printf("[AUDIT] maintenance.billing: ticket=%s crédito de %s devolvido no repasse=%s", in.TicketID, formatBRL(float64(applied)/100), target.ID)
@@ -906,12 +941,14 @@ func (s *MaintenanceBillingService) creditTenantStandalone(ctx context.Context, 
 	tx.Category = "Manutenção"
 	// O crédito entra na competência do lançamento que o gerou.
 	tx.Month = competence
-	if err := s.txService.CreateWithSourceEventID(ctx, sourceEventID, tx); err != nil {
-		return fmt.Errorf("create tenant maintenance credit for ticket %s: %w", in.TicketID, err)
-	}
-	// A obrigação com o inquilino nasce no razão: o valor retido a maior
-	// reduz o direito a receber e vira obrigação com ele.
-	if err := s.postTenantCreditEntry(ctx, in, amount); err != nil {
+	if err := runInServiceOrFallbackTx(ctx, s.db, func(txCtx context.Context) error {
+		if err := s.txService.CreateWithSourceEventID(txCtx, sourceEventID, tx); err != nil {
+			return fmt.Errorf("create tenant maintenance credit for ticket %s: %w", in.TicketID, err)
+		}
+		// A obrigação com o inquilino nasce no razão: o valor retido a maior
+		// reduz o direito a receber e vira obrigação com ele.
+		return s.postTenantCreditEntry(txCtx, in, amount)
+	}); err != nil {
 		return err
 	}
 	log.Printf("[AUDIT] maintenance.billing: ticket=%s crédito avulso de %s ao inquilino", in.TicketID, formatBRL(amount))
@@ -1240,18 +1277,23 @@ func (s *MaintenanceBillingService) adjustTransferPlacement(
 	// repasse encerra sem saldo aqui, na mesma transação do ajuste, em vez de
 	// ficar pendente e sem baixa possível.
 	item.SyncNoPayableBalanceState(time.Now())
-	if err := s.transferRepo.Update(ctx, item); err != nil {
-		return nil, fmt.Errorf("persist reconciled maintenance on transfer %s: %w", item.ID, err)
+	nature, err := s.natureFor(ctx, in)
+	if err != nil {
+		return nil, err
 	}
-	if deltaCents < 0 {
-		// Parte da recuperação deixa de existir: devolve a receita e
-		// restabelece o passivo com o proprietário.
-		if err := s.postDeductionReversal(ctx, in, item, float64(-deltaCents)/100); err != nil {
-			return nil, err
+	if err := runInServiceOrFallbackTx(ctx, s.db, func(txCtx context.Context) error {
+		if err := s.transferRepo.Update(txCtx, item); err != nil {
+			return fmt.Errorf("persist reconciled maintenance on transfer %s: %w", item.ID, err)
 		}
-	} else if err := s.postDeductionAdjustment(ctx, in, item, float64(deltaCents)/100); err != nil {
+		if deltaCents < 0 {
+			// Parte da recuperação deixa de existir: reduz a conta de
+			// recuperação e restabelece o passivo com o proprietário.
+			return s.postDeductionReversal(txCtx, in, item, nature, placed.amountCents, maxInt64(newAmount, 0), float64(-deltaCents)/100)
+		}
 		// O ajuste a maior também precisa da sua baixa: a retenção original
 		// já tinha sido contabilizada pelo valor anterior.
+		return s.postDeductionAdjustment(txCtx, in, item, nature, placed.amountCents, maxInt64(newAmount, 0), float64(deltaCents)/100)
+	}); err != nil {
 		return nil, err
 	}
 	log.Printf("[AUDIT] maintenance.billing: ticket=%s repasse=%s ajustado em %s (custo final)", in.TicketID, item.ID, formatBRL(float64(deltaCents)/100))

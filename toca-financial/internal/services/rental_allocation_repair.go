@@ -7,8 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jmoiron/sqlx"
-	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/journal"
@@ -267,9 +265,7 @@ func (s *ChargeService) RepairRentalIntermediationAllocations(ctx context.Contex
 	// transação é obrigatória porque o funding da intermediação exige
 	// TxFromCtx (RentalIntermediationService.RequirePaymentTransaction).
 	if s.db != nil {
-		err = s.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
-			return runRebuild(database.WithTx(ctx, tx))
-		})
+		err = runInServiceOrFallbackTx(ctx, s.db, runRebuild)
 	} else {
 		err = runRebuild(ctx)
 	}

@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -17,9 +18,39 @@ import (
 // valor continua sendo validado pelo handler — só não é mais escrito.
 var redactedQueryParams = []string{"webhooksecret", "secret", "token", "apikey", "api_key", "access_token"}
 
+var paymentWebhookKeyPathRE = regexp.MustCompile(`^(/webhooks/payment/)([^/]+)(/.*)?$`)
+
+// RedactSensitivePath devolve o path com segmentos secretos (como
+// `:webhook_key` em `/webhooks/payment/:webhook_key`) e query params sensíveis
+// redigidos. Preserva os últimos 6 caracteres da chave para depuração.
+func RedactSensitivePath(path, rawQuery string) string {
+	path = redactWebhookKeySegment(path)
+	if rawQuery == "" {
+		return path
+	}
+	return safePath(path, rawQuery)
+}
+
+func redactWebhookKeySegment(path string) string {
+	m := paymentWebhookKeyPathRE.FindStringSubmatch(path)
+	if m == nil {
+		return path
+	}
+	key := m[2]
+	masked := "***"
+	if len(key) > 6 {
+		masked = "***" + key[len(key)-6:]
+	}
+	if strings.HasPrefix(key, "whk_") {
+		masked = "whk_" + masked
+	}
+	return m[1] + masked + m[3]
+}
+
 // safePath devolve o path com os parâmetros sensíveis substituídos por
 // "REDACTED", preservando os demais.
 func safePath(path, rawQuery string) string {
+	path = redactWebhookKeySegment(path)
 	if rawQuery == "" {
 		return path
 	}

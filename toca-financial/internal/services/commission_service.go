@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jmoiron/sqlx"
 	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/database"
@@ -171,9 +170,9 @@ func (s *CommissionService) runLifecycleTx(ctx context.Context, work func(contex
 		return work(ctx)
 	}
 	var result *commission.Commission
-	err := s.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
+	err := runInServiceOrFallbackTx(ctx, s.db, func(txCtx context.Context) error {
 		var err error
-		result, err = work(database.WithTx(ctx, tx))
+		result, err = work(txCtx)
 		return err
 	})
 	return result, err
@@ -308,9 +307,7 @@ func (s *CommissionService) CreateBatch(ctx context.Context, items []CommissionB
 		return nil
 	}
 	if s.db != nil && database.TxFromCtx(ctx) == nil {
-		if err := s.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
-			return run(database.WithTx(ctx, tx))
-		}); err != nil {
+		if err := runInServiceOrFallbackTx(ctx, s.db, run); err != nil {
 			return nil, err
 		}
 		return out, nil
@@ -649,10 +646,14 @@ func (s *CommissionService) markPaidWithProof(ctx context.Context, tenantID, id,
 	}
 	if c.Status != commission.StatusPaid {
 		// SECURITY (achado A13 da revisão de permissões de 2026-09-19): em
-		// comissão STANDALONE quem aprovou não pode efetivar o pagamento. A
-		// marca de dispensa vem da borda HTTP a partir do papel autenticado,
-		// nunca do corpo da requisição.
-		if err := requireDistinctApproverAndPayer(ctx, c.ApprovedBy, actor); err != nil {
+		// comissão STANDALONE quem aprovou não pode efetivar o pagamento — e se
+		// a comissão ainda está PENDING (sem aprovação prévia), o solicitante
+		// também não pode pular /approve para se autopagar.
+		if c.ApprovedBy == "" {
+			if err := requireDistinctRequesterAndApprover(ctx, c.RequestedBy, actor); err != nil {
+				return nil, err
+			}
+		} else if err := requireDistinctApproverAndPayer(ctx, c.ApprovedBy, actor); err != nil {
 			return nil, err
 		}
 		if err := s.requireRentalFundingConfiguration(ctx, c); err != nil {
@@ -759,6 +760,11 @@ func (s *CommissionService) cancel(ctx context.Context, tenantID, id, payoutOrde
 			return nil, fmt.Errorf("cancel linked transaction %s: %w", c.LedgerTransactionID, err)
 		}
 	}
+	if c.Status != prev {
+		if err := s.cleanupCommissionSideEffects(ctx, c, reason); err != nil {
+			return nil, err
+		}
+	}
 	return c, nil
 }
 
@@ -820,6 +826,18 @@ func (s *CommissionService) reopen(ctx context.Context, tenantID, id, linkedPayo
 			return nil, fmt.Errorf("reopen linked transaction %s: %w", c.LedgerTransactionID, err)
 		}
 	}
+	if c.Status != prev && len(c.Deductions) > 0 {
+		for _, d := range c.Deductions {
+			if err := s.settleBrokerAdvance(ctx, c, d); err != nil {
+				return nil, fmt.Errorf("re-settle broker advance deduction %s for commission %s: %w", d.ID, c.ID, err)
+			}
+		}
+		if s.taxObligations != nil {
+			if err := s.taxObligations.SyncCommission(ctx, c.TenantID, c.ID); err != nil {
+				return nil, fmt.Errorf("re-sync tax obligations for reopened commission %s: %w", c.ID, err)
+			}
+		}
+	}
 	return c, nil
 }
 
@@ -866,7 +884,34 @@ func (s *CommissionService) reverse(ctx context.Context, tenantID, id, reason st
 			return nil, fmt.Errorf("reverse linked transaction %s: %w", c.LedgerTransactionID, err)
 		}
 	}
+	if c.Status != prev {
+		if err := s.cleanupCommissionSideEffects(ctx, c, reason); err != nil {
+			return nil, err
+		}
+	}
 	return c, nil
+}
+
+func (s *CommissionService) cleanupCommissionSideEffects(ctx context.Context, c *commission.Commission, reason string) error {
+	if c == nil {
+		return nil
+	}
+	if s.taxObligations != nil {
+		if err := s.taxObligations.RemoveCommission(ctx, c, reason); err != nil {
+			return fmt.Errorf("remove commission %s from tax obligations: %w", c.ID, err)
+		}
+	}
+	if s.brokerAdvances != nil {
+		for _, d := range c.Deductions {
+			if commission.DeductionKind(d.Kind) != commission.DeductionAdvance {
+				continue
+			}
+			if err := s.brokerAdvances.ReverseFromDeduction(ctx, c.TenantID, c.BrokerID, c.ID, d.ID); err != nil {
+				return fmt.Errorf("reverse broker advance deduction %s for commission %s: %w", d.ID, c.ID, err)
+			}
+		}
+	}
+	return nil
 }
 
 func (s *CommissionService) requireLinkedLedgerLifecycle(ctx context.Context, c *commission.Commission) error {
@@ -923,6 +968,9 @@ func (s *CommissionService) reverseFromLedger(ctx context.Context, c *commission
 	}
 	if c.Status != prev {
 		if err := s.persistLifecycleTransition(ctx, c, prev, expectedUpdatedAt); err != nil {
+			return nil, err
+		}
+		if err := s.cleanupCommissionSideEffects(ctx, c, reason); err != nil {
 			return nil, err
 		}
 	}

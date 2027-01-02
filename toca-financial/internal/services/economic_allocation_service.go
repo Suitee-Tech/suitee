@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"math/big"
 	"sort"
 	"strconv"
 	"strings"
@@ -125,6 +126,7 @@ func (s *EconomicAllocationService) buildPaymentAllocations(
 	}
 	usedByItem := make(map[string]int64, len(c.LineItems))
 	adminRevenueByItem := make(map[string]int64, len(c.LineItems))
+	lateSurplusUsed := int64(0)
 	for paymentIndex, payment := range c.Payments {
 		if !tolerateUnallocatedHistory && payment.AmountCents > 0 && len(payment.Allocations) == 0 {
 			// Do not mix historical unclassified cash with a new allocation
@@ -144,6 +146,10 @@ func (s *EconomicAllocationService) buildPaymentAllocations(
 			if _, ok := knownItems[allocation.ChargeItemID]; !ok {
 				return "", nil, fmt.Errorf("allocation %s references unknown charge item %s", allocation.ID, allocation.ChargeItemID)
 			}
+			if allocation.Purpose == charge.AllocationPurposeLateFeeInterest {
+				lateSurplusUsed += allocation.AmountCents
+				continue
+			}
 			usedByItem[allocation.ChargeItemID] += allocation.AmountCents
 			if allocation.AllocationType == charge.AllocationTypeRevenue &&
 				(allocation.Purpose == "" || allocation.Purpose == charge.AllocationPurposeAdminFee) {
@@ -152,9 +158,50 @@ func (s *EconomicAllocationService) buildPaymentAllocations(
 		}
 	}
 
-	shares, err := proportionalItemShares(c.LineItems, usedByItem, paymentCents)
-	if err != nil {
-		return "", nil, err
+	// Build discount-adjusted items before measuring itemRemainingTotal so
+	// overdue late fees / interest are never masked by an unapplied discount.
+	effectiveItems := c.LineItems
+	if c.Discount.Cents() > 0 {
+		if c.DiscountScope == charge.DiscountScopeRentOnly && hasRentalBaseItem(c) {
+			effectiveItems = applyRentOnlyDiscount(c, usedByItem)
+		} else {
+			effectiveItems = applyProportionalDiscount(c.LineItems, usedByItem, c.Discount.Cents())
+		}
+	}
+
+	// If overdue late fees / interest push paymentCents past the itemized base
+	// balance, allocate the base remainder proportionally and emit an explicit
+	// adjustment slice for the late-fee/interest surplus (capped at unpaid fees).
+	lateSurplus := int64(0)
+	basePaymentCents := paymentCents
+	itemRemainingTotal := int64(0)
+	for _, item := range effectiveItems {
+		rem := item.AmountCents - usedByItem[item.ID]
+		if rem > 0 {
+			itemRemainingTotal += rem
+		}
+	}
+	if paymentCents > itemRemainingTotal && itemRemainingTotal >= 0 {
+		surplus := paymentCents - itemRemainingTotal
+		maxFees := c.LateFee.Cents() + c.Interest.Cents() - lateSurplusUsed
+		if maxFees < 0 {
+			maxFees = 0
+		}
+		if maxFees > 0 && surplus <= maxFees {
+			lateSurplus = surplus
+			basePaymentCents = itemRemainingTotal
+		}
+	}
+
+	var shares []itemPaymentShare
+	var err error
+	if basePaymentCents > 0 {
+		shares, err = proportionalItemShares(effectiveItems, usedByItem, basePaymentCents)
+		if err != nil {
+			return "", nil, err
+		}
+	} else if lateSurplus == 0 {
+		return "", nil, errors.New("itemized charge has no allocatable balance")
 	}
 
 	adminFeePct := float64(0)
@@ -196,7 +243,7 @@ func (s *EconomicAllocationService) buildPaymentAllocations(
 		}
 		item := c.LineItems[share.index]
 		ruleVersionID := allocationRuleVersionID(item.RuleVersionID, adminFeePct, explicitAdminRevenue)
-		if c.Type == charge.TypeRent && item.SourceType == "rental_base" {
+		if c.Type == charge.TypeRent && isRentBaseItem(c, item) {
 			cumulativeItemCents := usedByItem[item.ID] + share.cents
 			targetAdminRevenueCents := percentageCents(cumulativeItemCents, adminFeePct)
 			adminRevenueCents := targetAdminRevenueCents - adminRevenueByItem[item.ID]
@@ -278,6 +325,23 @@ func (s *EconomicAllocationService) buildPaymentAllocations(
 			return "", nil, allocationErr
 		}
 		allocations = append(allocations, *allocation)
+	}
+	if lateSurplus > 0 && len(c.LineItems) > 0 {
+		anchor := lateFeeAnchorItem(c)
+		adjOwner := c.TenantID
+		adjType := charge.AllocationTypeRevenue
+		isTenantAdminItem := anchor.AllocationType == charge.AllocationTypeRevenue &&
+			strings.TrimSpace(anchor.EconomicOwnerID) == strings.TrimSpace(c.TenantID)
+		if c.Type == charge.TypeRent && strings.TrimSpace(c.OwnerID) != "" && !isTenantAdminItem {
+			adjOwner = c.OwnerID
+			adjType = charge.AllocationTypeOwnerPayable
+		}
+		adjRule := allocationRuleVersionID(anchor.RuleVersionID, adminFeePct, explicitAdminRevenue)
+		adjAlloc, adjErr := charge.NewAllocationWithPurpose(paymentID, anchor.ID, adjOwner, adjType, lateSurplus, adjRule, charge.AllocationPurposeLateFeeInterest, "")
+		if adjErr != nil {
+			return "", nil, adjErr
+		}
+		allocations = append(allocations, *adjAlloc)
 	}
 	if err := charge.ValidateAllocations(allocations, paymentCents); err != nil {
 		return "", nil, err
@@ -361,13 +425,184 @@ func allocationTypeForItem(c *charge.Charge, item charge.LineItem) charge.Alloca
 	}
 }
 
+func isRentBaseDescription(description string) bool {
+	d := strings.ToLower(strings.TrimSpace(description))
+	return d == "aluguel" || d == "aluguel base" || strings.HasPrefix(d, "aluguel ")
+}
+
+func isRentBaseItem(c *charge.Charge, item charge.LineItem) bool {
+	if item.SourceType == "rental_base" {
+		return true
+	}
+	if c != nil && c.Type == charge.TypeRent &&
+		(strings.TrimSpace(item.SourceType) == "" || strings.EqualFold(strings.TrimSpace(item.SourceType), "manual")) &&
+		isRentBaseDescription(item.Description) {
+		return true
+	}
+	return false
+}
+
 func hasRentalBaseItem(c *charge.Charge) bool {
 	for _, item := range c.LineItems {
-		if item.SourceType == "rental_base" {
+		if isRentBaseItem(c, item) {
 			return true
 		}
 	}
 	return false
+}
+
+func lateFeeAnchorItem(c *charge.Charge) charge.LineItem {
+	// 1. Prefer rent-base item on rental charges so late fees never pollute ManagedBills or admin_fee.
+	if c.Type == charge.TypeRent {
+		for _, item := range c.LineItems {
+			if isRentBaseItem(c, item) {
+				return item
+			}
+		}
+	}
+	// 2. Prefer a non-direct-liquidation, non-tenant-admin item.
+	for _, item := range c.LineItems {
+		isDirect := item.SettlementMode == charge.SettlementModeDirectLiquidation || item.SettlementMode == charge.SettlementModeOffset
+		isAdmin := item.AllocationType == charge.AllocationTypeRevenue && strings.TrimSpace(item.EconomicOwnerID) == strings.TrimSpace(c.TenantID)
+		if !isDirect && !isAdmin {
+			return item
+		}
+	}
+	// 3. Prefer any non-direct-liquidation item (even admin revenue).
+	for _, item := range c.LineItems {
+		isDirect := item.SettlementMode == charge.SettlementModeDirectLiquidation || item.SettlementMode == charge.SettlementModeOffset
+		if !isDirect {
+			return item
+		}
+	}
+	return c.LineItems[0]
+}
+
+// applyProportionalDiscount reduces items proportionally by their remaining
+// allocatable balance (Hamilton largest remainder), preserving cents.
+func applyProportionalDiscount(items []charge.LineItem, usedByItem map[string]int64, discountCents int64) []charge.LineItem {
+	out := make([]charge.LineItem, len(items))
+	copy(out, items)
+	if discountCents <= 0 {
+		return out
+	}
+	totalAvail := int64(0)
+	avail := make([]int64, len(out))
+	for i, item := range out {
+		rem := item.AmountCents - usedByItem[item.ID]
+		if rem > 0 {
+			avail[i] = rem
+			totalAvail += rem
+		}
+	}
+	if totalAvail <= 0 {
+		return out
+	}
+	cutTotal := discountCents
+	if cutTotal > totalAvail {
+		cutTotal = totalAvail
+	}
+	type remEntry struct {
+		idx int
+		rem int64
+	}
+	allocated := int64(0)
+	order := make([]remEntry, 0, len(out))
+	for i := range out {
+		if avail[i] <= 0 {
+			continue
+		}
+		num := new(big.Int).Mul(big.NewInt(cutTotal), big.NewInt(avail[i]))
+		denom := big.NewInt(totalAvail)
+		quot, rem := new(big.Int).QuoRem(num, denom, new(big.Int))
+		cut := quot.Int64()
+		out[i].AmountCents -= cut
+		allocated += cut
+		order = append(order, remEntry{idx: i, rem: rem.Int64()})
+	}
+	sort.SliceStable(order, func(i, j int) bool {
+		return order[i].rem > order[j].rem
+	})
+	leftover := cutTotal - allocated
+	for k := int64(0); k < leftover && len(order) > 0; k++ {
+		idx := order[int(k)%len(order)].idx
+		if out[idx].AmountCents-usedByItem[out[idx].ID] > 0 {
+			out[idx].AmountCents--
+		}
+	}
+	return out
+}
+
+func spillDiscountProportionally(items []charge.LineItem, usedByItem map[string]int64, discountCents int64, predicate func(charge.LineItem) bool) int64 {
+	if discountCents <= 0 {
+		return 0
+	}
+	subset := make([]charge.LineItem, 0, len(items))
+	indices := make([]int, 0, len(items))
+	totalAvail := int64(0)
+	for i, item := range items {
+		if !predicate(item) {
+			continue
+		}
+		rem := item.AmountCents - usedByItem[item.ID]
+		if rem > 0 {
+			subset = append(subset, item)
+			indices = append(indices, i)
+			totalAvail += rem
+		}
+	}
+	if totalAvail <= 0 {
+		return discountCents
+	}
+	applied := discountCents
+	if applied > totalAvail {
+		applied = totalAvail
+	}
+	adjusted := applyProportionalDiscount(subset, usedByItem, applied)
+	for k, origIdx := range indices {
+		items[origIdx] = adjusted[k]
+	}
+	return discountCents - applied
+}
+
+// applyRentOnlyDiscount deducts the charge discount from rent-base items first
+// so direct-liquidation items (condomínio, IPTU, seguro) remain intact for
+// ManagedBills. Any excess spills proportionally across non-direct items first,
+// and only then proportionally across remaining items.
+func applyRentOnlyDiscount(c *charge.Charge, usedByItem map[string]int64) []charge.LineItem {
+	effectiveItems := make([]charge.LineItem, len(c.LineItems))
+	copy(effectiveItems, c.LineItems)
+
+	remainingDiscount := c.Discount.Cents()
+	for i := range effectiveItems {
+		if remainingDiscount <= 0 {
+			break
+		}
+		if !isRentBaseItem(c, effectiveItems[i]) {
+			continue
+		}
+		available := effectiveItems[i].AmountCents - usedByItem[effectiveItems[i].ID]
+		if available < 0 {
+			available = 0
+		}
+		cut := remainingDiscount
+		if cut > available {
+			cut = available
+		}
+		effectiveItems[i].AmountCents -= cut
+		remainingDiscount -= cut
+	}
+	if remainingDiscount > 0 {
+		remainingDiscount = spillDiscountProportionally(effectiveItems, usedByItem, remainingDiscount, func(item charge.LineItem) bool {
+			return item.SettlementMode != charge.SettlementModeDirectLiquidation && item.SettlementMode != charge.SettlementModeOffset
+		})
+	}
+	if remainingDiscount > 0 {
+		_ = spillDiscountProportionally(effectiveItems, usedByItem, remainingDiscount, func(item charge.LineItem) bool {
+			return true
+		})
+	}
+	return effectiveItems
 }
 
 func hasExplicitAdminRevenueItem(c *charge.Charge) bool {

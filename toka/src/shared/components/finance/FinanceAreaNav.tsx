@@ -100,8 +100,8 @@ function FinanceAreaNavLinks() {
 
   return (
     <div className="space-y-2 max-w-full">
-      <nav aria-label="Áreas do financeiro" className="max-w-full">
-        <div className="flex flex-nowrap overflow-x-auto scrollbar-none items-center gap-1 rounded-xl border border-border bg-muted p-1">
+      <nav aria-label="Áreas do financeiro" className="relative max-w-full">
+        <div className="flex flex-nowrap overflow-x-auto scrollbar-none items-center gap-1 rounded-xl border border-border bg-muted p-1 pr-6">
           {visiblePillars.map((pillar) => {
             const isActive = activePillar?.id === pillar.id;
             const target = pillar.items[0].to;
@@ -123,6 +123,7 @@ function FinanceAreaNavLinks() {
             );
           })}
         </div>
+        <div aria-hidden="true" className="pointer-events-none absolute inset-y-1 right-1 w-6 rounded-r-lg bg-gradient-to-l from-muted to-transparent sm:hidden" />
       </nav>
 
       {showSubTabs && activePillar && (

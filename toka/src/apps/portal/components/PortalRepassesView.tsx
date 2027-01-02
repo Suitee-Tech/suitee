@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Loader2, Receipt as ReceiptIcon } from "lucide-react";
 import { clsx } from "clsx";
 import { NativeSelect } from "../../../shared/ui/native-select";
@@ -9,7 +10,11 @@ import { usePortalRepasses } from "../hooks/usePortalRepasses";
 import { SummaryCard } from "./repasses/SummaryCard";
 import { TransferCard } from "./repasses/TransferCard";
 
-export function PortalRepassesView({ title = "Repasses recebidos", backTo = "/portal" }: { title?: string; backTo?: string } = {}) {
+export function PortalRepassesView({
+  title = "Repasses recebidos",
+  backTo = "/portal",
+  headerExtra,
+}: { title?: string; backTo?: string; headerExtra?: ReactNode } = {}) {
   const {
     transfers,
     loading,
@@ -27,6 +32,8 @@ export function PortalRepassesView({ title = "Repasses recebidos", backTo = "/po
   if (loading && transfers.length === 0) {
     return (
       <PortalPage>
+        <PortalPageHeader title={title} backTo={backTo} />
+        {headerExtra}
         <PortalLoading rows={4} />
       </PortalPage>
     );
@@ -34,12 +41,16 @@ export function PortalRepassesView({ title = "Repasses recebidos", backTo = "/po
 
   if (error && transfers.length === 0) {
     return (
-      <PortalPage className="px-5 pt-8">
-        <PortalError
-          title="Não foi possível carregar"
-          description={error}
-          onRetry={refetch}
-        />
+      <PortalPage>
+        <PortalPageHeader title={title} backTo={backTo} />
+        {headerExtra}
+        <div className="px-5 pt-4">
+          <PortalError
+            title="Não foi possível carregar"
+            description={error}
+            onRetry={refetch}
+          />
+        </div>
       </PortalPage>
     );
   }
@@ -48,14 +59,16 @@ export function PortalRepassesView({ title = "Repasses recebidos", backTo = "/po
     <PortalPage>
       <PortalPageHeader title={title} backTo={backTo} />
 
-      <div className="px-5 mt-2 flex flex-wrap items-center gap-2">
+      {headerExtra}
+
+      <div className="px-5 mt-4 flex flex-wrap items-center gap-2">
         <button
           type="button"
           aria-pressed={statusFilter === ""}
           onClick={() => setStatusFilter("")}
           className={clsx(
             "px-5 py-2 rounded-full text-sm font-medium transition-colors",
-            statusFilter === "" ? "bg-foreground text-white" : "bg-card border border-border text-muted-foreground",
+            statusFilter === "" ? "bg-primary text-primary-foreground" : "bg-card border border-border text-muted-foreground",
           )}
         >
           Todos
@@ -67,7 +80,7 @@ export function PortalRepassesView({ title = "Repasses recebidos", backTo = "/po
           className={clsx(
             "px-5 py-2 rounded-full text-sm font-medium transition-colors",
             statusFilter === "PROCESSED"
-              ? "bg-foreground text-white"
+              ? "bg-primary text-primary-foreground"
               : "bg-card border border-border text-muted-foreground",
           )}
         >
@@ -75,11 +88,11 @@ export function PortalRepassesView({ title = "Repasses recebidos", backTo = "/po
         </button>
         <button
           type="button"
-          aria-pressed={statusFilter === "PENDING"}
-          onClick={() => setStatusFilter("PENDING")}
+          aria-pressed={statusFilter === "PENDING,APPROVED"}
+          onClick={() => setStatusFilter("PENDING,APPROVED")}
           className={clsx(
             "px-5 py-2 rounded-full text-sm font-medium transition-colors",
-            statusFilter === "PENDING" ? "bg-foreground text-white" : "bg-card border border-border text-muted-foreground",
+            statusFilter === "PENDING,APPROVED" ? "bg-primary text-primary-foreground" : "bg-card border border-border text-muted-foreground",
           )}
         >
           Pendentes
@@ -98,6 +111,16 @@ export function PortalRepassesView({ title = "Repasses recebidos", backTo = "/po
           ))}
         </NativeSelect>
       </div>
+
+      {error && transfers.length > 0 && (
+        <div className="px-5 mt-4">
+          <PortalError
+            title="Falha ao atualizar"
+            description={error}
+            onRetry={refetch}
+          />
+        </div>
+      )}
 
       {transfers.length > 0 && (
         <section className="px-5 mt-4">

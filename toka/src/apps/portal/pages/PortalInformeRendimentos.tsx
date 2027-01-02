@@ -26,6 +26,8 @@ export function PortalInformeRendimentos() {
     informes,
     loading,
     error,
+    downloadError,
+    clearDownloadError,
     yearFilter,
     setYearFilter,
     availableYears,
@@ -79,8 +81,23 @@ export function PortalInformeRendimentos() {
       </div>
 
       <section className="px-5 mt-6 space-y-4">
+        {downloadError && (
+          <div
+            role="alert"
+            className="flex items-start justify-between gap-3 rounded-2xl border border-status-critical/30 bg-status-critical-soft px-4 py-3 text-xs text-status-critical"
+          >
+            <span>{downloadError}</span>
+            <button
+              type="button"
+              onClick={clearDownloadError}
+              className="shrink-0 font-bold underline underline-offset-2"
+            >
+              Fechar
+            </button>
+          </div>
+        )}
         {loading && informes.length > 0 && (
-          <div className="text-center py-2 text-caption text-muted-foreground inline-flex items-center gap-2 justify-center w-full">
+          <div role="status" aria-live="polite" className="text-center py-2 text-caption text-muted-foreground inline-flex items-center gap-2 justify-center w-full">
             <Loader2 className="w-3.5 h-3.5 animate-spin" /> Atualizando…
           </div>
         )}
@@ -140,7 +157,7 @@ function InformeCard({ informe, downloading, onDownload }: InformeCardProps) {
           <h3 className="text-title font-bold text-foreground">Informe {informe.year}</h3>
           {informe.generated_at && (
             <p className="text-label text-muted-foreground mt-0.5">
-              Gerado em {new Date(informe.generated_at).toLocaleDateString("pt-BR")}
+              Gerado em {new Date(informe.generated_at).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}
             </p>
           )}
         </div>

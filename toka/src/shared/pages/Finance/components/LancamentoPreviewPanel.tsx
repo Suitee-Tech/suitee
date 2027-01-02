@@ -61,6 +61,7 @@ export function LancamentoPreviewPanel({
           size="icon"
           onClick={() => setShowPreview(false)}
           className="size-8"
+          aria-label="Fechar resumo"
         >
           <X className="w-4 h-4" />
         </Button>

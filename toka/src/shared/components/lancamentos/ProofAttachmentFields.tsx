@@ -1,4 +1,5 @@
-import { Link2, Paperclip, Upload } from "lucide-react";
+import { useId } from "react";
+import { Link2, Paperclip, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import type { Control, UseFormSetValue } from "react-hook-form";
 
@@ -16,7 +17,7 @@ export interface ProofAttachmentState {
 /** Máquina de estado compartilhada devolvida por `useProofUpload` (N-06). */
 export type ProofUploadState = Pick<
   ReturnType<typeof useProofUpload>,
-  "file" | "uploading" | "handleFileChange"
+  "file" | "uploading" | "handleFileChange" | "clearFile"
 >;
 
 export interface ProofAttachmentFieldsProps {
@@ -56,8 +57,20 @@ export function ProofAttachmentFields({
   required = false,
   setSubmitError,
 }: ProofAttachmentFieldsProps) {
+  const fileId = useId();
   const file = upload?.file ?? state?.file ?? null;
   const uploading = upload?.uploading ?? state?.uploading ?? false;
+
+  const handleClearFile = () => {
+    if (upload?.clearFile) {
+      upload.clearFile();
+    } else {
+      setFile?.(null);
+      setUploadedProof?.(null);
+    }
+    const el = document.getElementById(fileId) as HTMLInputElement | null;
+    if (el) el.value = "";
+  };
 
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     // Fluxos migrados delegam a seleção ao hook: ele aplica o limite de 20 MB,
@@ -89,12 +102,15 @@ export function ProofAttachmentFields({
         <p className="mb-1.5 flex items-center gap-1 text-sm font-bold text-foreground">
           <Upload className="h-3.5 w-3.5 text-muted-foreground" /> Arquivo do comprovante {required ? "(obrigatório)" : "(opcional)"}
         </p>
-        <label className="flex min-h-24 cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-border bg-muted/30 px-4 py-4 text-center transition-colors hover:border-primary-500 hover:bg-muted/50">
+        <label
+          htmlFor={fileId}
+          className="flex min-h-24 cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-border bg-muted/30 px-4 py-4 text-center transition-colors hover:border-primary-500 hover:bg-muted/50"
+        >
           <Paperclip className="mb-2 h-5 w-5 text-primary-600" />
           <span className="text-sm font-bold text-foreground">{file ? file.name : "Selecionar PDF, JPG ou PNG"}</span>
           <span className="mt-1 text-xs text-muted-foreground">Máximo de 20 MB</span>
           <input
-            id="proof-file"
+            id={fileId}
             type="file"
             accept=".pdf,.jpg,.jpeg,.png"
             className="sr-only"
@@ -102,7 +118,16 @@ export function ProofAttachmentFields({
             disabled={uploading}
           />
         </label>
-        {uploading && <p className="mt-1 text-xs text-muted-foreground">Enviando comprovante…</p>}
+        {file && !uploading && (
+          <button
+            type="button"
+            onClick={handleClearFile}
+            className="mt-1.5 inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-status-critical transition-colors"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" /> Remover arquivo
+          </button>
+        )}
+        {uploading && <p role="status" aria-live="polite" className="mt-1 text-xs text-muted-foreground">Enviando comprovante…</p>}
       </div>
 
       <div className="flex items-center gap-3 text-xs text-muted-foreground before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">

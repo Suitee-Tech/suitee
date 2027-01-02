@@ -29,7 +29,11 @@ export function chargeToLancamento(charge: Charge): ChargeLancamento {
     due_at: charge.due_date,
     settled_at: charge.paid_at,
     counterparty: {
-      kind: charge.tenant_party_id ? "tenant" : "desconhecido",
+      kind: charge.tenant_party_id
+        ? String(charge.type ?? "").toUpperCase() === "SALE" || String(charge.type ?? "").toUpperCase() === "VENDA"
+          ? "buyer"
+          : "tenant"
+        : "desconhecido",
       id: charge.tenant_party_id,
       label: charge.description || "Cobrança",
     },

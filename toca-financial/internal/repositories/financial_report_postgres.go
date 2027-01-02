@@ -189,6 +189,7 @@ func unlinkedManualRevenuePredicate(alias string) string {
 		FROM financial.charges linked_charge
 		WHERE linked_charge.tenant_id = ` + alias + `.tenant_id
 		  AND linked_charge.deleted_at IS NULL
+		  AND linked_charge.is_sandbox = false
 		  AND NULLIF(` + alias + `.metadata->>'source_event_id', '') IS NOT NULL
 		  AND linked_charge.metadata->>'source_event_id' = ` + alias + `.metadata->>'source_event_id'
 	)`
@@ -245,7 +246,7 @@ func (r *financialReportPostgresRepository) UnclassifiedReceiptTotal(ctx context
 		 SELECT -(` + unknownTotal + `), COALESCE(NULLIF(c.metadata->>'updated_at', '')::timestamptz, c.updated_at, c.created_at)
 		 WHERE ` + canonicalFinancialStatusSQL("c") + ` = 'REVERSED'
 		) unknown_receipt
-		WHERE c.tenant_id = $1 AND c.deleted_at IS NULL
+		WHERE c.tenant_id = $1 AND c.deleted_at IS NULL AND c.is_sandbox = false
 		 AND ` + canonicalFinancialStatusSQL("c") + ` IN ('PAID', 'PARTIALLY_PAID', 'REVERSED')
 		 AND unknown_receipt.paid_at BETWEEN $2 AND $3`
 	var cents int64
@@ -324,6 +325,7 @@ func ownRevenueEventsSQL() string {
 		` + chargeRevenueLateralSQL("c") + `
 		WHERE c.tenant_id = $1
 		  AND c.deleted_at IS NULL
+		  AND c.is_sandbox = false
 		  AND ` + canonicalFinancialStatusSQL("c") + ` IN ('PAID', 'PARTIALLY_PAID', 'REVERSED')
 		UNION ALL
 		SELECT ` + transactionOwnRevenueCategorySQL("manual_tx") + ` AS type,
@@ -511,7 +513,7 @@ func (r *financialReportPostgresRepository) ChargeTotals(ctx context.Context, te
 		       COUNT(1),
 		       COALESCE(SUM(` + chargeBucketCentsSQL("c") + `), 0)::bigint
 		FROM financial.charges c
-		WHERE ` + strings.Join(where, " AND ") + `
+		WHERE ` + strings.Join(where, " AND ") + ` AND c.is_sandbox = false
 		GROUP BY 1 ORDER BY 1`
 	return scanStatusBuckets(ctx, r.db, query, args)
 }
@@ -564,6 +566,7 @@ func (r *financialReportPostgresRepository) DelinquencyTotals(ctx context.Contex
 		FROM financial.charges c
 		WHERE c.tenant_id = $1
 		  AND c.deleted_at IS NULL
+		  AND c.is_sandbox = false
 		  AND `+canonicalFinancialStatusSQL("c")+` IN ('OVERDUE', 'PENDING', 'PARTIALLY_PAID')
 		  AND `+chargeOverduePredicateSQL("c.metadata->>'due_date'", "$2")+`
 	`, tenantID, tz).Scan(&snap.OverdueCount, &snap.OverdueTotalCents, &snap.AverageDaysOverdue)
@@ -618,7 +621,7 @@ func (r *financialReportPostgresRepository) ExpenseByCategory(ctx context.Contex
 			WHERE expense_tx.tenant_id = $1
 			  AND expense_tx.deleted_at IS NULL
 			  AND ` + canonicalTransactionTypeSQL("expense_tx") + ` IN ('despesa', 'comissao')
-			  AND LOWER(COALESCE(NULLIF(expense_tx.metadata->>'category', ''), '')) NOT IN ('caução', 'caucao')
+			  AND TRANSLATE(LOWER(COALESCE(NULLIF(expense_tx.metadata->>'category', ''), '')), 'çãáàâéêíóôõú', 'caaaaeeiooou') NOT LIKE '%caucao%'
 			  AND ` + canonicalFinancialStatusSQL("expense_tx") + ` IN ('PAID', 'REVERSED')
 			  AND ` + transactionCashDateSQL("expense_tx") + ` BETWEEN $2 AND $3
 			  AND NOT (` + canonicalTransactionTypeSQL("expense_tx") + ` = 'comissao'
@@ -636,7 +639,7 @@ func (r *financialReportPostgresRepository) ExpenseByCategory(ctx context.Contex
 			  AND ` + canonicalTransactionTypeSQL("reversal_tx") + ` = 'estorno'
 			  AND ` + canonicalFinancialStatusSQL("reversal_tx") + ` = 'PAID'
 			  AND ` + canonicalTransactionTypeSQL("original_tx") + ` IN ('despesa', 'comissao')
-			  AND LOWER(COALESCE(NULLIF(original_tx.metadata->>'category', ''), '')) NOT IN ('caução', 'caucao')
+			  AND TRANSLATE(LOWER(COALESCE(NULLIF(original_tx.metadata->>'category', ''), '')), 'çãáàâéêíóôõú', 'caaaaeeiooou') NOT LIKE '%caucao%'
 			  AND ` + transactionCashDateSQL("reversal_tx") + ` BETWEEN $2 AND $3
 			  AND NOT (` + canonicalTransactionTypeSQL("original_tx") + ` = 'comissao'
 			    AND ` + legacyNetCommissionPredicate("original_tx") + `)
@@ -707,6 +710,7 @@ func cashFlowByDaySQL() string {
 			` + chargeReceiptLateralSQL("c") + `
 			WHERE c.tenant_id = $1::uuid
 			  AND c.deleted_at IS NULL
+			  AND c.is_sandbox = false
 			  AND ` + canonicalFinancialStatusSQL("c") + ` IN ('PAID', 'PARTIALLY_PAID', 'REVERSED')
 			  AND receipt.paid_at BETWEEN $2 AND $3
 		),
@@ -940,7 +944,7 @@ func (r *financialReportPostgresRepository) KpisSnapshot(ctx context.Context, te
 			  COALESCE(SUM(CASE WHEN `+canonicalFinancialStatusSQL("c")+` IN ('OVERDUE','PENDING','PARTIALLY_PAID') AND `+vencido+` THEN `+chargeBucketCentsSQL("c")+` ELSE 0 END), 0)::bigint,
 		  COUNT(*) FILTER (WHERE `+canonicalFinancialStatusSQL("c")+` IN ('OVERDUE','PENDING','PARTIALLY_PAID') AND `+vencido+`)
 		FROM financial.charges c
-		WHERE c.tenant_id = $1 AND c.deleted_at IS NULL
+		WHERE c.tenant_id = $1 AND c.deleted_at IS NULL AND c.is_sandbox = false
 	`, tenantID, tz).Scan(&out.ReceivableCents, &out.OverdueCents, &out.OverdueCount); err != nil {
 		return out, err
 	}
@@ -954,6 +958,7 @@ func (r *financialReportPostgresRepository) KpisSnapshot(ctx context.Context, te
 		`+chargeReceiptLateralSQL("c")+`
 		WHERE c.tenant_id = $1
 		  AND c.deleted_at IS NULL
+		  AND c.is_sandbox = false
 		  AND `+canonicalFinancialStatusSQL("c")+` IN ('PAID', 'PARTIALLY_PAID', 'REVERSED')
 		  AND receipt.paid_at >= $2
 	`, tenantID, monthStart).Scan(&collectedMonthCents); err != nil {

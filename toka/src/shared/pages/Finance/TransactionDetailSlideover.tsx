@@ -1,5 +1,6 @@
 import { clsx } from "clsx";
-import { AlertTriangle, Calendar, DollarSign, FileText, Maximize2, Minimize2 } from "lucide-react";
+import { AlertTriangle, Calendar, Copy, DollarSign, FileText, Maximize2, Minimize2 } from "lucide-react";
+import { toast } from "sonner";
 
 import { Button } from "../../ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "../../ui/sheet";
@@ -89,7 +90,24 @@ export function TransactionDetailSlideover({
                   {title}
                 </SheetTitle>
                 <SheetDescription className="text-xs text-muted-foreground mt-1">
-                  Código: {transaction.id}
+                  <button
+                    type="button"
+                    title={String(transaction.id)}
+                    onClick={() => {
+                      navigator.clipboard
+                        ?.writeText(String(transaction.id))
+                        .then(() => toast.success("Código copiado."))
+                        .catch(() => toast.error("Não foi possível copiar o código."));
+                    }}
+                    className="inline-flex items-center gap-1 font-mono hover:text-foreground transition-colors"
+                  >
+                    <span>
+                      Código: {/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(transaction.id))
+                        ? `#${String(transaction.id).slice(0, 8)}`
+                        : String(transaction.id)}
+                    </span>
+                    <Copy className="w-3 h-3" aria-hidden="true" />
+                  </button>
                 </SheetDescription>
               </div>
               <div className="flex items-center gap-2">
@@ -140,15 +158,23 @@ export function TransactionDetailSlideover({
                   </div>
                 </div>
                 <div>
-                  <p className="text-xs font-bold text-muted-foreground mb-1">Contrato</p>
+                  <p className="text-xs font-bold text-muted-foreground mb-1">{transaction.contractId ? "Contrato" : "Imóvel"}</p>
                   <div className="flex items-center gap-2 font-bold text-foreground text-sm">
-                    <FileText className="w-4 h-4 text-primary-600" /> {transaction.contractId || transaction.imovel || "Avulso"}
+                    <FileText className="w-4 h-4 shrink-0 text-primary-600" /> <span className="break-words">{transaction.contractId || transaction.imovel || "Avulso"}</span>
                   </div>
                 </div>
+                {transaction.contractId && transaction.imovel && (
+                  <div>
+                    <p className="text-xs font-bold text-muted-foreground mb-1">Imóvel</p>
+                    <div className="flex items-center gap-2 font-bold text-foreground text-sm">
+                      <FileText className="w-4 h-4 shrink-0 text-primary-600" /> <span className="break-words">{transaction.imovel}</span>
+                    </div>
+                  </div>
+                )}
                 <div>
                   <p className="text-xs font-bold text-muted-foreground mb-1">Data</p>
                   <div className="flex items-center gap-2 font-bold text-foreground text-sm">
-                    <Calendar className="w-4 h-4" /> {transaction.data || transaction.date || transaction.periodo}
+                    <Calendar className="w-4 h-4 shrink-0" /> {(transaction.data && transaction.data !== "-" ? transaction.data : undefined) || transaction.date || transaction.periodo || "—"}
                   </div>
                 </div>
               </div>

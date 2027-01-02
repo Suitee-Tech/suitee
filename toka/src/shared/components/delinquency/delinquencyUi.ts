@@ -1,4 +1,4 @@
-import { formatCurrencyBRL, formatDateISOBRT, formatDateTimeBR, formatISODateBR } from '../../utils/format';
+import { formatCurrencyBRL, formatDateISOBRT, formatTimestampBR, formatISODateBR } from '../../utils/format';
 import type {
   AgreementStatus,
   CollectionAgreement,
@@ -352,7 +352,7 @@ export function formatDate(value: string | null | undefined): string {
 
 export function formatDateTime(value: string | null | undefined): string {
   if (!value) return '—';
-  return formatDateTimeBR(value) || '—';
+  return formatTimestampBR(value) || '—';
 }
 
 /**

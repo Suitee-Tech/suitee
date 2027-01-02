@@ -11,8 +11,15 @@ import type { DealDTO, DealStatus } from "../../../shared/services/deal.service"
 import type { DealStage } from "../../../shared/deals/types";
 import { moveDealErrorMessage } from "../utils/moveDealError";
 
+export interface MoveDealOptions {
+  /** Suprime o toast vermelho padrão e o console.error quando o chamador exibe aviso próprio. */
+  suppressErrorToast?: boolean;
+  /** Relança erro já traduzido em PT-BR para o chamador decidir a UX (ex.: toast.warning). */
+  rethrow?: boolean;
+}
+
 type EsteiraDealPipelineContextValue = {
-  moveDeal: (id: string, toStage: DealStage) => Promise<void>;
+  moveDeal: (id: string, toStage: DealStage, options?: MoveDealOptions) => Promise<void>;
   deleteDeal: (id: string) => Promise<void>;
   movingDealIds: Set<string>;
 };
@@ -41,7 +48,7 @@ export function EsteiraDealPipelineProvider({ children }: { children: ReactNode 
   const moveQueueRef = useRef<Map<string, Promise<DealDTO | null>>>(new Map());
 
   const moveDeal = useCallback(
-    async (id: string, toStage: DealStage) => {
+    async (id: string, toStage: DealStage, options?: MoveDealOptions) => {
       const isCurrent = beginScopedRequest();
       const status = dealStatusMap[toStage];
       if (!status) return;
@@ -114,7 +121,6 @@ export function EsteiraDealPipelineProvider({ children }: { children: ReactNode 
         });
       } catch (error: any) {
         if (!isCurrent() || !isLatestMove()) return;
-        console.error("Erro ao mover negócio:", error);
         if (prevDeal !== undefined) queryClient.setQueryData(detailKey, prevDeal);
         if (prevList !== undefined) queryClient.setQueryData(listKey, prevList);
         const raw =
@@ -122,12 +128,21 @@ export function EsteiraDealPipelineProvider({ children }: { children: ReactNode 
           error.response?.data?.error ||
           error.message ||
           "";
-        toast.error(moveDealErrorMessage(raw, prevDeal, status));
+        const friendly = moveDealErrorMessage(raw, prevDeal, status);
+        if (!options?.suppressErrorToast) {
+          console.error("Erro ao mover negócio:", error);
+          toast.error(friendly);
+        }
         setMovingDealIds((prev) => {
           const next = new Set(prev);
           next.delete(id);
           return next;
         });
+        if (options?.rethrow) {
+          const wrapped = new Error(friendly);
+          (wrapped as Error & { cause?: unknown }).cause = error;
+          throw wrapped;
+        }
       } finally {
         if (moveQueueRef.current.get(id) === mutation) {
           moveQueueRef.current.delete(id);

@@ -78,7 +78,6 @@
   "src/shared/pages/Finance.tsx :: raw-color": 6,
   "src/shared/pages/Finance/ContasSection.tsx :: raw-color": 6,
   "src/shared/pages/Finance/RepassesSection.tsx :: arbitrary-font-size": 4,
-  "src/shared/pages/FinancialSettings/PaymentGatewayTab.tsx :: raw-color": 17,
   "src/shared/pages/LeadRoulette.tsx :: raw-color": 1,
   "src/shared/pages/Login.tsx :: raw-color": 3,
   "src/shared/pages/Maintenance.tsx :: raw-color": 1,

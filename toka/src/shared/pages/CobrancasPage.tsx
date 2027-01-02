@@ -1,7 +1,7 @@
 import { PageState, PageStateSkeleton } from "../ui/page-state";
 import { useCallback, useEffect, useMemo, useState, type Dispatch } from "react";
 import { History, Plus, Receipt, Settings } from "lucide-react";
-import { useNavigate } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 import { Button } from "../ui/button";
 import { PageHeader } from "../ui/page-header";
 import { Can } from "../permissions/Can";
@@ -54,6 +54,7 @@ export default function CobrancasPage() {
     markChargePaid,
     updateCharge,
     cancelCharge,
+    reverseCharge,
     notifyCharge,
     transactions: contextTransactions,
     errors: financeErrors,
@@ -104,7 +105,7 @@ export default function CobrancasPage() {
     else if (a.type === "SET_TAB_STATUS" && a.tab === "cobranca") { setCobrancaStatusFilter(a.status ?? "Todos"); setCobrancaStatusOpen(false); }
   }, []);
 
-  const handleChargeAction = useCallback(async (action: "pay" | "edit" | "cancel" | "notify" | "receipt", charge: Charge) => {
+  const handleChargeAction = useCallback(async (action: "pay" | "edit" | "cancel" | "notify" | "receipt" | "reverse", charge: Charge) => {
     if (action === "pay") {
       const amounts = chargeReceivableAmounts(charge);
       modals.openMarkPaid(charge.id, amounts.pending + amounts.overdue, charge);
@@ -113,7 +114,25 @@ export default function CobrancasPage() {
     else if (action === "cancel") modals.openCancelCharge(charge.id);
     else if (action === "notify") { try { await notifyCharge(charge.id); } catch { /* toast já tratado */ } }
     else if (action === "receipt") modals.openReceipt(charge.id);
-  }, [modals, notifyCharge]);
+    else if (action === "reverse") {
+      modals.openConfirm({
+        title: "Estornar cobrança paga?",
+        description: `O estorno de "${charge.description || "Cobrança"}" reverte o recebimento na contabilidade e registra o motivo na trilha de auditoria. Esta ação não pode ser desfeita.`,
+        variant: "danger",
+        confirmLabel: "Confirmar estorno",
+        input: {
+          label: "Motivo do estorno",
+          placeholder: "Ex.: pagamento duplicado ou devolvido pelo banco",
+          required: true,
+          minLength: 5,
+        },
+        onConfirm: async (reason) => {
+          await reverseCharge(charge.id, (reason ?? "").trim());
+          modals.closeConfirm();
+        },
+      });
+    }
+  }, [modals, notifyCharge, reverseCharge]);
 
   // Baixa padronizada: abre o MESMO painel lateral dos demais fluxos do
   // financeiro (método + data + comprovante + observação). Antes esta tela
@@ -148,7 +167,23 @@ export default function CobrancasPage() {
   // Payloads de modais derivados do estado do hook.
   const [settleTarget, setSettleTarget] = useState<SettleLancamentoTarget | null>(null);
 
-  const detailChargeId = modals.state.modal === "chargeDetail" ? modals.state.chargeId : null;
+  const detailChargeId =
+    modals.state.modal === "chargeDetail"
+      ? modals.state.chargeId
+      : modals.backgroundDrawer?.modal === "chargeDetail"
+        ? modals.backgroundDrawer.chargeId
+        : null;
+  const [searchParams, setSearchParams] = useSearchParams();
+  const deepLinkedChargeId = searchParams.get("charge");
+  useEffect(() => {
+    if (!deepLinkedChargeId || charges.length === 0) return;
+    if (charges.some((c) => c.id === deepLinkedChargeId)) {
+      modals.openChargeDetail(deepLinkedChargeId);
+      const next = new URLSearchParams(searchParams);
+      next.delete("charge");
+      setSearchParams(next, { replace: true });
+    }
+  }, [deepLinkedChargeId, charges, modals, searchParams, setSearchParams]);
   const detailCharge = detailChargeId ? charges.find((c) => c.id === detailChargeId) : null;
   const markingPaid = modals.state.modal === "markPaid" ? modals.state : null;
   const receiptChargeId = modals.state.modal === "receipt" ? modals.state.chargeId : null;
@@ -278,7 +313,12 @@ export default function CobrancasPage() {
             amount: editingCharge.amount,
             due_date: editingCharge.due_date,
             discount: editingCharge.discount,
+            discount_scope: editingCharge.discount_scope,
             line_items: editingCharge.line_items,
+            payment_url: editingCharge.payment_url,
+            stale_payment_link: editingCharge.stale_payment_link,
+            payment_link_state: editingCharge.payment_link_state,
+            is_sandbox: editingCharge.is_sandbox,
           }}
           contracts={contracts}
           properties={properties}
@@ -293,6 +333,7 @@ export default function CobrancasPage() {
           chargeId={markingPaid.chargeId}
           defaultAmount={markingPaid.defaultAmount || 0}
           charge={markingPaid.charge}
+          contractType={contracts.find((c) => c.id === markingPaid.charge?.contract_id)?.type}
           earlierOpenCharge={findEarlierOpenRentCharge(markingPaid.charge, charges)}
           onClose={() => modals.close()}
           onSave={async (chargeId, data) => { await markChargePaid(chargeId, data); }}
@@ -313,7 +354,7 @@ export default function CobrancasPage() {
           charge={detailCharge}
           contract={(() => {
             const c = contracts.find((x) => x.id === detailCharge.contract_id);
-            return c ? { id: c.id, status: c.status, property_title: c.property_title, client: c.client } : undefined;
+            return c ? { id: c.id, status: c.status, type: c.type, property_title: c.property_title, client: c.client } : undefined;
           })()}
           propertyLabel={(() => {
             const p = properties.find((x) => x.id === detailCharge.property_id);
@@ -326,9 +367,8 @@ export default function CobrancasPage() {
             if (!ownerId) return undefined;
             return leads.find((l) => l.id === ownerId)?.name ?? ownerId;
           })()}
-          onClose={() => modals.close()}
+          onClose={() => modals.closeAll()}
           onAction={(action, charge) => {
-            if (action !== "notify" && action !== "receipt") modals.close();
             handleChargeAction(action, charge);
           }}
         />
@@ -337,10 +377,19 @@ export default function CobrancasPage() {
       {cancellingCharge && (
         <CancelarCobrancaDialog
           open={!!cancellingChargeId}
+          chargeId={cancellingCharge.id}
           contextLine={cancellingCharge.description}
+          hasActivePaymentLink={Boolean(
+            cancellingCharge.payment_url &&
+              !cancellingCharge.stale_payment_link &&
+              (!cancellingCharge.payment_link_state || cancellingCharge.payment_link_state === "active"),
+          )}
+          supportsRemoteCancel={cancellingCharge.gateway_context?.supports_remote_cancel}
+          providerName={cancellingCharge.gateway_context?.provider_display_name}
+          isSandbox={cancellingCharge.is_sandbox}
           onCancel={() => modals.close()}
           onConfirm={async (reason) => {
-            try { await cancelCharge(cancellingCharge.id, reason); modals.close(); } catch { /* mantém aberto */ }
+            try { await cancelCharge(cancellingCharge.id, reason); modals.closeAll(); } catch { /* mantém aberto */ }
           }}
         />
       )}
@@ -366,6 +415,7 @@ export default function CobrancasPage() {
         variant={modals.confirm?.variant}
         doubleConfirm={modals.confirm?.doubleConfirm}
         doubleConfirmLabel={modals.confirm?.doubleConfirmLabel}
+        input={modals.confirm?.input}
         onConfirm={modals.confirm?.onConfirm ?? (() => {})}
         onCancel={modals.closeConfirm}
       />

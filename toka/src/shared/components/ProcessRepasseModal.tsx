@@ -175,7 +175,7 @@ export function ProcessRepasseModal({ transferId, transfer, onClose, onProcess }
           </PanelSection>
 
           <FinancialActionNotice>
-            O repasse será marcado como <strong>Concluído</strong> e o comprovante/observação gravados no audit trail.
+            O repasse será marcado como <strong>Concluído</strong> e o comprovante/observação gravados na trilha de auditoria.
           </FinancialActionNotice>
         </form>
       </Form>

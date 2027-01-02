@@ -56,6 +56,7 @@ const EXACT_TITLES: Record<string, string> = {
   "/portal/login": "Entrar no portal",
   "/portal/menu": "Menu",
   "/portal/finance": "Financeiro",
+  "/portal/repasses": "Repasses recebidos",
   "/portal/informe-rendimentos": "Informe de rendimentos",
   "/portal/buscar": "Buscar",
   "/portal/mensagens": "Mensagens",
@@ -80,7 +81,6 @@ const PATTERN_TITLES: Array<[RegExp, string]> = [
   [/^\/portal\/atendimentos\/[^/]+$/, "Detalhes do atendimento"],
   [/^\/portal\/imoveis\/[^/]+$/, "Detalhes do imóvel"],
   [/^\/portal\/locacao\/[^/]+$/, "Detalhes da locação"],
-  [/^\/financeiro\/[^/]+$/, "Financeiro"],
   [/^\/verify\/[^/]+$/, "Verificação de Assinatura"],
 ];
 

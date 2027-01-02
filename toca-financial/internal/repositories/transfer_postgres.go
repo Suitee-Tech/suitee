@@ -282,9 +282,12 @@ func (r *transferPostgresRepository) ApplyDeductionIdempotent(
 	if database.TxFromCtx(ctx) != nil {
 		err = persist(ctx)
 	} else {
-		err = r.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
-			return persist(database.WithTx(ctx, tx))
-		})
+		err = r.db.RunInServiceContext(ctx, persist)
+		if errors.Is(err, database.ErrServiceRoleRequired) {
+			err = r.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
+				return persist(database.WithTx(ctx, tx))
+			})
+		}
 	}
 	if err != nil {
 		return nil, false, err
@@ -658,9 +661,22 @@ func (r *transferPostgresRepository) ListByOwnerLeadIDs(ctx context.Context, ten
 	}
 
 	if filter.Status != "" {
-		where = append(where, fmt.Sprintf("(metadata->>'status') = $%d", argN))
-		args = append(args, filter.Status)
-		argN++
+		rawStatuses := strings.Split(filter.Status, ",")
+		statuses := make([]string, 0, len(rawStatuses))
+		for _, s := range rawStatuses {
+			if trimmed := strings.TrimSpace(s); trimmed != "" {
+				statuses = append(statuses, trimmed)
+			}
+		}
+		if len(statuses) == 1 {
+			where = append(where, fmt.Sprintf("(metadata->>'status') = $%d", argN))
+			args = append(args, statuses[0])
+			argN++
+		} else if len(statuses) > 1 {
+			where = append(where, fmt.Sprintf("(metadata->>'status') = ANY($%d)", argN))
+			args = append(args, statuses)
+			argN++
+		}
 	}
 	if filter.Year > 0 {
 		// reference_month é "YYYY-MM"; filtramos pelo prefixo do ano.

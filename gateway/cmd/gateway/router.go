@@ -61,6 +61,7 @@ const defaultMetricsPort = "9091"
 var gatewayCORSAllowedHeaders = []string{
 	"Origin", "Content-Length", "Content-Type", "Authorization",
 	"X-Auth-Version", "X-Tenant-Id", "Idempotency-Key", "X-Idempotency-Key", "X-Request-ID", "X-Site-Host",
+	"X-Step-Up-Code",
 }
 
 // buildPublicEngine monta a engine que a borda expõe (porta 8080). Nenhuma
@@ -75,6 +76,7 @@ func buildPublicEngine(cfg gwconfig.Config, pxy *proxy.Service, rdb *redis.Clien
 		if idx := strings.IndexByte(path, '?'); idx >= 0 {
 			path = path[:idx]
 		}
+		path = pkgmw.RedactSensitivePath(path, "")
 		return fmt.Sprintf("[GIN] %s | %3d | %13v | %15s | %-7s %q\n",
 			param.TimeStamp.Format("2006/01/02 - 15:04:05"),
 			param.StatusCode,

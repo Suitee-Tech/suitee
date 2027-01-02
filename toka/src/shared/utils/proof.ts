@@ -9,6 +9,8 @@
  * era apresentado ao operador como falha do armazenamento de comprovantes.
  */
 
+import { translateApiErrorMessage } from "../services/errorToast";
+
 /** Limite aceito pelo seletor de arquivo. O mesmo valor é comunicado na UI. */
 export const MAX_PROOF_SIZE_BYTES = 20 * 1024 * 1024;
 
@@ -82,9 +84,16 @@ export const proofErrorStageMessage = (
   fallback: string,
 ): string => {
   if (stage === "upload") {
-    return isServerError(error) ? PROOF_STORAGE_UNAVAILABLE_MESSAGE : fallback;
+    return isServerError(error) ? PROOF_STORAGE_UNAVAILABLE_MESSAGE : translateApiErrorMessage(error, fallback);
   }
-  // Sem código de status (erro de rede) o resultado da mutação é incerto:
-  // não afirmar sucesso nem falha, e orientar a verificar antes de repetir.
+  const status = httpStatusOf(proofErrorCause(error));
+  // 4xx são recusas determinísticas (ex.: segregação de funções 409, saldo
+  // insuficiente, overpayment): mostrar a causa traduzida evita culpar um
+  // upload inexistente ou deixar o operador sem saber como resolver.
+  if (typeof status === "number" && status >= 400 && status < 500) {
+    return translateApiErrorMessage(error, fallback);
+  }
+  // Sem código de status (erro de rede) ou 5xx: o resultado da mutação é incerto,
+  // então orientar a verificar antes de repetir.
   return FINANCIAL_WRITE_FAILED_MESSAGE;
 };

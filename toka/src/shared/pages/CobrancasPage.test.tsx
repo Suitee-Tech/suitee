@@ -75,6 +75,7 @@ vi.mock("../context/FinanceContext", () => ({
     markChargePaid: vi.fn(),
     updateCharge: vi.fn(),
     cancelCharge: vi.fn(),
+    reverseCharge: vi.fn(),
     notifyCharge: vi.fn(),
     transactions: [],
     errors: { charges: null },

@@ -34,6 +34,48 @@ type PortalTransferHandler struct {
 	crossRepo       repository.CrossTenantRepository
 	dealClient      *clients.DealClient
 	crmClient       *clients.CrmClient
+	tenantCompany   tenantCompanyLookup
+}
+
+func (h *PortalTransferHandler) WithTenantCompanyLookup(lookup tenantCompanyLookup) *PortalTransferHandler {
+	h.tenantCompany = lookup
+	return h
+}
+
+func (h *PortalTransferHandler) enrichPortalTransferDTOs(c *gin.Context, dtos []*PortalTransferDTO) {
+	if len(dtos) == 0 {
+		return
+	}
+	agencyByTenant := make(map[string]string)
+	propByContract := make(map[string]string)
+	for _, dto := range dtos {
+		if dto == nil || dto.TenantID == "" {
+			continue
+		}
+		if _, seen := agencyByTenant[dto.TenantID]; !seen {
+			if h.tenantCompany != nil {
+				if name, err := h.tenantCompany.CompanyName(c.Request.Context(), dto.TenantID); err == nil {
+					agencyByTenant[dto.TenantID] = strings.TrimSpace(name)
+				} else {
+					agencyByTenant[dto.TenantID] = ""
+				}
+			} else {
+				agencyByTenant[dto.TenantID] = ""
+			}
+		}
+		dto.AgencyName = agencyByTenant[dto.TenantID]
+		if h.dealClient != nil && dto.ContractID != "" {
+			key := dto.TenantID + ":" + dto.ContractID
+			if _, seen := propByContract[key]; !seen {
+				if cdto, err := h.dealClient.GetContract(c.Request.Context(), dto.TenantID, dto.ContractID); err == nil && cdto != nil {
+					propByContract[key] = strings.TrimSpace(cdto.PropertyTitle)
+				} else {
+					propByContract[key] = ""
+				}
+			}
+			dto.PropertyTitle = propByContract[key]
+		}
+	}
 }
 
 func NewPortalTransferHandler(transferService *service.TransferService, crossRepo repository.CrossTenantRepository) *PortalTransferHandler {
@@ -148,7 +190,9 @@ func (h *PortalTransferHandler) ListMine(c *gin.Context) {
 			respondInternalError(c, err)
 			return
 		}
-		response.Paginated(c, "Transfers retrieved successfully", toPortalTransferDTOs(transfers), page, int(normLimit), total)
+		dtos := toPortalTransferDTOs(transfers)
+		h.enrichPortalTransferDTOs(c, dtos)
+		response.Paginated(c, "Transfers retrieved successfully", dtos, page, int(normLimit), total)
 		return
 	}
 
@@ -192,7 +236,9 @@ func (h *PortalTransferHandler) ListMine(c *gin.Context) {
 		all = all[normOffset:end]
 	}
 
-	response.Paginated(c, "Transfers retrieved successfully", toPortalTransferDTOs(all), page, int(normLimit), total)
+	dtos := toPortalTransferDTOs(all)
+	h.enrichPortalTransferDTOs(c, dtos)
+	response.Paginated(c, "Transfers retrieved successfully", dtos, page, int(normLimit), total)
 }
 
 // GetMine handles GET /api/v1/client-portal/transfers/:id.
@@ -215,7 +261,9 @@ func (h *PortalTransferHandler) GetMine(c *gin.Context) {
 	if !ok {
 		return
 	}
-	response.Success(c, "Transfer retrieved successfully", toPortalTransferDTO(t))
+	dto := toPortalTransferDTO(t)
+	h.enrichPortalTransferDTOs(c, []*PortalTransferDTO{dto})
+	response.Success(c, "Transfer retrieved successfully", dto)
 }
 
 // ReceiptMine handles GET /api/v1/client-portal/transfers/:id/receipt.

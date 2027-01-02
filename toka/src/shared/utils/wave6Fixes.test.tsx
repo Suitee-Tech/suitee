@@ -29,6 +29,7 @@ describe("Wave 6 fixes", () => {
     expect(isPublicAuthRedirectExemptPath("/portal/login")).toBe(true);
     expect(isPublicAuthRedirectExemptPath("/verify")).toBe(true);
     expect(isPublicAuthRedirectExemptPath("/verify/ctr-123")).toBe(true);
+    expect(isPublicAuthRedirectExemptPath("/pagamentos/sandbox/sbx-123")).toBe(true);
     expect(isPublicAuthRedirectExemptPath("/forgot-password")).toBe(true);
     expect(isPublicAuthRedirectExemptPath("/reset-password")).toBe(true);
     expect(isPublicAuthRedirectExemptPath("/privacy")).toBe(true);

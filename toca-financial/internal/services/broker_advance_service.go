@@ -64,6 +64,7 @@ func (s *BrokerAdvanceService) Grant(ctx context.Context, tenantID, brokerID str
 				return err
 			}
 			entry.OperationID = advance.ID
+			entry.CashFlowSource = "broker_advance"
 			created, err := s.journal.CreateCanonicalWithSourceEventID(txCtx, "broker_advance.granted:"+advance.ID, entry)
 			if err != nil {
 				return fmt.Errorf("escriturar adiantamento no razão: %w", err)

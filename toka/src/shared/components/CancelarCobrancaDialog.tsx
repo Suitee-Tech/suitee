@@ -1,6 +1,7 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import { CheckCircle2, ShieldAlert } from "lucide-react";
 
+import { chargeService } from "../services/charge.service";
 import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
 
@@ -11,6 +12,13 @@ interface CancelarCobrancaDialogProps {
   contextLine?: string;
   confirmLabel?: string;
   loadingText?: string;
+  /** ID opcional da cobrança para hidratar `gateway_context` quando a listagem omitiu o campo. */
+  chargeId?: string;
+  /** Contexto opcional do link online para evitar prometer cancelamento falso. */
+  hasActivePaymentLink?: boolean;
+  supportsRemoteCancel?: boolean;
+  providerName?: string;
+  isSandbox?: boolean;
   /** Painel de efeitos financeiros/contábeis (ex.: <SettlementEffects />). */
   effects?: ReactNode;
   /** Se falso, não exige motivo (usado em baixas/aprovações simples). */
@@ -26,13 +34,37 @@ interface CancelarCobrancaDialogProps {
 
 const DEFAULT_MIN_REASON = 5;
 
+function buildDefaultCancelDescription(opts: {
+  chargeId?: string;
+  hasActivePaymentLink?: boolean;
+  supportsRemoteCancel?: boolean;
+  providerName?: string;
+  isSandbox?: boolean;
+}): string {
+  const base = "Esta ação não pode ser desfeita e o lançamento ficará registrado como cancelado no histórico.";
+  if (!opts.hasActivePaymentLink || opts.isSandbox) return base;
+  const prov = opts.providerName ? ` em ${opts.providerName}` : " no provedor";
+  if (opts.supportsRemoteCancel === false) {
+    return `${base} Atenção: o provedor não suporta cancelamento automático do link${prov} — encerre-o manualmente no painel do provedor. Se pago posteriormente, o evento cairá em revisão manual.`;
+  }
+  if (opts.supportsRemoteCancel === undefined) {
+    return `${base} Atenção: verifique no painel do provedor se o link de pagamento${prov} foi encerrado (nem todos os provedores suportam cancelamento automático).`;
+  }
+  return `${base} O cancelamento do link de pagamento será enfileirado automaticamente${prov} (boletos já agendados podem compensar em até 3 dias úteis).`;
+}
+
 export function CancelarCobrancaDialog({
   open,
   title = "Cancelar Cobrança",
-  description = "Esta ação não pode ser desfeita. O link de pagamento será desativado e o lançamento ficará registrado como CANCELADO no histórico.",
+  description,
   contextLine,
   confirmLabel = "Cancelar Cobrança",
   loadingText = "Cancelando...",
+  chargeId,
+  hasActivePaymentLink,
+  supportsRemoteCancel,
+  providerName,
+  isSandbox,
   effects,
   requireReason = true,
   minReasonLength = DEFAULT_MIN_REASON,
@@ -41,18 +73,55 @@ export function CancelarCobrancaDialog({
   onConfirm,
   onCancel,
 }: CancelarCobrancaDialogProps) {
+  const [hydratedSupportsCancel, setHydratedSupportsCancel] = useState<boolean | undefined>(undefined);
+  const [hydratedProviderName, setHydratedProviderName] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    if (!open || !chargeId || !hasActivePaymentLink || isSandbox || supportsRemoteCancel !== undefined) {
+      setHydratedSupportsCancel(undefined);
+      setHydratedProviderName(undefined);
+      return;
+    }
+    let cancelled = false;
+    chargeService
+      .getById(chargeId)
+      .then((res) => {
+        if (cancelled) return;
+        const ctx = (res as { data?: { gateway_context?: { supports_remote_cancel?: boolean; provider_display_name?: string } } })?.data?.gateway_context
+          ?? (res as { gateway_context?: { supports_remote_cancel?: boolean; provider_display_name?: string } })?.gateway_context;
+        if (ctx) {
+          setHydratedSupportsCancel(ctx.supports_remote_cancel);
+          setHydratedProviderName(ctx.provider_display_name);
+        }
+      })
+      .catch(() => {
+        // Permanece com a orientação segura até confirmar suporte remoto.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, chargeId, hasActivePaymentLink, isSandbox, supportsRemoteCancel]);
+
+  const resolvedDescription =
+    description ??
+    buildDefaultCancelDescription({
+      hasActivePaymentLink,
+      supportsRemoteCancel: supportsRemoteCancel ?? hydratedSupportsCancel,
+      providerName: providerName ?? hydratedProviderName,
+      isSandbox,
+    });
   const [reason, setReason] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [touched, setTouched] = useState(false);
 
   useEffect(() => {
-    if (!open) {
-      setReason("");
-      setSubmitting(false);
-      setTouched(false);
-    }
-  }, [open]);
+    setReason("");
+    setSubmitting(false);
+    setTouched(false);
+  }, [open, chargeId]);
 
+  const reasonId = useId();
+  const reasonErrorId = `${reasonId}-error`;
   const trimmed = reason.trim();
   const tooShort = trimmed.length < minReasonLength;
   const showError = requireReason && touched && tooShort;
@@ -87,7 +156,7 @@ export function CancelarCobrancaDialog({
           <div className="min-w-0 flex-1">
             <AlertDialogTitle className="text-lg font-bold text-foreground">{title}</AlertDialogTitle>
             {contextLine && <p className="mt-1 truncate text-sm font-medium text-foreground/80">{contextLine}</p>}
-            {description && <AlertDialogDescription className="mt-2">{description}</AlertDialogDescription>}
+            {resolvedDescription && <AlertDialogDescription className="mt-2">{resolvedDescription}</AlertDialogDescription>}
           </div>
         </div>
 
@@ -96,11 +165,13 @@ export function CancelarCobrancaDialog({
         <form onSubmit={handleSubmit} className="space-y-2">
           {requireReason && (
             <>
-              <label htmlFor="cancel-reason" className="block text-sm font-bold text-foreground">
+              <label htmlFor={reasonId} className="block text-sm font-bold text-foreground">
                 Motivo *
               </label>
               <textarea
-                id="cancel-reason"
+                id={reasonId}
+                aria-invalid={showError}
+                aria-describedby={showError ? reasonErrorId : undefined}
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
                 onBlur={() => setTouched(true)}
@@ -115,9 +186,9 @@ export function CancelarCobrancaDialog({
                 disabled={submitting}
               />
               {showError ? (
-                <p className="text-xs text-status-critical">Descreva o motivo (mínimo {minReasonLength} caracteres) — ele entra no histórico de auditoria.</p>
+                <p id={reasonErrorId} role="alert" className="text-xs text-status-critical">Descreva o motivo (mínimo {minReasonLength} caracteres) — ele entra no histórico de auditoria.</p>
               ) : (
-                <p className="text-xs text-muted-foreground">O motivo é registrado no audit trail e fica visível a operadores futuros.</p>
+                <p className="text-xs text-muted-foreground">O motivo é registrado na trilha de auditoria e fica visível a operadores futuros.</p>
               )}
             </>
           )}

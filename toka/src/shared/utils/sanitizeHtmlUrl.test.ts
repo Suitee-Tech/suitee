@@ -31,14 +31,15 @@ describe("sanitizeHtmlUrl", () => {
     expect(safeExternalUrl("http://localhost:54324")).toBe("http://localhost:54324");
     expect(safeExternalUrl("https://suitee.com.br/")).toBe("https://suitee.com.br/");
     expect(safeExternalUrl("/privacy")).toBe("/privacy");
-    expect(safeExternalUrl("blob:https://app.suitee.com.br/123", { allowBlob: true })).toBe(
-      "blob:https://app.suitee.com.br/123",
-    );
+    const sameOriginBlob = `blob:${window.location.origin}/123`;
+    expect(safeExternalUrl(sameOriginBlob, { allowBlob: true })).toBe(sameOriginBlob);
+    expect(safeExternalUrl("blob:https://evil.example.com/123", { allowBlob: true })).toBeUndefined();
 
     expect(safeExternalUrl("javascript:alert(1)")).toBeUndefined();
     expect(safeExternalUrl("JAVASCRIPT:alert(1)")).toBeUndefined();
     expect(safeExternalUrl("data:text/html,<script>alert(1)</script>")).toBeUndefined();
     expect(safeExternalUrl("//evil.example.com")).toBeUndefined();
+    expect(safeExternalUrl("/\\evil.example.com")).toBeUndefined();
     expect(safeExternalUrl("/privacy", { allowRelative: false })).toBeUndefined();
   });
 

@@ -10,7 +10,7 @@ const HTML_ESCAPE_MAP: Record<string, string> = {
   "'": "&#39;",
 };
 
-const CONTROL_CHARS_RE = /[\u0000-\u001F\u007F]/g;
+const CONTROL_CHARS_RE = /[\u0000-\u001F\u007F]/;
 const SAFE_HTTP_SCHEME_RE = /^https?:$/i;
 const SAFE_RASTER_DATA_URI_RE =
   /^data:image\/(?:png|jpe?g|gif|webp|avif|bmp|ico);base64,[A-Za-z0-9+/=\s]+$/i;
@@ -37,6 +37,7 @@ export function escapeCsvCell(value: unknown): string {
 export interface SafeUrlOptions {
   allowBlob?: boolean;
   allowRelative?: boolean;
+  httpsOnly?: boolean;
 }
 
 export function safeExternalUrl(
@@ -46,14 +47,19 @@ export function safeExternalUrl(
   const raw = String(url ?? "").trim();
   if (!raw || CONTROL_CHARS_RE.test(raw)) return undefined;
 
-  const { allowBlob = false, allowRelative = true } = options;
-  if (allowRelative && raw.startsWith("/") && !raw.startsWith("//")) {
+  const { allowBlob = false, allowRelative = true, httpsOnly = false } = options;
+  if (allowRelative && raw.startsWith("/") && !raw.startsWith("//") && !raw.startsWith("/\\")) {
     return raw;
   }
   if (allowBlob && /^blob:/i.test(raw)) {
     try {
       const parsed = new URL(raw);
-      return parsed.protocol === "blob:" ? raw : undefined;
+      if (parsed.protocol !== "blob:") return undefined;
+      if (typeof window !== "undefined" && window.location?.origin) {
+        const inner = new URL(raw.slice(5));
+        if (inner.origin !== window.location.origin) return undefined;
+      }
+      return raw;
     } catch {
       return undefined;
     }
@@ -62,15 +68,17 @@ export function safeExternalUrl(
   try {
     const parsed = new URL(raw);
     if (!SAFE_HTTP_SCHEME_RE.test(parsed.protocol)) return undefined;
+    if (httpsOnly && parsed.protocol !== "https:") return undefined;
+    // Reject embedded credentials (userinfo phishing like https://asaas.com@evil.com/pay)
+    // unconditionally, regardless of path/query/hash.
+    if (parsed.username || parsed.password) return undefined;
     if (
       parsed.pathname === "/" &&
       !raw.endsWith("/") &&
       !parsed.search &&
       !parsed.hash &&
       !raw.includes("?") &&
-      !raw.includes("#") &&
-      !parsed.username &&
-      !parsed.password
+      !raw.includes("#")
     ) {
       return parsed.origin;
     }

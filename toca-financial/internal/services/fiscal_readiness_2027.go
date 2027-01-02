@@ -113,9 +113,9 @@ func (s *FiscalService) GetReadiness2027(ctx context.Context, tenantID string, y
 
 				breakdown := fiscal.ClassifyChargeForNfse(ch)
 				if !breakdown.HasExplicitSeparation {
-					reason := "Cobrança de aluguel sem itens discriminados (LineItems) — confirme se IPTU/condomínio estão separados."
+					reason := "Cobrança de aluguel sem itens discriminados — confirme se IPTU e condomínio estão separados."
 					if len(ch.LineItems) > 0 {
-						reason = "Itens da cobrança sem origem tipada (source_type) para separar aluguel de reembolso."
+						reason = "Itens da cobrança sem origem definida para separar aluguel de reembolso."
 					}
 					report.UnseparatedCharges = append(report.UnseparatedCharges, fiscal.ReadinessChargeItem{
 						ChargeID:       ch.ID,

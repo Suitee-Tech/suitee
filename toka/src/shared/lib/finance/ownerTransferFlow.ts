@@ -1,4 +1,5 @@
 import type { OwnerTransfer } from "../../services/transfer.service";
+import { shortIdentifier } from "../../documents/references";
 import { normalizeStatus } from "../lancamentos/status";
 
 export type OwnerTransferDisplayStatus =
@@ -50,7 +51,7 @@ export function hasSettledWithoutBalance(
 export function getOwnerTransferOrigin(
   transfer: Pick<OwnerTransfer, "settlement_type" | "economic_breakdown" | "source_charge_id" | "source_transaction_id">,
   contractType?: string,
-): { flow: "sale" | "rent" | null; label: string; source: string; automatic: boolean } {
+): { flow: "sale" | "rent" | null; label: string; source: string; sourceId?: string; automatic: boolean } {
   const candidates = [transfer.settlement_type, transfer.economic_breakdown?.flow, contractType];
   const flow = candidates.map((value) => value?.toLowerCase()).find((value) => value === "sale" || value === "rent");
   const chargeId = transfer.source_charge_id?.trim();
@@ -58,7 +59,12 @@ export function getOwnerTransferOrigin(
   return {
     flow: flow === "sale" || flow === "rent" ? flow : null,
     label: flow === "sale" ? "Venda" : flow === "rent" ? "Locação" : "Modalidade não informada",
-    source: chargeId ? `Cobrança ${chargeId}` : transactionId ? `Recebimento ${transactionId}` : "Origem a apurar",
+    source: chargeId
+      ? `Cobrança #${shortIdentifier(chargeId)}`
+      : transactionId
+        ? `Recebimento #${shortIdentifier(transactionId)}`
+        : "Origem a apurar",
+    sourceId: chargeId || transactionId || undefined,
     automatic: Boolean(chargeId || transactionId),
   };
 }

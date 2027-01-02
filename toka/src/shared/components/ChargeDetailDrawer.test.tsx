@@ -15,6 +15,23 @@ const eligibilityMock = vi.hoisted(() => ({
   isLoading: false,
   calls: [] as Array<{ chargeId: string | null; enabled: boolean }>,
 }));
+const auditMock = vi.hoisted(() => ({ listAuditTrail: vi.fn(async () => []) }));
+const refreshReceiptMock = vi.hoisted(() => vi.fn());
+vi.mock("../services/audit.service", () => ({
+  auditService: auditMock,
+}));
+vi.mock("../services/charge.service", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../services/charge.service")>();
+  return {
+    ...actual,
+    chargeService: {
+      ...actual.chargeService,
+      getById: vi.fn(async () => ({ data: undefined })),
+      getPaymentTimeline: vi.fn(async () => []),
+      refreshPaymentReceipt: refreshReceiptMock,
+    },
+  };
+});
 vi.mock("../hooks/useContracts", () => ({
   useRepairRentalAllocationsMutation: () => repairMock,
   useRepairRentalAllocationsEligibilityQuery: (chargeId: string | null, enabled: boolean) => {
@@ -212,7 +229,7 @@ describe("ChargeDetailDrawer", () => {
     expect(screen.getAllByText("Liquidação direta")).toHaveLength(2);
     expect(screen.getAllByText(/Titular econômico:/)).toHaveLength(3);
     expect(screen.getAllByText("Marisa Andrade Ferreira").length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText("Pagamentos e composição alocada (1)")).toBeInTheDocument();
+    expect(screen.getByText("Pagamentos e comprovantes (1)")).toBeInTheDocument();
     expect(screen.getByText(/proportional_v1/)).toBeInTheDocument();
     expect(screen.getAllByText(/Repasse ao proprietário/).length).toBeGreaterThanOrEqual(3);
     expect(screen.getByText(/Receita da imobiliária/)).toBeInTheDocument();
@@ -402,5 +419,124 @@ describe("ChargeDetailDrawer", () => {
     await screen.findByRole("dialog");
     const linkBtn = screen.getByRole("button", { name: /Ver locação/i });
     expect(linkBtn).toHaveAttribute("title", "Abrir aba de locação do contrato");
+  });
+
+  it("permite buscar comprovante do provedor sob demanda para pagamento via gateway", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const gwCharge: Charge = {
+      ...caseGuideCharge,
+      id: "charge-gw-refresh",
+      payment_provider: "asaas",
+      psp_charge_id: "pay_1234567890",
+      is_sandbox: false,
+      payments: [
+        {
+          id: "pmt-gw-1",
+          amount_cents: 600000,
+          method: "PIX",
+          paid_at: "2026-08-10T12:30:00.000Z",
+          source: "gateway",
+          provider: "asaas",
+          external_id: "pay_1234567890",
+        },
+      ],
+    };
+    refreshReceiptMock.mockResolvedValueOnce({
+      data: {
+        ...gwCharge,
+        payments: [
+          {
+            ...gwCharge.payments![0],
+            psp_receipt_url: "https://asaas.com/comprovantes/pay_1234567890",
+          },
+        ],
+      },
+    });
+
+    render(
+      <MemoryRouter>
+        <PermissionsContext.Provider value={permissionsValue(["charges:write"])}>
+          <ChargeDetailDrawer charge={gwCharge} onClose={vi.fn()} onAction={vi.fn()} />
+        </PermissionsContext.Provider>
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("Gateway · Asaas")).toBeInTheDocument();
+    const fetchBtn = screen.getByRole("button", { name: /Buscar comprovante no provedor/i });
+    await user.click(fetchBtn);
+
+    await waitFor(() => expect(refreshReceiptMock).toHaveBeenCalledWith("charge-gw-refresh", "pmt-gw-1"));
+    const link = await screen.findByRole("link", { name: /Abrir comprovante do provedor/i });
+    expect(link).toHaveAttribute("href", "https://asaas.com/comprovantes/pay_1234567890");
+  });
+
+  it("recupera comprovante e observação legados do log de auditoria charge.reconciled", async () => {
+    auditMock.listAuditTrail.mockResolvedValueOnce([
+      {
+        id: "aud-1",
+        action: "charge.reconciled",
+        entity_type: "Charge",
+        entity_id: "charge-legacy-manual",
+        created_at: "2026-08-10T12:30:00.000Z",
+        metadata: {
+          path: "ReconcileManual",
+          payment_method: "PIX",
+          paid_amount: 6000,
+          proof_url: "https://example.com/comprovante-legado.pdf",
+          note: "Transferência confirmada no extrato",
+        },
+      },
+    ] as never);
+
+    const legacyCharge: Charge = {
+      ...caseGuideCharge,
+      id: "charge-legacy-manual",
+      payments: [
+        {
+          id: "pmt-legacy-1",
+          amount_cents: 600000,
+          method: "PIX",
+          paid_at: "2026-08-10T12:30:00.000Z",
+        },
+      ],
+    };
+
+    render(
+      <MemoryRouter>
+        <PermissionsContext.Provider value={permissionsValue(["system:view_audit_trail"])}>
+          <ChargeDetailDrawer charge={legacyCharge} onClose={vi.fn()} onAction={vi.fn()} />
+        </PermissionsContext.Provider>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() =>
+      expect(auditMock.listAuditTrail).toHaveBeenCalledWith({
+        entity_type: "Charge",
+        entity_id: "charge-legacy-manual",
+        action: "charge.reconciled",
+        limit: 20,
+      }),
+    );
+    expect(await screen.findByText(/Transferência confirmada no extrato/)).toBeInTheDocument();
+  });
+
+  it("não exibe Saldo a Receber para cobrança cancelada ou estornada", () => {
+    const cancelledCharge: Charge = {
+      ...caseGuideCharge,
+      id: "charge-cancelled",
+      status: "CANCELLED",
+      payments: [],
+      paid_amount: 0,
+      amount: 2500,
+      total_amount: 2500,
+    };
+
+    render(
+      <MemoryRouter>
+        <ChargeDetailDrawer charge={cancelledCharge} onClose={vi.fn()} onAction={vi.fn()} />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByText(/Saldo a Receber/i)).not.toBeInTheDocument();
   });
 });

@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oginoino/toca/pkg/domain/valueobjects"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/journal"
 )
@@ -158,5 +159,60 @@ func TestAllocatedPaymentJournalPreservesRentalFundingPurposeAndCommissionLink(t
 	}
 	if len(entry.Legs) != 2 || entry.Legs[1].AllocationPurpose != string(charge.AllocationPurposeRentalIntermediationBroker) || entry.Legs[1].RelatedEntityID != "commission-rent" {
 		t.Fatalf("journal lost rental commission traceability: %+v", entry.Legs)
+	}
+}
+
+func TestDerivePaidChargeTransferComposition_ManualItemizedRentWithDiscount(t *testing.T) {
+	c, err := charge.NewWithLineItems(
+		"contract-manual", "payer-manual", "owner-manual", "property-manual", "tenant-manual",
+		charge.TypeRent, "QA Real Boleto Locação", "2026-12", 3500, time.Now(),
+		[]charge.LineItem{
+			{Description: "Aluguel base", AmountCents: 280000, SourceType: "manual", EconomicOwnerID: "owner-manual", SettlementMode: charge.SettlementModeCollection},
+			{Description: "Condomínio", AmountCents: 55000, SourceType: "manual", EconomicOwnerID: "owner-manual", SettlementMode: charge.SettlementModeCollection},
+			{Description: "IPTU", AmountCents: 15000, SourceType: "manual", EconomicOwnerID: "owner-manual", SettlementMode: charge.SettlementModeCollection},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Discount = valueobjects.NewMoney(10000)
+	c.CalculateTotal()
+	paid := valueobjects.NewMoney(340000)
+	c.PaidAmount = &paid
+	c.Status = charge.StatusPaid
+
+	allocs := []struct {
+		itemIdx int
+		cents   int64
+	}{
+		{0, 272000},
+		{1, 53429},
+		{2, 14571},
+	}
+	payment := charge.PaymentEntry{
+		ID:               "pay-manual-1",
+		AmountCents:      340000,
+		Method:           "PIX",
+		PaidAt:           time.Now(),
+		AllocationMethod: charge.AllocationMethodProportionalV1,
+	}
+	for _, spec := range allocs {
+		a, err := charge.NewAllocation(payment.ID, c.LineItems[spec.itemIdx].ID, "owner-manual", charge.AllocationTypeOwnerPayable, spec.cents, "rule-manual")
+		if err != nil {
+			t.Fatal(err)
+		}
+		payment.Allocations = append(payment.Allocations, *a)
+	}
+	c.Payments = []charge.PaymentEntry{payment}
+
+	comp, err := derivePaidChargeTransferComposition(c, 10)
+	if err != nil {
+		t.Fatalf("manual itemized RENT with discount should not fail: %v", err)
+	}
+	// With TransferService aligned to EconomicAllocationService.isRentBaseItem,
+	// "Aluguel base" (source_type="manual") is recognized as the rent base
+	// (272000 allocated net of discount) instead of folding condo+IPTU into GrossRent.
+	if comp.grossRentCents != 272000 || comp.ownerPayableCents != 340000 || comp.adminFeeCents != 0 {
+		t.Fatalf("unexpected manual itemized composition: %+v", comp)
 	}
 }

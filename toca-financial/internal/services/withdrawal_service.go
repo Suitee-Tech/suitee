@@ -352,6 +352,8 @@ func (s *WithdrawalService) availableEquity(ctx context.Context, tenantID string
 		journal.AccountTaxWithheld,
 		journal.AccountOtherPayable,
 		journal.AccountWithdrawalPayable,
+		journal.AccountDepositPayable,
+		journal.AccountInsurerPayable,
 	}
 	balances := make(map[journal.Account]int64, len(accounts))
 	for _, acc := range accounts {
@@ -376,6 +378,8 @@ func (s *WithdrawalService) availableEquity(ctx context.Context, tenantID string
 		journal.AccountTaxWithheld,
 		journal.AccountOtherPayable,
 		journal.AccountWithdrawalPayable,
+		journal.AccountDepositPayable,
+		journal.AccountInsurerPayable,
 	} {
 		if b := -balances[acc]; b > 0 {
 			committedPayables += b

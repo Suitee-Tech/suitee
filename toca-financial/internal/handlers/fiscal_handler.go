@@ -135,6 +135,11 @@ func (h *FiscalHandler) GenerateDimob(c *gin.Context) {
 	if companyID == "" {
 		companyID = strings.TrimSpace(c.GetHeader("X-Company-Id"))
 	}
+	if companyID != "" && companyID != tenantID {
+		response.Forbidden(c, "company_id does not match authenticated tenant")
+		return
+	}
+	companyID = tenantID
 
 	report, err := h.service.GenerateDimobWithOptions(c.Request.Context(), tenantID, service.GenerateDimobInput{
 		Year:                   req.Year,
@@ -624,6 +629,13 @@ func (h *FiscalHandler) DownloadReport(c *gin.Context) {
 
 	if report.FileURL == "" {
 		response.Conflict(c, "report file not yet generated")
+		return
+	}
+	safeRedirect := strings.HasPrefix(report.FileURL, "https://") ||
+		strings.HasPrefix(report.FileURL, "http://") ||
+		(strings.HasPrefix(report.FileURL, "/") && !strings.HasPrefix(report.FileURL, "//"))
+	if !safeRedirect {
+		response.Conflict(c, "report file URL unavailable")
 		return
 	}
 

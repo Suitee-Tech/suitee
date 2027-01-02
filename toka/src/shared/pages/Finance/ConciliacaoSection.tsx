@@ -18,6 +18,7 @@ import type { Transaction } from "../../types/transaction";
 import type { Charge } from "../../services/charge.service";
 import type { OwnerTransfer } from "../../services/transfer.service";
 import type { ExportConfig } from "../../components/ExportReportModal";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../../ui/dropdown-menu";
 import { EmptyState } from "../../ui/EmptyState";
 import { Button } from "../../ui/button";
 import type { FilterAction } from "./state";
@@ -151,7 +152,10 @@ export function ConciliacaoSection({
     isAlert,
     contrato: contratoLabel,
     contratoRawId: c.contract_id || '',
-    valor: (c.paid_amount ?? c.total_amount) ?? c.amount,
+    valor:
+      canonicalStatus === 'pago' && (c.paid_amount ?? 0) > 0
+        ? (c.paid_amount as number)
+        : (c.total_amount ?? c.amount),
     status: concStatus,
   };
  });
@@ -213,8 +217,8 @@ export function ConciliacaoSection({
  const semSaldo = conciliacaoItems.filter(i => i.status === 'Sem saldo');
  const pctBaixado = totalItems > 0 ? Math.round((baixados.length / totalItems) * 100) : 0;
 
- const totalCreditos = conciliacaoItems.filter(i => i.valor >= 0).reduce((acc, i) => acc + i.valor, 0);
- const totalDebitos = conciliacaoItems.filter(i => i.valor < 0).reduce((acc, i) => acc + Math.abs(i.valor), 0);
+ const totalCreditos = conciliacaoItems.filter(i => i.status !== 'Encerrado' && i.valor >= 0).reduce((acc, i) => acc + i.valor, 0);
+ const totalDebitos = conciliacaoItems.filter(i => i.status !== 'Encerrado' && i.valor < 0).reduce((acc, i) => acc + Math.abs(i.valor), 0);
 
  const dynamicStatsConciliacao: Array<{
   label: string;
@@ -320,30 +324,30 @@ export function ConciliacaoSection({
  className="w-full pl-9 pr-4 py-2 border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 bg-muted/50"
  />
  </div>
- <div className="flex items-center gap-3 relative">
- <Button
- variant="outline"
- size="sm"
- onClick={() => filtersDispatch({ type: 'TOGGLE_TAB_STATUS_OPEN', tab: 'conciliacao' })}
- className="font-medium"
+ <div className="flex items-center gap-3">
+ <DropdownMenu
+   open={conciliacaoStatusOpen}
+   onOpenChange={(open) => {
+     if (open !== conciliacaoStatusOpen) filtersDispatch({ type: 'TOGGLE_TAB_STATUS_OPEN', tab: 'conciliacao' });
+   }}
  >
+ <DropdownMenuTrigger asChild>
+ <Button variant="outline" size="sm" className="font-medium">
  <Filter className="w-4 h-4 text-muted-foreground" /> {conciliacaoStatusFilter} <ChevronDown className="w-4 h-4" />
  </Button>
- {conciliacaoStatusOpen && (
- <div className="absolute top-full right-0 mt-1 bg-card border border-border rounded-xl shadow-lg z-20 min-w-40 py-1">
+ </DropdownMenuTrigger>
+ <DropdownMenuContent align="end" className="min-w-44">
  {['Todos', 'Baixado', 'Aguardando baixa', 'Vencido', 'Sem saldo', 'Encerrado'].map(s => (
- <Button
- key={s}
- variant="ghost"
- size="sm"
- onClick={() => filtersDispatch({ type: 'SET_TAB_STATUS', tab: 'conciliacao', status: s })}
- className={clsx("w-full justify-start font-normal", conciliacaoStatusFilter === s ? "font-bold text-primary-600 bg-primary-50" : "text-foreground")}
+ <DropdownMenuItem
+   key={s}
+   onSelect={() => filtersDispatch({ type: 'SET_TAB_STATUS', tab: 'conciliacao', status: s })}
+   className={clsx(conciliacaoStatusFilter === s && "font-bold text-primary-600 bg-primary-50")}
  >
  {s}
- </Button>
+ </DropdownMenuItem>
  ))}
- </div>
- )}
+ </DropdownMenuContent>
+ </DropdownMenu>
  </div>
  </div>
  </div>
@@ -435,7 +439,7 @@ export function ConciliacaoSection({
    },
    {
     key: "contrato",
-    header: "Contrato",
+    header: "Contrato / Imóvel",
     cell: (item) => item.contrato ? (
      <span className="inline-flex px-2.5 py-1 bg-muted border border-border text-muted-foreground text-micro font-bold rounded-md whitespace-nowrap">
       {item.contrato}
@@ -448,7 +452,7 @@ export function ConciliacaoSection({
     key: "valor",
     header: "Valor",
     cell: (item) => (
-     <span className={clsx("text-sm font-bold", item.valor >= 0 ? "text-status-ok" : "text-status-critical")}>
+     <span className={clsx("text-sm font-bold whitespace-nowrap tabular-nums", item.valor >= 0 ? "text-status-ok" : "text-status-critical")}>
       {item.valor >= 0 ? formatCurrency(item.valor) : `-${formatCurrency(item.valor)}`}
      </span>
     ),
@@ -459,27 +463,27 @@ export function ConciliacaoSection({
     cell: (item) => (
      <>
       {item.status === 'Baixado' && (
-       <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-status-ok bg-status-ok-soft border border-status-ok/30 rounded-full">
-        <CheckCircle2 className="w-3.5 h-3.5" /> Baixado
+       <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-status-ok bg-status-ok-soft border border-status-ok/30 rounded-full whitespace-nowrap">
+        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> Baixado
        </span>
       )}
       {item.status === 'Aguardando baixa' && (
-       <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-status-warning bg-status-warning-soft border border-status-warning/30 rounded-full">
-        <Clock className="w-3.5 h-3.5" /> Aguardando baixa
+       <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-status-warning bg-status-warning-soft border border-status-warning/30 rounded-full whitespace-nowrap">
+        <Clock className="w-3.5 h-3.5 shrink-0" /> Aguardando baixa
        </span>
       )}
       {item.status === 'Vencido' && (
-       <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-status-critical bg-status-critical-soft border border-status-critical/30 rounded-full">
-        <AlertCircle className="w-3.5 h-3.5" /> Vencido
+       <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-status-critical bg-status-critical-soft border border-status-critical/30 rounded-full whitespace-nowrap">
+        <AlertCircle className="w-3.5 h-3.5 shrink-0" /> Vencido
        </span>
       )}
       {item.status === 'Sem saldo' && (
-       <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-status-info bg-status-info-soft border border-status-info/30 rounded-full">
-        <Clock className="w-3.5 h-3.5" /> Sem saldo
+       <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-status-info bg-status-info-soft border border-status-info/30 rounded-full whitespace-nowrap">
+        <Clock className="w-3.5 h-3.5 shrink-0" /> Sem saldo
        </span>
       )}
       {item.status === 'Encerrado' && (
-       <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-muted-foreground bg-muted border border-border rounded-full">
+       <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-muted-foreground bg-muted border border-border rounded-full whitespace-nowrap">
         Encerrado
        </span>
       )}

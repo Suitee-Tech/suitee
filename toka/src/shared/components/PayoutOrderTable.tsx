@@ -4,6 +4,7 @@ import { FinanceLoadError } from "./finance/FinanceLoadError";
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, Group } from 'lucide-react';
 import { toast } from 'sonner';
+import { translateApiErrorMessage } from '../services/errorToast';
 import {
   PayoutOrder,
   PayoutStatus,
@@ -108,15 +109,27 @@ export function PayoutOrderTable() {
     if (approvalEligibleItems.length === 0) return;
     let ok = 0;
     let fail = 0;
+    let firstError: string | null = null;
     for (const order of approvalEligibleItems) {
       try {
         await payoutOrderService.approve(order.id);
         ok++;
-      } catch {
+      } catch (err) {
         fail++;
+        if (!firstError) {
+          firstError = translateApiErrorMessage(err, 'Falha ao aprovar.');
+        }
       }
     }
-    toast.success(`${ok} aprovados${fail ? `, ${fail} falharam` : ''}.`);
+    const okLabel = ok === 1 ? '1 aprovada' : `${ok} aprovadas`;
+    const failLabel = fail === 1 ? '1 falhou' : `${fail} falharam`;
+    if (ok === 0 && fail > 0) {
+      toast.error(`Nenhuma ordem foi aprovada (${failLabel}). ${firstError ?? ''}`.trim());
+    } else if (fail > 0) {
+      toast.warning(`${okLabel}, ${failLabel}. ${firstError ?? ''}`.trim());
+    } else {
+      toast.success(`${okLabel}.`);
+    }
     setSelected(new Set());
     setBulkAction(null);
     await refresh();

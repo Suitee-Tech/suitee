@@ -62,10 +62,21 @@ func chargeAdjustmentMagnitude(before, after charge.Charge) float64 {
 	waiveDelta := absFloat(after.Discount.Float()-before.Discount.Float()) +
 		absFloat(after.LateFee.Float()-before.LateFee.Float()) +
 		absFloat(after.Interest.Float()-before.Interest.Float())
-	if waiveDelta > totalDelta {
-		return waiveDelta
+	// Alterar o escopo de desconto com desconto > 0 realoca esse valor entre
+	// proprietário, contas administradas e receita de intermediação mesmo sem
+	// mudar TotalAmount — exige a mesma segunda assinatura M11.
+	scopeShift := 0.0
+	if before.DiscountScope != after.DiscountScope && after.Discount.Cents() > 0 {
+		scopeShift = after.Discount.Float()
 	}
-	return totalDelta
+	mag := totalDelta
+	if waiveDelta > mag {
+		mag = waiveDelta
+	}
+	if scopeShift > mag {
+		mag = scopeShift
+	}
+	return mag
 }
 
 // adjustmentRequiresApproval decide se a magnitude exige segunda assinatura.

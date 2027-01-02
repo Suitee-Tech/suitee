@@ -4,10 +4,14 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	domainAuth "github.com/oginoino/toca-auth/internal/domain/auth"
 	"github.com/oginoino/toca-auth/internal/service"
+	pkgAuth "github.com/oginoino/toca/pkg/auth"
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
 )
@@ -254,6 +258,23 @@ func (h *MFAHandler) ConfirmEmailEnable(c *gin.Context) {
 	response.Success(c, "Autenticação em duas etapas por e-mail ativada", out)
 }
 
+func (h *MFAHandler) AuthorizeReconfigure(c *gin.Context) {
+	accountID := c.GetString("user_id")
+	if accountID == "" {
+		response.Unauthorized(c, "User not authenticated")
+		return
+	}
+	var req stepUpMFARequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+	if err := h.mfaSvc.Authorize2FAReconfigure(c.Request.Context(), accountID, req.CurrentPassword, req.SecurityCode); err != nil {
+		h.respondMFAError(c, err)
+		return
+	}
+	response.Success(c, "Alteração de 2FA autorizada", gin.H{"authorized": true})
+}
+
 func (h *MFAHandler) RegenerateRecoveryCodes(c *gin.Context) {
 	accountID := c.GetString("user_id")
 	if accountID == "" {
@@ -287,6 +308,76 @@ func (h *MFAHandler) Disable2FA(c *gin.Context) {
 		return
 	}
 	response.Success(c, "Autenticação em duas etapas desativada", gin.H{"enabled": false})
+}
+
+type scopedStepUpRequest struct {
+	AccountID    string `json:"account_id" binding:"required"`
+	TenantID     string `json:"tenant_id" binding:"required"`
+	Action       string `json:"action" binding:"required"`
+	ResourceID   string `json:"resource_id"`
+	SecurityCode string `json:"security_code" binding:"required"`
+}
+
+type scopedStepUpBucket struct {
+	count int
+	reset time.Time
+}
+
+var (
+	scopedStepUpMu      sync.Mutex
+	scopedStepUpBuckets = make(map[string]*scopedStepUpBucket)
+)
+
+func allowScopedStepUp(serviceName, accountID string) bool {
+	key := strings.TrimSpace(serviceName) + ":" + strings.TrimSpace(accountID)
+	now := time.Now()
+	scopedStepUpMu.Lock()
+	defer scopedStepUpMu.Unlock()
+	b, ok := scopedStepUpBuckets[key]
+	if !ok || now.After(b.reset) {
+		scopedStepUpBuckets[key] = &scopedStepUpBucket{count: 1, reset: now.Add(time.Minute)}
+		return true
+	}
+	if b.count >= 20 {
+		return false
+	}
+	b.count++
+	return true
+}
+
+// VerifyScopedStepUpInternal verifies a purpose-, tenant-, and resource-bound
+// step-up code for internal service-to-service calls. Rate limiting is keyed
+// by (service, account_id) rather than shared ECS ClientIP so one noisy caller
+// cannot lock out unrelated tenants.
+func (h *MFAHandler) VerifyScopedStepUpInternal(c *gin.Context) {
+	var req scopedStepUpRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+	svcName := c.GetString("internal_service_name")
+	if svcName == "" {
+		svcName = "internal"
+	}
+	if rawID, ok := c.Get("internal_service_identity"); ok {
+		if id, ok := rawID.(pkgAuth.ServiceIdentity); ok && !id.AllowsTenant(req.TenantID) {
+			logger.Warn("auth.internal_stepup_denied", "reason", "tenant_not_allowed", "service", svcName, "tenant_id", req.TenantID, "client_ip", c.ClientIP())
+			response.Forbidden(c, "service key not allowed for tenant")
+			return
+		}
+	}
+	if !allowScopedStepUp(svcName, req.AccountID) {
+		logger.Warn("auth.internal_stepup_denied", "reason", "rate_limited", "service", svcName, "tenant_id", req.TenantID, "client_ip", c.ClientIP())
+		c.Header("Retry-After", "60")
+		response.Error(c, http.StatusTooManyRequests, "Muitas tentativas. Aguarde alguns minutos e tente novamente.")
+		return
+	}
+	if err := h.mfaSvc.VerifyScopedStepUp(c.Request.Context(), req.AccountID, req.TenantID, req.Action, req.ResourceID, req.SecurityCode); err != nil {
+		logger.Warn("auth.internal_stepup_failed", "service", svcName, "tenant_id", req.TenantID, "action", req.Action)
+		h.respondMFAError(c, err)
+		return
+	}
+	logger.Info("auth.internal_stepup_verified", "service", svcName, "tenant_id", req.TenantID, "action", req.Action)
+	response.Success(c, "Step-up verificado", gin.H{"verified": true})
 }
 
 func (h *MFAHandler) RequestStepUpSecurityCode(c *gin.Context) {

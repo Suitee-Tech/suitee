@@ -2,6 +2,7 @@ import type { Dispatch, SetStateAction } from "react";
 import { Fragment } from "react";
 import {
  ChevronDown,
+ Copy,
  Download,
  Filter,
  History,
@@ -16,6 +17,7 @@ import type { Lead } from "../../data";
 import type { Transaction } from "../../types/transaction";
 import type { OwnerTransfer } from "../../services/transfer.service";
 import type { ExportConfig } from "../../components/ExportReportModal";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../../ui/dropdown-menu";
 import { EmptyState } from "../../ui/EmptyState";
 import { ResponsiveTable } from "../../ui/responsive-table";
 import { PageState, PageStateSkeleton } from "../../ui/page-state";
@@ -27,6 +29,7 @@ import { groupFinanceList, groupHeaderCell } from "./listGroups";
 import { reconcileTransferTransactions } from "../../lib/finance/economicRecords";
 import { normalizeStatus } from "../../lib/lancamentos/status";
 import { getOwnerTransferOrigin, getOwnerTransferPresentation } from "../../lib/finance/ownerTransferFlow";
+import { shortIdentifier } from "../../documents/references";
 import { Can } from "../../permissions/Can";
 import type { FinanceAuditSelection, FinanceConfirmOptions } from "./sectionTypes";
 
@@ -157,13 +160,17 @@ export function RepassesSection({
  imovel: contract?.property_title || tr.property_id || 'Imóvel',
  modalidade: origin.label,
  origem: origin.source,
+ _sourceId: origin.sourceId,
  geracao: origin.automatic ? 'Gerado pelo recebimento' : 'Origem a apurar',
  _flow: origin.flow,
  _automatic: origin.automatic,
  periodo: formatCompetencia(tr.reference_month),
  aluguel: tr.gross_rent,
  taxa: tr.economic_breakdown
-   ? tr.economic_breakdown.deductions_cents / 100
+   ? Math.min(
+       tr.economic_breakdown.deductions_cents,
+       Math.max(0, Math.round((tr.gross_rent - tr.net_amount) * 100)),
+     ) / 100
    : tr.admin_fee_amount + tr.maintenance_deductions + tr.other_deductions,
  liquido: tr.net_amount,
  data: tr.processed_at ? formatISODateBR(tr.processed_at) : (mappedStatus === 'Concluído' ? formatISODateBR(tr.updated_at) : '-'),
@@ -206,6 +213,7 @@ export function RepassesSection({
  imovel: contract?.property_title || 'Imóvel avulso',
  modalidade: legacyOrigin.label,
  origem: 'Origem a apurar',
+ _sourceId: undefined as string | undefined,
  geracao: 'Legado',
  _flow: legacyOrigin.flow,
  _automatic: false,
@@ -278,7 +286,7 @@ export function RepassesSection({
  variant="outline"
  onClick={() => setExportConfig({
  title: "Relatório de Repasses",
- subtitle: "Repasses aos proprietários — Suíte",
+ subtitle: "Repasses aos proprietários — Suitee",
  filterDescription: [repasseSearch && `Busca: "${repasseSearch}"`, repasseStatusFilter !== 'Todos' && `Status: ${repasseStatusFilter}`].filter(Boolean).join(' | ') || undefined,
  columns: [
  { key: 'id', label: 'Código' },
@@ -388,31 +396,29 @@ export function RepassesSection({
  className="w-full pl-9 pr-4 py-2 bg-card border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
  />
  </div>
- <div className="relative">
- <Button
- variant="outline"
- size="sm"
- onClick={() => filtersDispatch({ type: 'TOGGLE_TAB_STATUS_OPEN', tab: 'repasse' })}
- className="font-medium"
+ <DropdownMenu
+   open={repasseStatusOpen}
+   onOpenChange={(open) => {
+     if (open !== repasseStatusOpen) filtersDispatch({ type: 'TOGGLE_TAB_STATUS_OPEN', tab: 'repasse' });
+   }}
  >
+ <DropdownMenuTrigger asChild>
+ <Button variant="outline" size="sm" className="font-medium">
  <Filter className="w-3.5 h-3.5 text-muted-foreground" /> {repasseStatusFilter} <ChevronDown className="w-4 h-4 text-muted-foreground" />
  </Button>
- {repasseStatusOpen && (
- <div className="absolute top-full right-0 mt-1 bg-card border border-border rounded-xl shadow-lg z-20 min-w-[140px] py-1">
+ </DropdownMenuTrigger>
+ <DropdownMenuContent align="end" className="min-w-44">
  {['Todos', 'Pendente', 'Aprovado', 'Concluído', 'Liquidado sem saldo', 'A apurar', 'Sem saldo', 'Encerrado'].map(s => (
- <Button
- key={s}
- variant="ghost"
- size="sm"
- onClick={() => filtersDispatch({ type: 'SET_TAB_STATUS', tab: 'repasse', status: s })}
- className={clsx("w-full justify-start font-normal", repasseStatusFilter === s ? "font-bold text-primary-600 bg-primary-50" : "text-foreground")}
+ <DropdownMenuItem
+   key={s}
+   onSelect={() => filtersDispatch({ type: 'SET_TAB_STATUS', tab: 'repasse', status: s })}
+   className={clsx(repasseStatusFilter === s && "font-bold text-primary-600 bg-primary-50")}
  >
  {s}
- </Button>
+ </DropdownMenuItem>
  ))}
- </div>
- )}
- </div>
+ </DropdownMenuContent>
+ </DropdownMenu>
  <span className="text-xs text-muted-foreground">{filteredRepasses.length} de {repassesList.length}</span>
  </div>
  <div className="overflow-x-auto">
@@ -442,7 +448,22 @@ export function RepassesSection({
  primary: true,
  cell: (item) => (
  <div className="text-xs font-bold">
- {item.id}
+ <button
+  type="button"
+  title={item.id}
+  aria-label={`Copiar ID do repasse ${item.id}`}
+  onClick={(e) => {
+   e.stopPropagation();
+   navigator.clipboard
+    ?.writeText(item.id)
+    .then(() => toast.success("ID do repasse copiado."))
+    .catch(() => toast.error("Não foi possível copiar o ID."));
+  }}
+  className="inline-flex items-center gap-1 font-mono text-foreground hover:text-primary transition-colors group"
+ >
+  <span>#{shortIdentifier(item.id)}</span>
+  <Copy className="w-3 h-3 shrink-0 opacity-50 group-hover:opacity-100" aria-hidden="true" />
+ </button>
  {!item._includedInTotals && <span className="mt-1 block w-fit rounded-full border border-status-warning/30 bg-status-warning-soft px-2 py-0.5 text-caption text-status-warning">{item._legacy ? 'Legado' : 'Sem conciliação'} · A apurar</span>}
  </div>
  ),
@@ -456,7 +477,7 @@ export function RepassesSection({
  <span className="block">{item.imovel}</span>
  <span className="mt-1 block text-caption font-semibold text-foreground">{item.modalidade}</span>
  {item._automatic && <span className="mt-1 block text-caption">Gerado pelo recebimento</span>}
- <span className="mt-1 block max-w-56 break-all text-caption" title={item.origem}>{item.origem}</span>
+ <span className="mt-1 block max-w-56 truncate text-caption" title={item._sourceId || item.origem}>{item.origem}</span>
  </div>
  ),
  },
@@ -572,7 +593,7 @@ export function RepassesSection({
    const transferId = item._transferId!;
    openConfirm({
    title: 'Concluir repasse sem saldo',
-   description: `Não há valor a transferir para "${item.prop}" nesta competência (líquido ${formatCurrency(item.liquido)}). O repasse será encerrado sem comprovante e nenhuma movimentação de caixa será registrada. Esta ação não pode ser desfeita.`,
+   description: `Não há valor a transferir para "${item.prop}" nesta competência (líquido ${formatCurrency(item.liquido)}). O repasse será encerrado sem comprovante e nenhuma movimentação de caixa será registrada. Não há botão manual para desfazer, mas ele será reaberto automaticamente se voltar a haver saldo a repassar (ex.: estorno de conta administrada ou atualização da cobrança de origem).`,
    confirmLabel: 'Concluir sem saldo',
    variant: 'default',
    onConfirm: async () => {

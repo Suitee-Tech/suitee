@@ -189,4 +189,60 @@ describe("recibo oficial em PDF", () => {
     click.mockRestore();
     printSpy.mockRestore();
   });
+
+  it("exibe origem gateway, tarifa, líquido e link HTTPS do comprovante fora da impressão", () => {
+    const gatewayCharge: Charge = {
+      ...rentalCharge,
+      id: "charge-gw-receipt",
+      status: "PAID",
+      paid_at: "2026-08-10T14:00:00Z",
+      paid_amount: 3200,
+      payment_method: "PIX",
+      payment_provider: "asaas",
+      gateway_fee_cents: 199,
+      gateway_net_cents: 319801,
+      psp_charge_id: "pay_asaas_9999",
+      payments: [
+        {
+          id: "pmt-gw-1",
+          amount_cents: 320000,
+          method: "PIX",
+          paid_at: "2026-08-10T14:00:00Z",
+          source: "gateway",
+          provider: "asaas",
+          external_id: "pay_asaas_9999",
+          gateway_fee_cents: 199,
+          psp_receipt_url: "https://asaas.com/comprovantes/pay_9999",
+        },
+      ],
+    };
+
+    render(<ChargeReceiptModal charge={gatewayCharge} onClose={vi.fn()} />);
+
+    const receipt = screen.getByRole("document");
+    expect(within(receipt).getByText(/Gateway \(Asaas\)/i)).toBeInTheDocument();
+    expect(within(receipt).getByText("pay_asaas_9999")).toBeInTheDocument();
+    expect(within(receipt).getByText(/1,99/)).toBeInTheDocument();
+    expect(within(receipt).getByText(/3\.198,01/)).toBeInTheDocument();
+    const link = screen.getByRole("link", { name: /Abrir comprovante do provedor/i });
+    expect(link).toHaveAttribute("href", "https://asaas.com/comprovantes/pay_9999");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
+  it("formata timestamps no fuso de São Paulo (BRT) em vez de UTC", () => {
+    const utcCharge: Charge = {
+      ...rentalCharge,
+      id: "charge-brt",
+      status: "PAID",
+      created_at: "2026-12-30T15:00:00Z",
+      paid_at: "2026-12-31T02:03:00Z",
+      paid_amount: 4128,
+    };
+
+    render(<ChargeReceiptModal charge={utcCharge} onClose={vi.fn()} />);
+
+    const receipt = screen.getByRole("document");
+    expect(within(receipt).getByText("30/12/2026, 12:00")).toBeInTheDocument();
+    expect(within(receipt).getByText("30/12/2026, 23:03")).toBeInTheDocument();
+  });
 });

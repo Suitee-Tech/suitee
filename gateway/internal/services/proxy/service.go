@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	pkgmw "github.com/oginoino/toca/pkg/middleware"
 )
 
 type Service struct {
@@ -172,7 +173,7 @@ func reverseProxyErrorHandler(targetURL *url.URL) func(http.ResponseWriter, *htt
 		// there is no client left to receive an error response. Writing a
 		// synthetic 502 only pollutes access logs and may race a closed socket.
 		if errors.Is(r.Context().Err(), context.Canceled) {
-			log.Printf("Reverse proxy request canceled target=%s method=%s path=%s request_id=%s err=%v", targetURL.String(), r.Method, r.URL.Path, r.Header.Get("X-Request-ID"), err)
+			log.Printf("Reverse proxy request canceled target=%s method=%s path=%s request_id=%s err=%v", targetURL.String(), r.Method, pkgmw.RedactSensitivePath(r.URL.Path, ""), r.Header.Get("X-Request-ID"), err)
 			return
 		}
 
@@ -183,7 +184,7 @@ func reverseProxyErrorHandler(targetURL *url.URL) func(http.ResponseWriter, *htt
 			message = "Gateway Timeout"
 		}
 
-		log.Printf("Reverse proxy error target=%s method=%s path=%s request_id=%s status=%d err=%v", targetURL.String(), r.Method, r.URL.Path, r.Header.Get("X-Request-ID"), status, err)
+		log.Printf("Reverse proxy error target=%s method=%s path=%s request_id=%s status=%d err=%v", targetURL.String(), r.Method, pkgmw.RedactSensitivePath(r.URL.Path, ""), r.Header.Get("X-Request-ID"), status, err)
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(status)
 		_, _ = w.Write([]byte(`{"success":false,"message":"` + message + `","statusCode":` + strconv.Itoa(status) + `,"data":null}`))

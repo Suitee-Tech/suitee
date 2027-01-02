@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -11,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/config"
@@ -22,8 +25,10 @@ import (
 	"github.com/oginoino/toca/pkg/timeutil"
 	"github.com/oginoino/toca/pkg/tracing"
 	"github.com/oginoino/toca/toca-financial/internal/domain/collection"
+	gc "github.com/oginoino/toca/toca-financial/internal/domain/gatewayconfig"
 	"github.com/oginoino/toca/toca-financial/internal/handlers"
 	"github.com/oginoino/toca/toca-financial/internal/insurer"
+	"github.com/oginoino/toca/toca-financial/internal/providers"
 	repository "github.com/oginoino/toca/toca-financial/internal/repositories"
 	service "github.com/oginoino/toca/toca-financial/internal/services"
 )
@@ -300,6 +305,7 @@ func main() {
 			// na próxima cobrança em aberto do inquilino ou no próximo repasse
 			// pendente do proprietário.
 			maintenanceBilling := service.NewMaintenanceBillingService(chargeService, chargeRepo, transferRepo, transferService).
+				WithDB(pgDB).
 				WithJournal(journalService).
 				WithTransactions(txService)
 			maintenanceHandler := service.NewMaintenanceRequestedEventHandler(maintenanceBilling)
@@ -334,7 +340,8 @@ func main() {
 			// (cancel future charges, mark rental rescinded, generate fee
 			// charge + caução acerto) and to contract readjustment
 			// (update RentalChargeConfig.MonthlyAmount for future generations).
-			terminatedHandler := service.NewContractTerminatedEventHandler(chargeService, chargeRepo, transferService, txService, rentalRepo)
+			pendingActionsRepo := repository.NewPaymentGatewayPendingActionsRepository(pgDB)
+			terminatedHandler := service.NewContractTerminatedEventHandler(chargeService, chargeRepo, transferService, txService, rentalRepo, pendingActionsRepo)
 			if err := rb.SubscribeWithQueue("toca-financial.contract.terminated", "contract.terminated", terminatedHandler); err != nil {
 				logger.Error("Failed to subscribe to contract.terminated events", "error", err)
 			} else {
@@ -470,8 +477,69 @@ func main() {
 		}()
 	}
 
+	// Start background drain for queued remote payment-link cancellations and
+	// share the SINGLE GatewayResolver with the HTTP router so revision events
+	// invalidate both HTTP and worker caches + circuit breakers.
+	workerCtx, workerCancel := context.WithCancel(context.Background())
+	var pendingWorker *service.PaymentGatewayPendingActionsWorker
+	var sharedGatewayResolver *providers.GatewayResolver
+	if gwCipher, cErr := gc.NewCipherFromEnv(); cErr == nil {
+		pgRepo := repository.NewPaymentGatewayRepository(pgDB)
+		paRepo := repository.NewPaymentGatewayPendingActionsRepository(pgDB)
+		allowEnvFallback := strings.EqualFold(strings.TrimSpace(os.Getenv("PAYMENT_GATEWAY_ALLOW_ENV_FALLBACK")), "true")
+		var envFallback providers.PaymentGateway
+		if allowEnvFallback {
+			if fb, fbErr := providers.NewPaymentGatewayFromConfig(providers.GatewayConfigFromEnv()); fbErr == nil {
+				envFallback = fb
+			}
+		}
+		sharedGatewayResolver = providers.NewGatewayResolver(
+			service.NewPaymentGatewayResolverSource(pgRepo, gwCipher),
+			providers.ResolverOptions{
+				AllowEnvFallback: allowEnvFallback,
+				EnvFallback:      envFallback,
+			},
+		)
+		if rb != nil {
+			// Subscribe (not SubscribeWithQueue) declares an exclusive, auto-delete
+			// queue per replica so EVERY toca-financial task invalidates its own cache
+			// and resets its own ConfigCircuitBreaker.
+			if subErr := rb.Subscribe(
+				"financial.payment_gateway.updated",
+				func(_ context.Context, evt events.Event) error {
+					raw, mErr := json.Marshal(evt.Payload())
+					if mErr != nil {
+						return nil
+					}
+					var p contracts.PaymentGatewayUpdatedEventPayload
+					if uErr := json.Unmarshal(raw, &p); uErr != nil {
+						return nil
+					}
+					if p.TenantID != "" && p.GatewayConfigID != "" {
+						sharedGatewayResolver.Invalidate(p.TenantID, p.GatewayConfigID, p.Revision)
+					}
+					return nil
+				},
+			); subErr != nil {
+				logger.Warn("failed to subscribe to financial.payment_gateway.updated", "error", subErr.Error())
+			} else {
+				logger.Info("Subscribed (per-replica fanout) to financial.payment_gateway.updated")
+			}
+		}
+		host, _ := os.Hostname()
+		if strings.TrimSpace(host) == "" {
+			host = "toca-financial"
+		}
+		workerID := fmt.Sprintf("%s-%s", host, uuid.NewString()[:8])
+		pendingWorker = service.NewPaymentGatewayPendingActionsWorker(paRepo, sharedGatewayResolver, workerID)
+		pendingWorker.Start(workerCtx)
+		logger.Info("Started payment gateway pending actions worker", "worker_id", workerID)
+	} else {
+		logger.Warn("payment gateway pending actions worker disabled: invalid or missing cipher key", "error", cErr.Error())
+	}
+
 	// Setup Router
-	r := handlers.SetupRouter(cfg, pgDB, eventBus, delinquencyService, planMaterializer)
+	r := handlers.SetupRouter(cfg, pgDB, eventBus, delinquencyService, planMaterializer, sharedGatewayResolver)
 	if rb != nil {
 		events.RegisterDLQAdminRoutes(r, rb)
 	}
@@ -508,6 +576,10 @@ func main() {
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 	<-quit
 	logger.Info("Shutting down server...")
+	workerCancel()
+	if pendingWorker != nil {
+		pendingWorker.Wait()
+	}
 
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer shutdownCancel()

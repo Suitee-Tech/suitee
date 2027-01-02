@@ -16,6 +16,7 @@ import {
  MoreHorizontal,
  Pencil,
  Receipt,
+ RotateCcw,
  Search,
  Send,
  Wallet,
@@ -73,7 +74,7 @@ type CobrancasSectionProps = {
  setSelectedChargeId: Dispatch<SetStateAction<string | null>>;
  setExportConfig: Dispatch<SetStateAction<ExportConfig | null>>;
  setAudit: Dispatch<SetStateAction<FinanceAuditSelection | null>>;
- handleChargeAction: (action: "pay" | "edit" | "cancel" | "notify" | "receipt", charge: Charge) => Promise<void>;
+ handleChargeAction: (action: "pay" | "edit" | "cancel" | "notify" | "receipt" | "reverse", charge: Charge) => Promise<void>;
 };
 
 const chargeStatusPriority = (status: string): number => {
@@ -309,6 +310,19 @@ export function CobrancasSection({
           <DropdownMenuItem onSelect={() => setAudit({ entityId: tx.id, label: tx.desc })}>
             <History className="w-4 h-4 mr-2" /> Histórico de alterações
           </DropdownMenuItem>
+          {liveCharge && chargeActs.includes('reverse') && (
+            <Can permission="finance:approve_transfer">
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onSelect={() => handleChargeAction('reverse', liveCharge)}
+                  className="text-status-warning focus:bg-status-warning-soft focus:text-status-warning"
+                >
+                  <RotateCcw className="w-4 h-4 mr-2" /> Estornar Cobrança
+                </DropdownMenuItem>
+              </>
+            </Can>
+          )}
           {liveCharge && chargeActs.includes('cancel') && (
             <>
               <DropdownMenuSeparator />
@@ -360,31 +374,31 @@ export function CobrancasSection({
  <div className="p-4 sm:p-5 border-b border-border flex flex-col lg:flex-row justify-between lg:items-center gap-4">
  <div className="flex flex-wrap items-center gap-3">
  <h2 className="text-lg font-bold text-foreground">Lista de Movimentações</h2>
- <div className="flex items-center gap-2 relative text-sm text-muted-foreground">
+ <div className="flex items-center gap-2 text-sm text-muted-foreground">
  <span>Status:</span>
- <Button
- variant="outline"
- size="sm"
- onClick={() => filtersDispatch({ type: 'TOGGLE_TAB_STATUS_OPEN', tab: 'cobranca' })}
- className="font-medium"
+ <DropdownMenu
+   open={cobrancaStatusOpen}
+   onOpenChange={(open) => {
+     if (open !== cobrancaStatusOpen) filtersDispatch({ type: 'TOGGLE_TAB_STATUS_OPEN', tab: 'cobranca' });
+   }}
  >
+ <DropdownMenuTrigger asChild>
+ <Button variant="outline" size="sm" className="font-medium">
  {cobrancaStatusFilter} <ChevronDown className="w-4 h-4 text-muted-foreground" />
  </Button>
- {cobrancaStatusOpen && (
- <div className="absolute top-full left-0 mt-1 bg-card border border-border rounded-xl shadow-lg z-20 min-w-[140px] py-1">
+ </DropdownMenuTrigger>
+ <DropdownMenuContent align="start" className="min-w-[160px]">
  {['Todos', 'Pendente', 'Parcial', 'Pago', 'Em Atraso', 'Encerrado'].map(s => (
- <Button
- key={s}
- variant="ghost"
- size="sm"
- onClick={() => filtersDispatch({ type: 'SET_TAB_STATUS', tab: 'cobranca', status: s })}
- className={clsx("w-full justify-start font-normal", cobrancaStatusFilter === s ? "font-bold text-primary-600 bg-primary-50" : "text-foreground")}
+ <DropdownMenuItem
+   key={s}
+   onSelect={() => filtersDispatch({ type: 'SET_TAB_STATUS', tab: 'cobranca', status: s })}
+   className={clsx(cobrancaStatusFilter === s && "font-bold text-primary-600 bg-primary-50")}
  >
  {s}
- </Button>
+ </DropdownMenuItem>
  ))}
- </div>
- )}
+ </DropdownMenuContent>
+ </DropdownMenu>
  </div>
  </div>
 
@@ -543,13 +557,6 @@ export function CobrancasSection({
  cell: (tx) => renderRowActions(tx, "end"),
  },
  ]}
- />
- )}
- {!loadingInvoices && filteredList.length === 0 && (
- <EmptyState
- icon={Search}
- message={cobrancaSearch || cobrancaStatusFilter !== 'Todos' ? 'Nenhuma cobrança encontrada para os filtros selecionados.' : 'Nenhuma cobrança encontrada.'}
- className="border-none bg-transparent my-6"
  />
  )}
  </div>

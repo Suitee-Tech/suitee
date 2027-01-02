@@ -145,6 +145,7 @@ export function DocumentGridCard({ doc, reference, originLabel, onClick }: Props
           >
             <Document
               file={previewUrl}
+              suspense={false}
               loading={<ThumbPlaceholder kind={kind} />}
               error={<ThumbPlaceholder kind={kind} />}
               onLoadError={failPreview}
@@ -154,6 +155,7 @@ export function DocumentGridCard({ doc, reference, originLabel, onClick }: Props
               <Page
                 pageNumber={1}
                 width={260}
+                suspense={false}
                 renderTextLayer={false}
                 renderAnnotationLayer={false}
                 className="pointer-events-none"

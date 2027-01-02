@@ -3,6 +3,7 @@ package handlers
 import (
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -26,7 +27,9 @@ import (
 	"github.com/oginoino/toca/pkg/timeutil"
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
+	gc "github.com/oginoino/toca/toca-financial/internal/domain/gatewayconfig"
 	"github.com/oginoino/toca/toca-financial/internal/providers"
+	repository "github.com/oginoino/toca/toca-financial/internal/repositories"
 	service "github.com/oginoino/toca/toca-financial/internal/services"
 )
 
@@ -44,6 +47,24 @@ type ChargeHandler struct {
 	// tenantCompany resolve o nome da imobiliária impresso nos recibos. Opcional:
 	// sem ele o PDF mantém o fallback neutro, nunca o nome de outra empresa.
 	tenantCompany tenantCompanyLookup
+	// webhookEvents expõe timeline sanitizada da cobrança (charges:read).
+	webhookEvents *repository.PaymentWebhookEventRepository
+	// gatewayRepo resolve métodos habilitados do gateway padrão de produção para o portal.
+	gatewayRepo *repository.PaymentGatewayRepository
+}
+
+// WithGatewayRepo injeta o repositório de gateways para expor enabled_methods
+// no contrato do portal do cliente sem vazar credenciais.
+func (h *ChargeHandler) WithGatewayRepo(repo *repository.PaymentGatewayRepository) *ChargeHandler {
+	h.gatewayRepo = repo
+	return h
+}
+
+// WithWebhookEventRepo injeta o repositório usado para exibir a timeline enxuta
+// de notificações de pagamento no ChargeDetailDrawer.
+func (h *ChargeHandler) WithWebhookEventRepo(repo *repository.PaymentWebhookEventRepository) *ChargeHandler {
+	h.webhookEvents = repo
+	return h
 }
 
 // tenantCompanyLookup é a fatia de leitura da empresa do tenant usada nos
@@ -132,7 +153,8 @@ type CreateChargeRequest struct {
 	DueDate        time.Time         `json:"due_date" binding:"required"`
 	// Discount is an optional reduction applied to the total
 	// (TotalAmount = Amount + LateFee + Interest - Discount).
-	Discount float64 `json:"discount,omitempty"`
+	Discount      float64 `json:"discount,omitempty"`
+	DiscountScope string  `json:"discount_scope,omitempty"`
 	// LineItems is the optional composition breakdown ("valores inclusos
 	// na cobrança": aluguel, condomínio, IPTU, utilidades). When present,
 	// Amount is derived from their sum (Σ items == Amount, enforced by
@@ -150,6 +172,7 @@ type UpdateChargeRequest struct {
 	LateFee        *float64           `json:"late_fee,omitempty"`
 	Interest       *float64           `json:"interest,omitempty"`
 	Discount       *float64           `json:"discount,omitempty"`
+	DiscountScope  *string            `json:"discount_scope,omitempty"`
 	DueDate        *time.Time         `json:"due_date,omitempty"`
 	LineItems      *[]charge.LineItem `json:"line_items,omitempty"`
 	Status         *charge.Status     `json:"status,omitempty"`
@@ -189,6 +212,10 @@ func (h *ChargeHandler) Create(c *gin.Context) {
 		return
 	}
 
+	if !charge.IsValidDiscountScope(req.DiscountScope) {
+		response.ValidationError(c, "discount_scope must be rent_only or proportional")
+		return
+	}
 	idempotencyKey := getChargeIdempotencyKey(c)
 	var ch *charge.Charge
 	if idempotencyKey != "" {
@@ -201,9 +228,9 @@ func (h *ChargeHandler) Create(c *gin.Context) {
 			strconv.FormatFloat(req.Amount, 'f', 2, 64),
 			req.DueDate.UTC().Format(time.RFC3339),
 		)
-		ch, err = h.service.CreateWithCompositionFromRequest(ctx, sourceEventID, req.ContractID, req.DealID, req.LeadID, req.TenantPartyID, req.OwnerID, req.PropertyID, tenantID, req.Type, req.Description, req.ReferenceMonth, req.Amount, req.Discount, req.DueDate, req.LineItems)
+		ch, err = h.service.CreateWithCompositionFromRequest(ctx, sourceEventID, req.ContractID, req.DealID, req.LeadID, req.TenantPartyID, req.OwnerID, req.PropertyID, tenantID, req.Type, req.Description, req.ReferenceMonth, req.Amount, req.Discount, req.DueDate, req.LineItems, req.DiscountScope)
 	} else {
-		ch, err = h.service.CreateWithComposition(ctx, req.ContractID, req.DealID, req.LeadID, req.TenantPartyID, req.OwnerID, req.PropertyID, tenantID, req.Type, req.Description, req.ReferenceMonth, req.Amount, req.Discount, req.DueDate, req.LineItems)
+		ch, err = h.service.CreateWithComposition(ctx, req.ContractID, req.DealID, req.LeadID, req.TenantPartyID, req.OwnerID, req.PropertyID, tenantID, req.Type, req.Description, req.ReferenceMonth, req.Amount, req.Discount, req.DueDate, req.LineItems, req.DiscountScope)
 	}
 	if err != nil {
 		log.Error("failed to create charge", "error", err)
@@ -415,7 +442,16 @@ func (h *ChargeHandler) GetByID(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, "Charge retrieved successfully", ch)
+	debtorNames := h.debtorNames(ctx, tenantID, []*charge.Charge{ch})
+	enriched := internalChargesComAtraso(ctx, tenantID, []*charge.Charge{ch}, debtorNames)
+	detail := struct {
+		internalChargeResponse
+		GatewayContext *service.ChargeGatewayContext `json:"gateway_context,omitempty"`
+	}{
+		internalChargeResponse: enriched[0],
+		GatewayContext:         h.service.BuildChargeGatewayContext(ctx, tenantID, ch),
+	}
+	response.Success(c, "Charge retrieved successfully", detail)
 }
 
 // Update godoc
@@ -467,7 +503,7 @@ func (h *ChargeHandler) Update(c *gin.Context) {
 		response.ValidationError(c, "status must be changed through a dedicated lifecycle endpoint")
 		return
 	}
-	financialEdit := req.Type != nil || req.ReferenceMonth != nil || req.Amount != nil || req.LateFee != nil || req.Interest != nil || req.Discount != nil || req.DueDate != nil || req.LineItems != nil
+	financialEdit := req.Type != nil || req.ReferenceMonth != nil || req.Amount != nil || req.LateFee != nil || req.Interest != nil || req.Discount != nil || req.DiscountScope != nil || req.DueDate != nil || req.LineItems != nil
 	if financialEdit && existing.Status != charge.StatusPending && existing.Status != charge.StatusOverdue {
 		response.ValidationError(c, "financial fields can only be edited while charge is PENDING or OVERDUE")
 		return
@@ -477,13 +513,19 @@ func (h *ChargeHandler) Update(c *gin.Context) {
 		"interest": req.Interest,
 		"discount": req.Discount,
 	} {
-		if value != nil && *value < 0 {
-			response.ValidationError(c, field+" cannot be negative")
-			return
+		if value != nil {
+			if math.IsNaN(*value) || math.IsInf(*value, 0) || *value > 1e12 {
+				response.ValidationError(c, field+" must be a finite number within allowed range")
+				return
+			}
+			if *value < 0 {
+				response.ValidationError(c, field+" cannot be negative")
+				return
+			}
 		}
 	}
-	if req.Amount != nil && *req.Amount <= 0 {
-		response.ValidationError(c, "amount must be greater than zero")
+	if req.Amount != nil && (math.IsNaN(*req.Amount) || math.IsInf(*req.Amount, 0) || *req.Amount <= 0 || *req.Amount > 1e12) {
+		response.ValidationError(c, "amount must be a finite number greater than zero")
 		return
 	}
 
@@ -511,6 +553,27 @@ func (h *ChargeHandler) Update(c *gin.Context) {
 	}
 	if req.Discount != nil {
 		existing.Discount = valueobjects.NewMoneyFromFloat(*req.Discount)
+	}
+	if req.DiscountScope != nil {
+		rawScope := *req.DiscountScope
+		scope := strings.TrimSpace(rawScope)
+		if rawScope != "" && scope == "" {
+			response.ValidationError(c, "discount_scope cannot be blank")
+			return
+		}
+		if !charge.IsValidDiscountScope(scope) {
+			response.ValidationError(c, "invalid discount_scope")
+			return
+		}
+		existing.DiscountScope = scope
+	}
+	if existing.DiscountScope == charge.DiscountScopeRentOnly && existing.Type != charge.TypeRent {
+		response.ValidationError(c, "discount_scope rent_only is only allowed for RENT charges")
+		return
+	}
+	if existing.Discount.Cents() > existing.Amount.Cents() {
+		response.ValidationError(c, "discount cannot exceed charge amount")
+		return
 	}
 	if req.DueDate != nil {
 		if req.DueDate.IsZero() {
@@ -654,6 +717,7 @@ func (h *ChargeHandler) Pay(c *gin.Context) {
 		return
 	}
 
+	h.service.EnqueueCancelOnManualPayment(ctx, updated)
 	log.Info("charge paid successfully")
 	response.Success(c, "Charge paid successfully", updated)
 }
@@ -783,7 +847,37 @@ func (h *ChargeHandler) ListInternalCharges(c *gin.Context) {
 	// réguas para o mesmo número. Vai como campo de RESPOSTA (DTO), não no struct
 	// do domínio: o repositório persiste o struct inteiro no metadata JSONB e um
 	// campo calculado ficaria congelado no banco.
-	response.Success(c, "Charges retrieved successfully", internalChargesComAtraso(ctx, tenantID, charges, h.debtorNames(ctx, tenantID, charges)))
+	isPortalCaller := strings.TrimSpace(accountID) != "" || strings.TrimSpace(role) != ""
+	var (
+		enabledMethods []string
+		agencyName     string
+	)
+	if isPortalCaller {
+		if h.tenantCompany != nil {
+			if name, lErr := h.tenantCompany.CompanyName(ctx, tenantID); lErr == nil {
+				agencyName = strings.TrimSpace(name)
+			}
+		}
+		if h.gatewayRepo != nil {
+			if gwCfg, gErr := h.gatewayRepo.GetDefault(ctx, tenantID, gc.EnvProduction); gErr == nil && gwCfg != nil {
+				enabledMethods = gwCfg.EnabledMethods
+			}
+		}
+	}
+	items := internalChargesComAtraso(ctx, tenantID, charges, h.debtorNames(ctx, tenantID, charges))
+	if isPortalCaller {
+		now := time.Now().UTC()
+		for i := range items {
+			if items[i].Charge == nil {
+				continue
+			}
+			items[i].PaymentURL = portalSanitizedPaymentURL(items[i].Charge, now)
+			items[i].PaymentLinkState = portalSanitizedPaymentLinkState(items[i].Charge, now)
+			items[i].EnabledMethods = enabledMethods
+			items[i].AgencyName = agencyName
+		}
+	}
+	response.Success(c, "Charges retrieved successfully", items)
 }
 
 // internalChargeResponse é a visão de cobrança para chamadores internos
@@ -792,10 +886,17 @@ type internalChargeResponse struct {
 	*charge.Charge
 	DaysOverdue int `json:"days_overdue"`
 	// DebtorName é o nome de quem deve, resolvido no CRM por `tenant_party_id`.
-	// A cobrança guarda o ID da parte (não o nome), então a tela mostrava um UUID
-	// onde o operador espera um nome. Vem vazio quando a resolução não é possível
-	// (sem CRM configurado, lead removido, limite de consultas) — a tela cai no ID.
-	DebtorName string `json:"debtor_name,omitempty"`
+	DebtorName             string     `json:"debtor_name,omitempty"`
+	RemainingAmountCents   int64      `json:"remaining_amount_cents"`
+	PaymentSource          string     `json:"payment_source,omitempty"`
+	PaymentProvider        string     `json:"payment_provider,omitempty"`
+	PSPReceiptURL          string     `json:"psp_receipt_url,omitempty"`
+	PaymentURL             string     `json:"payment_url,omitempty"`
+	StalePaymentLink       bool       `json:"stale_payment_link"`
+	PaymentLinkState       string     `json:"payment_link_state,omitempty"`
+	EnabledMethods         []string   `json:"enabled_methods,omitempty"`
+	AgencyName             string     `json:"agency_name,omitempty"`
+	LinkReissueRequestedAt *time.Time `json:"link_reissue_requested_at,omitempty"`
 }
 
 // debtorNames resolve o nome de quem deve para as cobranças da lista.
@@ -882,9 +983,17 @@ func internalChargesComAtraso(ctx stdctx.Context, tenantID string, charges []*ch
 			continue
 		}
 		out = append(out, internalChargeResponse{
-			Charge:      c,
-			DaysOverdue: c.OverdueDays(now, loc),
-			DebtorName:  nomes[c.TenantPartyID],
+			Charge:                 c,
+			DaysOverdue:            c.OverdueDays(now, loc),
+			DebtorName:             nomes[c.TenantPartyID],
+			RemainingAmountCents:   portalRemainingCents(c),
+			PaymentSource:          portalPaymentSource(c),
+			PaymentProvider:        portalPaymentProviderLabel(c),
+			PSPReceiptURL:          portalPSPReceiptURL(c),
+			PaymentURL:             c.PaymentURL,
+			StalePaymentLink:       c.StalePaymentLink || c.PaymentLinkState == "stale",
+			PaymentLinkState:       c.PaymentLinkState,
+			LinkReissueRequestedAt: c.LinkReissueRequestedAt,
 		})
 	}
 	return out
@@ -1068,7 +1177,13 @@ func (h *ChargeHandler) ReconcileManual(c *gin.Context) {
 	}
 	chargeID := c.Param("id")
 	paymentID := events.DeriveNotificationID("charge.payment", tenantID, chargeID, idempotencyKey)
-	updated, err := h.service.MarkPaidIdempotent(ctx, tenantID, chargeID, req.PaymentMethod, req.PaidAmount, paymentID, req.PaidAt)
+	actorID, _ := context.GetAccountID(ctx)
+	manualEvidence := &service.ManualPaymentEvidence{
+		ProofURL:   strings.TrimSpace(req.ProofURL),
+		Note:       strings.TrimSpace(req.Note),
+		RecordedBy: strings.TrimSpace(actorID),
+	}
+	updated, err := h.service.MarkPaidManualIdempotent(ctx, tenantID, chargeID, req.PaymentMethod, req.PaidAmount, paymentID, req.PaidAt, manualEvidence)
 	if err != nil {
 		log.Error("manual reconcile failed", "error", err)
 		switch {
@@ -1081,6 +1196,7 @@ func (h *ChargeHandler) ReconcileManual(c *gin.Context) {
 		}
 		return
 	}
+	h.service.EnqueueCancelOnManualPayment(ctx, updated)
 	// Operator-supplied evidence (proof_url, note, paid_at claim) é registrada
 	// no audit trail mesmo sem coluna dedicada no charge — o ledger é a
 	// fonte de verdade pra a reconciliação manual. ChargeService.MarkPaid já
@@ -1188,36 +1304,121 @@ func (h *ChargeHandler) GeneratePaymentLink(c *gin.Context) {
 		response.Forbidden(c, "tenant context required")
 		return
 	}
-	link, err := h.service.GeneratePaymentLink(c.Request.Context(), tenantID, c.Param("id"))
+	var req struct {
+		Force bool `json:"force"`
+	}
+	_ = bindOptionalJSON(c, &req)
+	link, err := h.service.GeneratePaymentLinkWithOptions(c.Request.Context(), tenantID, c.Param("id"), req.Force)
 	if err != nil {
+		var payerErr *service.PayerDataIncompleteError
+		var minErr *service.AmountBelowMinimumError
 		switch {
 		case errors.Is(err, service.ErrPaymentProviderNotConfigured):
-			response.Conflict(c, "payment provider not configured")
+			response.ErrorWithCode(c, http.StatusConflict, "payment_gateway_not_configured", "payment gateway not configured for this agency", nil)
+		case errors.Is(err, service.ErrGatewayEnvironmentMismatch):
+			response.ErrorWithCode(c, http.StatusUnprocessableEntity, "gateway_environment_mismatch", "gateway environment does not match charge sandbox flag", nil)
+		case errors.Is(err, service.ErrProviderCircuitOpen):
+			response.ErrorWithCode(c, http.StatusServiceUnavailable, "provider_circuit_open", "payment gateway temporarily unavailable", nil)
+		case errors.As(err, &payerErr):
+			response.ErrorWithCode(c, http.StatusUnprocessableEntity, "payer_data_incomplete", "complete payer details before generating payment link", gin.H{"provider": payerErr.Provider, "missing_fields": payerErr.MissingFields})
+		case errors.As(err, &minErr):
+			response.ErrorWithCode(c, http.StatusUnprocessableEntity, "amount_below_minimum", "charge amount is below provider minimum", gin.H{"provider": minErr.Provider, "min_amount_cents": minErr.MinCents})
 		case errors.Is(err, providers.ErrPaymentProviderRejected):
-			response.Error(c, http.StatusConflict, "gateway does not support payment link creation")
+			response.ErrorWithCode(c, http.StatusUnprocessableEntity, "provider_rejected", service.SanitizeWebhookError(err.Error()), nil)
+		case errors.Is(err, charge.ErrConcurrentModification):
+			response.ErrorWithCode(c, http.StatusConflict, "revision_conflict", "charge was updated concurrently; retry link generation", nil)
 		case err.Error() == "charge not found":
 			response.NotFound(c, err.Error())
 		case err.Error() == "charge is already paid":
-			response.Conflict(c, err.Error())
+			response.ErrorWithCode(c, http.StatusConflict, "charge_already_paid", err.Error(), nil)
+		case strings.Contains(err.Error(), "cannot generate payment link for"):
+			response.ErrorWithCode(c, http.StatusConflict, "charge_cancelled", err.Error(), nil)
+		case strings.Contains(err.Error(), "already in progress"):
+			response.ErrorWithCode(c, http.StatusConflict, "payment_link_in_progress", err.Error(), nil)
+		case err.Error() == "charge has no remaining balance":
+			response.ErrorWithCode(c, http.StatusConflict, "no_remaining_balance", err.Error(), nil)
 		default:
 			respondInternalError(c, err)
 		}
 		return
 	}
+	var expiresAt *time.Time
+	if !link.ExpiresAt.IsZero() {
+		exp := link.ExpiresAt
+		expiresAt = &exp
+	}
 	response.Success(c, "Payment link generated", PaymentLinkResponse{
 		URL:        link.URL,
 		ExternalID: link.ExternalID,
 		Provider:   link.Provider,
-		ExpiresAt:  link.ExpiresAt,
+		ExpiresAt:  expiresAt,
 	})
+}
+
+// GetPaymentTimeline returns a minimal, non-secret payment notification timeline
+// scoped strictly to the tenant and charge_id (charges:read).
+func (h *ChargeHandler) GetPaymentTimeline(c *gin.Context) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	if h.webhookEvents == nil {
+		response.Success(c, "Payment timeline loaded", gin.H{"events": []repository.PaymentTimelineEntry{}})
+		return
+	}
+	events, err := h.webhookEvents.ListChargeTimeline(c.Request.Context(), tenantID, c.Param("id"), 20)
+	if err != nil {
+		if errors.Is(err, repository.ErrInvalidChargeIDFilter) {
+			response.ValidationError(c, err.Error())
+			return
+		}
+		respondInternalError(c, err)
+		return
+	}
+	response.Success(c, "Payment timeline loaded", gin.H{"events": events})
+}
+
+type RefreshPaymentReceiptRequest struct {
+	PaymentID string `json:"payment_id"`
+}
+
+// RefreshPaymentReceipt queries the configured PSP API on demand for the public
+// receipt URL of a gateway-confirmed payment and persists it on PaymentEntry.
+func (h *ChargeHandler) RefreshPaymentReceipt(c *gin.Context) {
+	ctx := c.Request.Context()
+	tenantID, err := context.GetTenantID(ctx)
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	var req RefreshPaymentReceiptRequest
+	_ = c.ShouldBindJSON(&req)
+	updated, err := h.service.RefreshPaymentReceipt(ctx, tenantID, c.Param("id"), strings.TrimSpace(req.PaymentID))
+	if err != nil {
+		switch {
+		case errors.Is(err, charge.ErrNotFound):
+			response.NotFound(c, err.Error())
+		case errors.Is(err, service.ErrPaymentProviderNotConfigured):
+			response.Conflict(c, "gateway de pagamento não configurado para esta imobiliária")
+		case errors.Is(err, service.ErrReceiptLookupNotSupported):
+			response.ValidationError(c, "este provedor não oferece consulta automática de comprovante")
+		case errors.Is(err, service.ErrReceiptNotAvailable):
+			response.ValidationError(c, "o provedor ainda não disponibilizou link de comprovante para este pagamento")
+		default:
+			respondInternalError(c, err)
+		}
+		return
+	}
+	response.Success(c, "Comprovante atualizado com sucesso", updated)
 }
 
 // PaymentLinkResponse é o shape público do link de cobrança (P1-05).
 type PaymentLinkResponse struct {
-	URL        string    `json:"url"`
-	ExternalID string    `json:"external_id"`
-	Provider   string    `json:"provider"`
-	ExpiresAt  time.Time `json:"expires_at"`
+	URL        string     `json:"url"`
+	ExternalID string     `json:"external_id"`
+	Provider   string     `json:"provider"`
+	ExpiresAt  *time.Time `json:"expires_at"`
 }
 
 // Force usage of valueobjects package (already imported by other handlers; keeps

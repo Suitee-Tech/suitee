@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/managed_bill"
@@ -76,6 +77,23 @@ func (h *TransferChargeHook) EnsureMonthlyForChargePaid(ctx context.Context, c *
 		slog.Warn("transfer hook: skipping owner transfer for charge without owner", "charge_id", c.ID, "contract_id", c.ContractID)
 		return nil
 	}
+	// A3: do not auto-dispatch 100% of a manual SALE charge to the owner when
+	// no economic allocation / SaleBillingPlan is present (risk of bypassing
+	// brokerage commission). Require explicit confirmation or billing plan.
+	if c.Type == charge.TypeSale && !chargeHasAllocations(c) {
+		slog.Info("transfer hook: skipping auto 100% owner transfer for unallocated manual SALE charge",
+			"charge_id", c.ID, "contract_id", c.ContractID)
+		audit.Record(ctx, audit.Entry{
+			Action:     "transfer.skipped_unallocated_sale",
+			EntityType: "Charge",
+			EntityID:   c.ID,
+			Metadata: map[string]any{
+				"contract_id":  c.ContractID,
+				"amount_cents": c.TotalAmount.Cents(),
+			},
+		})
+		return nil
+	}
 	var adminFeePct float64
 	resolvedFromContract := false
 	if c.Type == charge.TypeRent && h.rentalConfigs != nil && strings.TrimSpace(c.ContractID) != "" {
@@ -116,6 +134,15 @@ func (h *TransferChargeHook) EnsureMonthlyForChargePaid(ctx context.Context, c *
 	return nil
 }
 
+func chargeHasAllocations(c *charge.Charge) bool {
+	for _, p := range c.Payments {
+		if len(p.Allocations) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 func managedBillInputsForPaidCharge(c *charge.Charge, ownerTransfer *transfer.OwnerTransfer) ([]managed_bill.NewReservedInput, error) {
 	if c == nil || ownerTransfer == nil {
 		return nil, fmt.Errorf("charge and owner transfer are required")
@@ -128,6 +155,9 @@ func managedBillInputsForPaidCharge(c *charge.Charge, ownerTransfer *transfer.Ow
 	thirdPartyGuaranteeByItem := make(map[string]bool)
 	for _, payment := range c.Payments {
 		for _, allocation := range payment.Allocations {
+			if allocation.Purpose == charge.AllocationPurposeLateFeeInterest {
+				continue
+			}
 			itemID := strings.TrimSpace(allocation.ChargeItemID)
 			if allocation.AllocationType == charge.AllocationTypeOwnerPayable &&
 				strings.TrimSpace(allocation.BeneficiaryPartyID) == strings.TrimSpace(c.OwnerID) {

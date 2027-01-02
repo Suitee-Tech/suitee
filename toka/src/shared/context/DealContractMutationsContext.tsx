@@ -21,7 +21,7 @@ export function DealContractMutationsProvider({
   children: ReactNode;
   fetchDealById: (dealId: string) => Promise<DealDTO | null | undefined>;
   updatePropertyStatus: (id: string, status: Property["status"]) => Promise<boolean>;
-  moveDeal: (dealId: string, stage: any) => Promise<unknown>;
+  moveDeal: (dealId: string, stage: any, options?: { suppressErrorToast?: boolean; rethrow?: boolean }) => Promise<unknown>;
   addContract: (contract: Contract) => void;
 }) {
   const createContractFromDeal = useCallback(
@@ -54,11 +54,13 @@ export function DealContractMutationsProvider({
       // na geração da minuta — isso só pode acontecer após a conclusão da assinatura.
       try {
         if (deal.status !== "CONVERTED" && deal.status !== "CONTRACT") {
-          await moveDeal(dealId, "Contrato" as any);
+          await moveDeal(dealId, "Contrato" as any, { suppressErrorToast: true, rethrow: true });
         }
       } catch (error) {
-        console.error("Contrato criado, mas houve falha ao atualizar a esteira:", error);
-        toast.warning("Contrato criado, mas a etapa na esteira não foi atualizada automaticamente.");
+        const detail = error instanceof Error && error.message.trim() ? ` ${error.message.trim()}` : "";
+        toast.warning(
+          `Minuta gerada com sucesso, mas o negócio permaneceu na etapa atual.${detail}`,
+        );
       }
 
       return newApiContract;

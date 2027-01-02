@@ -26,12 +26,14 @@ import (
 )
 
 const (
-	mfaChallengeRedisPrefix   = "mfa:challenge:"
-	mfaChallengeTTL           = 5 * time.Minute
-	mfaEmailCodeRedisPrefix   = "mfa:email:"
-	mfaEnableEmailRedisPrefix = "mfa:enable_email:"
+	mfaChallengeRedisPrefix       = "mfa:challenge:"
+	mfaChallengeTTL               = 5 * time.Minute
+	mfaEmailCodeRedisPrefix       = "mfa:email:"
+	mfaStepUpEmailCodeRedisPrefix = "mfa:stepup:"
+	mfaEnableEmailRedisPrefix     = "mfa:enable_email:"
 	mfaTOTPPendingPrefix      = "mfa:totp_pending:"
 	mfaTOTPUsedPrefix         = "mfa:totp_used:"
+	mfaReconfigurePrefix      = "mfa:reconfigure:"
 	mfaCodeTTL                = 10 * time.Minute
 	mfaRecoveryCodeCount      = 8
 	maxMFAChallengeAttempts   = 5
@@ -649,6 +651,47 @@ func (s *MFAService) WithPendingInviteHandler(fn func(ctx context.Context, userI
 	return s
 }
 
+// Authorize2FAReconfigure valida step-up (senha atual ou código 2FA) e libera
+// uma única reconfiguração do método 2FA pelos próximos 10 minutos.
+func (s *MFAService) Authorize2FAReconfigure(ctx context.Context, accountID, currentPassword, securityCode string) error {
+	if isNilOTPStore(s.store) {
+		return ErrAuthUpstreamUnavailable
+	}
+	acc, cred, err := s.verifyStepUp(ctx, accountID, currentPassword, securityCode, true)
+	if err != nil {
+		return err
+	}
+	if cred == nil || !cred.TwoFactorEnabled {
+		return nil
+	}
+	if err := s.store.Set(ctx, mfaReconfigurePrefix+acc.ID, "1", mfaCodeTTL); err != nil {
+		return err
+	}
+	audit.Record(ctx, audit.Entry{
+		Action:     "auth.mfa_reconfigure_authorized",
+		EntityType: "auth",
+		EntityID:   acc.ID,
+	})
+	return nil
+}
+
+func (s *MFAService) ensureReconfigureStepUp(ctx context.Context, targetAccID, setupToken string) error {
+	if strings.TrimSpace(setupToken) != "" {
+		return nil
+	}
+	cred, cErr := s.credServiceRepo.GetByAccountIDService(ctx, targetAccID)
+	if cErr != nil {
+		return cErr
+	}
+	if cred == nil || !cred.TwoFactorEnabled {
+		return nil
+	}
+	if v, err := s.store.Get(ctx, mfaReconfigurePrefix+targetAccID); err == nil && strings.TrimSpace(v) == "1" {
+		return nil
+	}
+	return auth.ErrStepUpRequired
+}
+
 // InitTOTPSetup inicia a configuração do aplicativo autenticador (logado ou via setup_token obrigatório).
 func (s *MFAService) InitTOTPSetup(ctx context.Context, accountID, accessToken, setupToken string) (*TOTPSetupInitResult, error) {
 	if isNilOTPStore(s.store) {
@@ -656,6 +699,9 @@ func (s *MFAService) InitTOTPSetup(ctx context.Context, accountID, accessToken, 
 	}
 	targetAccID, email, effAccess, setupSess, err := s.resolveSetupActor(ctx, accountID, accessToken, setupToken)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.ensureReconfigureStepUp(ctx, targetAccID, setupToken); err != nil {
 		return nil, err
 	}
 
@@ -700,6 +746,9 @@ func (s *MFAService) ConfirmTOTPSetup(ctx context.Context, accountID, accessToke
 	}
 	targetAccID, email, effAccess, setupSess, err := s.resolveSetupActor(ctx, accountID, accessToken, setupToken)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.ensureReconfigureStepUp(ctx, targetAccID, setupToken); err != nil {
 		return nil, err
 	}
 
@@ -777,6 +826,7 @@ func (s *MFAService) ConfirmTOTPSetup(ctx context.Context, accountID, accessToke
 	if err := s.persistEnabled2FA(ctx, targetAccID, email, "totp", hashes, encSecret); err != nil {
 		return nil, err
 	}
+	_ = s.store.Delete(ctx, mfaReconfigurePrefix+targetAccID)
 
 	resp := &SetupConfirmResponse{
 		Enabled:       true,
@@ -810,6 +860,9 @@ func (s *MFAService) RequestEmail2FAEnable(ctx context.Context, accountID, acces
 	if err != nil {
 		return err
 	}
+	if err := s.ensureReconfigureStepUp(ctx, targetAccID, setupToken); err != nil {
+		return err
+	}
 	if !s.sendLimiter.Allow(ctx, targetAccID) {
 		return ErrOTPRateLimited
 	}
@@ -836,6 +889,9 @@ func (s *MFAService) ConfirmEmail2FAEnable(ctx context.Context, accountID, acces
 	if err != nil {
 		return nil, err
 	}
+	if err := s.ensureReconfigureStepUp(ctx, targetAccID, setupToken); err != nil {
+		return nil, err
+	}
 	if err := verifyStoredCodeAtomic(ctx, s.store, mfaEnableEmailRedisPrefix, targetAccID, code, mfaCodeTTL); err != nil {
 		return nil, auth.ErrInvalidMFACode
 	}
@@ -853,6 +909,7 @@ func (s *MFAService) ConfirmEmail2FAEnable(ctx context.Context, accountID, acces
 	if err := s.persistEnabled2FA(ctx, targetAccID, email, "email", hashes, ""); err != nil {
 		return nil, err
 	}
+	_ = s.store.Delete(ctx, mfaReconfigurePrefix+targetAccID)
 
 	resp := &SetupConfirmResponse{
 		Enabled:       true,
@@ -997,6 +1054,182 @@ func (s *MFAService) VerifyStepUpSecurityCode(ctx context.Context, accountID, se
 	}
 	_, _, err := s.verifyStepUp(ctx, accountID, "", securityCode, false)
 	return err
+}
+
+// verifyExactCodeLuaScript compares ONLY the current expected hash (no prevHash
+// grace window), preserving PTTL on mismatch and deleting on success/lockout.
+const verifyExactCodeLuaScript = `
+local raw = redis.call('GET', KEYS[1])
+if not raw then
+  return 'missing'
+end
+local sep = string.find(raw, '|')
+local expected = raw
+local attempts = 0
+if sep then
+  expected = string.sub(raw, 1, sep - 1)
+  local rest = string.sub(raw, sep + 1)
+  local sep2 = string.find(rest, '|')
+  if sep2 then
+    attempts = tonumber(string.sub(rest, 1, sep2 - 1)) or 0
+  else
+    attempts = tonumber(rest) or 0
+  end
+end
+if attempts >= tonumber(ARGV[2]) then
+  redis.call('DEL', KEYS[1])
+  return 'locked'
+end
+if expected == ARGV[1] then
+  redis.call('DEL', KEYS[1])
+  return 'ok'
+end
+attempts = attempts + 1
+if attempts >= tonumber(ARGV[2]) then
+  redis.call('DEL', KEYS[1])
+  return 'locked'
+end
+local pttl = redis.call('PTTL', KEYS[1])
+if pttl < 1000 then
+  pttl = 600000
+end
+redis.call('SET', KEYS[1], expected .. '|' .. tostring(attempts), 'PX', pttl)
+return 'bad'
+`
+
+func scopedStepUpIdentifier(accountID, tenantID, action, resourceID string) string {
+	return strings.Join([]string{
+		strings.TrimSpace(accountID),
+		strings.TrimSpace(tenantID),
+		strings.ToLower(strings.TrimSpace(action)),
+		strings.TrimSpace(resourceID),
+	}, ":")
+}
+
+// VerifyScopedStepUp enforces a purpose-, tenant-, and resource-bound step-up
+// check for sensitive operations (e.g. production payment gateway mutations).
+// It never shares Redis keys with login MFA challenges (no cross-purpose replay),
+// rejects prevHash codes, requires TwoFactorEnabled for production actions, and
+// fails closed when Redis is unavailable in release mode.
+func (s *MFAService) VerifyScopedStepUp(ctx context.Context, accountID, tenantID, action, resourceID, securityCode string) error {
+	if s == nil {
+		return ErrAuthUpstreamUnavailable
+	}
+	isRelease := config.IsReleaseEnv(os.Getenv("APP_ENV"), os.Getenv("APP_MODE"))
+	if isRelease && isNilOTPStore(s.store) {
+		return ErrAuthUpstreamUnavailable
+	}
+	accountID = strings.TrimSpace(accountID)
+	tenantID = strings.TrimSpace(tenantID)
+	action = strings.ToLower(strings.TrimSpace(action))
+	resourceID = strings.TrimSpace(resourceID)
+	securityCode = strings.TrimSpace(securityCode)
+	if accountID == "" || tenantID == "" || action == "" || securityCode == "" {
+		return auth.ErrStepUpRequired
+	}
+	acc, err := s.accountServiceRepo.GetByIDService(ctx, accountID)
+	if err != nil {
+		return err
+	}
+	if acc == nil || acc.Individual == nil {
+		return errors.New("account not found")
+	}
+	cred, err := s.credServiceRepo.GetByAccountIDService(ctx, accountID)
+	if err != nil {
+		return err
+	}
+	if strings.Contains(action, "production") && (cred == nil || !cred.TwoFactorEnabled) {
+		return auth.ErrStepUpRequired
+	}
+	scopeID := scopedStepUpIdentifier(accountID, tenantID, action, resourceID)
+	scopeHash := sha256.Sum256([]byte(scopeID))
+	attKey := "mfa:stepup_scoped_att:" + hex.EncodeToString(scopeHash[:16])
+	if !isNilOTPStore(s.store) {
+		if rawAtt, rerr := s.store.Get(ctx, attKey); rerr == nil && strings.TrimSpace(rawAtt) != "" {
+			if cnt, cerr := strconv.Atoi(strings.TrimSpace(rawAtt)); cerr == nil && cnt >= maxMFAChallengeAttempts {
+				return auth.ErrTooManyAttempts
+			}
+		}
+	}
+	// 1. Local TOTP (replay-guarded via Redis in release mode)
+	if cred != nil && cred.LocalTOTPSecretEnc != "" && s.verifyLocalTOTPForAccount(ctx, cred, securityCode) == nil {
+		if !isNilOTPStore(s.store) {
+			_ = s.store.Delete(ctx, attKey)
+		}
+		return nil
+	}
+	// 2. Purpose-bound single-hash email code (NO mfa:email fallback, NO prevHash)
+	if !isNilOTPStore(s.store) && verifyExactStoredCodeAtomic(ctx, s.store, mfaStepUpEmailCodeRedisPrefix, scopeID, securityCode, mfaCodeTTL) == nil {
+		_ = s.store.Delete(ctx, attKey)
+		return nil
+	}
+	if !isNilOTPStore(s.store) {
+		if attempts := incrementFailureAttemptAtomic(ctx, s.store, attKey, mfaCodeTTL); attempts >= maxMFAChallengeAttempts {
+			return auth.ErrTooManyAttempts
+		}
+	}
+	return auth.ErrInvalidMFACode
+}
+
+func verifyExactStoredCodeAtomic(ctx context.Context, store otpStore, prefix, identifier, code string, ttl time.Duration) error {
+	if isNilOTPStore(store) {
+		return errInvalidOrExpiredCode
+	}
+	code = strings.TrimSpace(code)
+	if code == "" {
+		return errInvalidOrExpiredCode
+	}
+	key := codeKey(prefix, identifier)
+	gotHash := hashVerificationCode(code)
+
+	if es, ok := store.(evalStore); ok {
+		res, err := es.Eval(ctx, verifyExactCodeLuaScript, []string{key}, gotHash, maxOTPVerifyAttempts)
+		if err != nil {
+			logger.Warn("otp.stepup_redis_eval_failed", "prefix", prefix, "error", err)
+			return errInvalidOrExpiredCode
+		}
+		if fmt.Sprint(res) == "ok" {
+			return nil
+		}
+		return errInvalidOrExpiredCode
+	}
+
+	otpCodeStoreMu.Lock()
+	defer otpCodeStoreMu.Unlock()
+	raw, err := store.Get(ctx, key)
+	if err != nil || strings.TrimSpace(raw) == "" {
+		return errInvalidOrExpiredCode
+	}
+	expectedHash, attempts, _, ok := parseStoredCodeRecord(raw)
+	if !ok || attempts >= maxOTPVerifyAttempts {
+		_ = store.Delete(ctx, key)
+		return errInvalidOrExpiredCode
+	}
+	if subtleCompareHex(expectedHash, gotHash) {
+		_ = store.Delete(ctx, key)
+		return nil
+	}
+	nextAttempts := attempts + 1
+	if nextAttempts >= maxOTPVerifyAttempts {
+		_ = store.Delete(ctx, key)
+		return errInvalidOrExpiredCode
+	}
+	if ttl <= 0 {
+		ttl = mfaCodeTTL
+	}
+	_ = store.Set(ctx, key, formatStoredCodeRecord(expectedHash, nextAttempts, ""), ttl)
+	return errInvalidOrExpiredCode
+}
+
+func subtleCompareHex(a, b string) bool {
+	if len(a) != len(b) || len(a) == 0 {
+		return false
+	}
+	var diff byte
+	for i := 0; i < len(a); i++ {
+		diff |= a[i] ^ b[i]
+	}
+	return diff == 0
 }
 
 func (s *MFAService) verifyStepUp(ctx context.Context, accountID, currentPassword, securityCode string, allowRecovery bool) (*account.Account, *auth.Credential, error) {
@@ -1237,6 +1470,10 @@ func (s *MFAService) claimUsedTOTPCode(ctx context.Context, accountID, code stri
 		}
 		return claimed
 	}
+	// Release mode must not rely on per-replica in-memory TOTP replay state.
+	if config.IsReleaseEnv(os.Getenv("APP_ENV"), os.Getenv("APP_MODE")) {
+		return false
+	}
 
 	s.usedTOTPMu.Lock()
 	defer s.usedTOTPMu.Unlock()
@@ -1294,7 +1531,10 @@ func (s *MFAService) checkLoginMandatory2FA(ctx context.Context, accountID, targ
 		return pol.Require2FA, targetCompanyID, "", nil
 	}
 	companies, err := s.listCompaniesForMember(ctx, accountID)
-	if err != nil || len(companies) == 0 {
+	if err != nil {
+		return false, "", "", err
+	}
+	if len(companies) == 0 {
 		return false, "", "", nil
 	}
 	panelCompanies := make([]*account.Account, 0, len(companies))
@@ -1338,7 +1578,7 @@ func (s *MFAService) getEnforcingCompanyNames(ctx context.Context, accountID str
 	}
 	companies, err := s.listCompaniesForMember(ctx, accountID)
 	if err != nil {
-		return nil, nil
+		return nil, err
 	}
 	var names []string
 	for _, c := range companies {

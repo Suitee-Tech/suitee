@@ -210,11 +210,17 @@ export function CommissionDetailDrawer({ commission, brokerLabel, contractLabel,
                   actionLabel={divergenceActionLabel}
                   onAction={
                     divergenceActionLabel
-                      ? () =>
+                      ? () => {
+                          if (divergence?.reason === "missing_proof" && managedByPayout && commission.payout_order_id) {
+                            onClose();
+                            navigate(`/financeiro/payouts?order=${encodeURIComponent(commission.payout_order_id)}`);
+                            return;
+                          }
                           onAction(
                             divergence?.reason === "missing_proof" ? "attach-proof" : "reverse",
                             commission,
-                          )
+                          );
+                        }
                       : undefined
                   }
                 />
@@ -235,7 +241,7 @@ export function CommissionDetailDrawer({ commission, brokerLabel, contractLabel,
                 entries={commission.funding_entries}
               />
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Fact icon={FileText} label="Contrato" value={contractLabel || commission.contract_id || commission.deal_id} />
                 <Fact icon={DollarSign} label="% Comissão" value={commission.percentage !== undefined ? `${commission.percentage}%` : "—"} />
                 <Fact icon={Calendar} label="Criada em" value={formatDateTime(commission.created_at)} />

@@ -201,7 +201,7 @@ export function ManagedBillsPanel({ contractId, search = "", propertyLabels = {}
     setPage(1);
   }, [contractId, normalizedSearch]);
 
-  const loadBills = useCallback(async () => {
+  const loadBills = useCallback(async (): Promise<ManagedBill[] | null> => {
     const sequence = ++requestSequence.current;
     setLoading(true);
     setLoadError(null);
@@ -225,12 +225,14 @@ export function ManagedBillsPanel({ contractId, search = "", propertyLabels = {}
           totalPages,
         });
       }
+      return result.data;
     } catch (error) {
       if (sequence === requestSequence.current) {
         setBills([]);
         setPagination({ page, total: 0, totalPages: 0 });
         setLoadError(errorMessage(error));
       }
+      return null;
     } finally {
       if (sequence === requestSequence.current) setLoading(false);
     }
@@ -274,6 +276,7 @@ export function ManagedBillsPanel({ contractId, search = "", propertyLabels = {}
     setActionError(null);
     setPaymentReference("");
     setProofUrl("");
+    setProofFile(null);
     setReconciliationReference("");
     setReversalReference("");
     setReversalReason("");
@@ -284,6 +287,7 @@ export function ManagedBillsPanel({ contractId, search = "", propertyLabels = {}
     if (pendingBillId) return;
     setOpenAction(null);
     setActionError(null);
+    setProofFile(null);
   };
 
   const submitAction = async () => {
@@ -336,30 +340,25 @@ export function ManagedBillsPanel({ contractId, search = "", propertyLabels = {}
         if (proofFile) {
           const uploaded = await proofService.upload(proofFile, "payout");
           proofUrlFinal = uploaded.url;
-          setProofFile(null);
+          setProofUrl(uploaded.url);
         }
         result = await managedBillService.pay(bill.id, {
           expected_version: expectedVersion,
           payment_reference: cleanPaymentReference,
           proof_url: proofUrlFinal,
         });
+        setProofFile(null);
       } else if (action === "reconcile") {
         result = await managedBillService.reconcile(bill.id, {
           expected_version: expectedVersion,
           reconciliation_reference: cleanReconciliationReference,
         });
       } else if (action === "reverse") {
-        let proofUrlFinal = cleanProofUrl || undefined;
-        if (proofFile) {
-          const uploaded = await proofService.upload(proofFile, "payout");
-          proofUrlFinal = uploaded.url;
-          setProofFile(null);
-        }
         result = await managedBillService.reversePayment(bill.id, {
           expected_version: expectedVersion,
           reversal_reference: cleanReversalReference,
           reason: cleanReversalReason,
-          proof_url: proofUrlFinal,
+          proof_url: cleanProofUrl || undefined,
         });
       } else {
         result = await managedBillService.cancel(bill.id, {
@@ -373,10 +372,16 @@ export function ManagedBillsPanel({ contractId, search = "", propertyLabels = {}
       setOpenAction(null);
     } catch (error) {
       // Conflito de versão: o estado em mãos está defasado. Recarregar a lista
-      // é o que devolve a operação ao trilho — sem isso o operador repetiria a
-      // mesma tentativa com a mesma versão e receberia o mesmo 409.
+      // e atualizar (ou encerrar) a conta aberta evita repetir a mesma tentativa
+      // com `expected_version` antigo.
       if (conflictReason(error)) {
-        await loadBills();
+        const refreshedList = await loadBills();
+        const refreshedBill = refreshedList?.find((item) => item.id === bill.id) ?? null;
+        if (refreshedBill && getManagedBillActions(refreshedBill.status).includes(action)) {
+          setOpenAction({ action, bill: refreshedBill });
+        } else {
+          setOpenAction(null);
+        }
       }
       setActionError(errorMessage(error));
     } finally {

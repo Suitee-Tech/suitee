@@ -94,7 +94,7 @@ const WORDS = [
 
 const WORD_RE = new RegExp(`(?<![\\p{L}\\p{N}])(?:${WORDS.join('|')})(?![\\p{L}\\p{N}])`, 'gu');
 const JARGON = [
-  { pattern: /\bAudit Trail\b/g, message: 'use "Trilha de auditoria"' },
+  { pattern: /\bAudit Trail\b/gi, message: 'use "Trilha de auditoria"' },
   { pattern: /\bWhite-label\b/gi, message: 'use "marca própria"' },
   { pattern: /\btenant\b/gi, message: 'use "empresa"' },
   { pattern: /\bpayout\b/gi, message: 'use "ordem de pagamento" ou "repasse"' },

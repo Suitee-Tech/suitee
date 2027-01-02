@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"net/url"
+	"os"
 	"strings"
 
 	"github.com/oginoino/toca/pkg/clients"
@@ -212,6 +214,15 @@ func (c *EventConsumer) dispatchExternalIdempotent(ctx context.Context, eventID,
 	}
 	if err := dispatch(); err != nil {
 		logger.Warn("external dispatch failed", "channel", channel, "recipient", recipient, "event_id", eventID, "error", err.Error())
+		// Release the dedup slot on transient failures so RabbitMQ retries can
+		// re-attempt delivery instead of permanently swallowing the notification.
+		if releaser, ok := c.sentExternals.(interface {
+			Release(ctx context.Context, eventID, channel, recipientID, tenantID string) error
+		}); ok {
+			if rErr := releaser.Release(ctx, eventID, channel, recipient, tenantID); rErr != nil {
+				logger.Warn("sent_externals release failed", "channel", channel, "event_id", eventID, "error", rErr.Error())
+			}
+		}
 	}
 }
 
@@ -414,6 +425,51 @@ func (c *EventConsumer) dispatchWhatsAppMember(ctx context.Context, tenantID, us
 // fails) it falls back to every member so a notification is never silently
 // dropped. The returned slice carries the account id + email so the caller
 // can fan out both an in-app notification and an email.
+// resolveFinanceOpsMembers returns ONLY staff members authorized for financial
+// gateway/ops alerts (never falling back to all tenant members).
+func (c *EventConsumer) resolveLeadAccountID(ctx context.Context, tenantID, leadID, explicitAccountID string) string {
+	if acct := strings.TrimSpace(explicitAccountID); acct != "" {
+		return acct
+	}
+	if strings.TrimSpace(leadID) == "" || c.recipientResolver == nil {
+		return ""
+	}
+	if resolver, ok := c.recipientResolver.(interface {
+		LeadAccountIDByID(ctx context.Context, tenantID, leadID string) (string, error)
+	}); ok {
+		acct, err := resolver.LeadAccountIDByID(ctx, tenantID, leadID)
+		if err != nil {
+			logger.Warn("resolve lead account_id failed", "tenant_id", tenantID, "lead_id", leadID, "error", err.Error())
+			return ""
+		}
+		return strings.TrimSpace(acct)
+	}
+	return ""
+}
+
+func (c *EventConsumer) resolveFinanceOpsMembers(ctx context.Context, companyID string) []clients.CompanyMemberDetail {
+	if c.authClient == nil || companyID == "" {
+		return nil
+	}
+	members, err := c.authClient.ListCompanyMembersInternal(ctx, companyID, "")
+	if err != nil {
+		logger.Warn("failed to resolve finance ops members", "company_id", companyID, "error", err.Error())
+		return nil
+	}
+	out := make([]clients.CompanyMemberDetail, 0)
+	for _, m := range members {
+		if m.AccountID == "" || !m.IsActive {
+			continue
+		}
+		profile := strings.ToLower(strings.TrimSpace(m.Profile))
+		fnRole := strings.ToLower(strings.TrimSpace(m.FunctionalRole))
+		if profile == "owner" || profile == "admin" || fnRole == "gestor" || fnRole == "financeiro" {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
 func (c *EventConsumer) resolveCompanyAdmins(ctx context.Context, companyID string) []clients.CompanyMemberDetail {
 	if c.authClient == nil || companyID == "" {
 		return nil
@@ -2021,38 +2077,46 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 	// Phase 3.3 — rental.charge_overdue → urgent in-app to tenant + nudge owner.
 	err = c.eventBus.SubscribeWithQueue("comm_rental_charge_overdue", "rental.charge_overdue", func(ctx context.Context, evt events.Event) error {
 		var payload struct {
-			ChargeID         string  `json:"charge_id"`
-			RentalID         string  `json:"rental_id"`
-			TenantID         string  `json:"tenant_id"`
-			TenantLeadID     string  `json:"tenant_lead_id"`
-			OwnerLeadID      string  `json:"owner_lead_id"`
-			GuarantorLeadID  string  `json:"guarantor_lead_id,omitempty"`
-			GuaranteeType    string  `json:"guarantee_type,omitempty"`
-			Amount           float64 `json:"amount"`
-			DueDate          string  `json:"due_date"`
-			DaysOverdue      int     `json:"days_overdue"`
-			PropertyTitle    string  `json:"property_title"`
+			ChargeID           string  `json:"charge_id"`
+			RentalID           string  `json:"rental_id"`
+			TenantID           string  `json:"tenant_id"`
+			TenantLeadID       string  `json:"tenant_lead_id"`
+			TenantAccountID    string  `json:"tenant_account_id,omitempty"`
+			OwnerLeadID        string  `json:"owner_lead_id"`
+			OwnerAccountID     string  `json:"owner_account_id,omitempty"`
+			GuarantorLeadID    string  `json:"guarantor_lead_id,omitempty"`
+			GuarantorAccountID string  `json:"guarantor_account_id,omitempty"`
+			GuaranteeType      string  `json:"guarantee_type,omitempty"`
+			IsSandbox          bool    `json:"is_sandbox,omitempty"`
+			Environment        string  `json:"environment,omitempty"`
+			Amount             float64 `json:"amount"`
+			DueDate            string  `json:"due_date"`
+			DaysOverdue        int     `json:"days_overdue"`
+			PropertyTitle      string  `json:"property_title"`
 		}
 		b, _ := json.Marshal(evt.Payload())
 		if err := json.Unmarshal(b, &payload); err != nil {
 			return err
 		}
+		if payload.IsSandbox || strings.EqualFold(payload.Environment, "sandbox") {
+			return nil
+		}
 		if payload.TenantID == "" || payload.ChargeID == "" {
 			return nil
 		}
+		link := "/portal/finance?charge=" + url.QueryEscape(payload.ChargeID)
 		data := map[string]interface{}{"tenant_id": payload.TenantID, "rental_id": payload.RentalID, "charge_id": payload.ChargeID, "amount": payload.Amount, "days_overdue": payload.DaysOverdue, "guarantee_type": payload.GuaranteeType}
-		if payload.TenantLeadID != "" {
-			dedupID := events.DeriveNotificationID(evt.EventID(), payload.TenantLeadID, "rental_charge_overdue_tenant", payload.ChargeID)
-			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.TenantLeadID, notification.InAppTypeSystem, notification.PriorityImportant, "Cobrança em atraso", fmt.Sprintf("%s vencida há %d dia(s).", money.BRL(payload.Amount), payload.DaysOverdue), fmt.Sprintf("/portal/locacao/%s", payload.RentalID), data)
+		if acct := c.resolveLeadAccountID(ctx, payload.TenantID, payload.TenantLeadID, payload.TenantAccountID); acct != "" {
+			dedupID := events.DeriveNotificationID(evt.EventID(), acct, "rental_charge_overdue_tenant", payload.ChargeID)
+			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, acct, notification.InAppTypeSystem, notification.PriorityImportant, "Cobrança em atraso", fmt.Sprintf("%s vencida há %d dia(s).", money.BRL(payload.Amount), payload.DaysOverdue), link, data)
 		}
-		if payload.GuarantorLeadID != "" {
-			// Simultaneous tenant + guarantor notification on OWN_PORTFOLIO FIADOR delinquency.
-			dedupID := events.DeriveNotificationID(evt.EventID(), payload.GuarantorLeadID, "rental_charge_overdue_guarantor", payload.ChargeID)
-			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.GuarantorLeadID, notification.InAppTypeSystem, notification.PriorityImportant, "Notificação de garantia — cobrança em atraso", fmt.Sprintf("Uma cobrança vinculada à locação afiançada (%s) está vencida há %d dia(s).", money.BRL(payload.Amount), payload.DaysOverdue), fmt.Sprintf("/portal/locacao/%s", payload.RentalID), data)
+		if acct := c.resolveLeadAccountID(ctx, payload.TenantID, payload.GuarantorLeadID, payload.GuarantorAccountID); acct != "" {
+			dedupID := events.DeriveNotificationID(evt.EventID(), acct, "rental_charge_overdue_guarantor", payload.ChargeID)
+			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, acct, notification.InAppTypeSystem, notification.PriorityImportant, "Notificação de garantia — cobrança em atraso", fmt.Sprintf("Uma cobrança vinculada à locação afiançada (%s) está vencida há %d dia(s).", money.BRL(payload.Amount), payload.DaysOverdue), link, data)
 		}
-		if payload.OwnerLeadID != "" {
-			dedupID := events.DeriveNotificationID(evt.EventID(), payload.OwnerLeadID, "rental_charge_overdue_owner", payload.ChargeID)
-			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.OwnerLeadID, notification.InAppTypeSystem, notification.PriorityNormal, "Inquilino em atraso", fmt.Sprintf("Cobrança de %s está atrasada há %d dia(s).", money.BRL(payload.Amount), payload.DaysOverdue), fmt.Sprintf("/portal/imoveis/%s", payload.RentalID), data)
+		if acct := c.resolveLeadAccountID(ctx, payload.TenantID, payload.OwnerLeadID, payload.OwnerAccountID); acct != "" {
+			dedupID := events.DeriveNotificationID(evt.EventID(), acct, "rental_charge_overdue_owner", payload.ChargeID)
+			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, acct, notification.InAppTypeSystem, notification.PriorityNormal, "Inquilino em atraso", fmt.Sprintf("Cobrança de %s está atrasada há %d dia(s).", money.BRL(payload.Amount), payload.DaysOverdue), link, data)
 		}
 		return nil
 	})
@@ -2075,31 +2139,40 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 	// reentrega, então retry do RabbitMQ não duplica o aviso.
 	err = c.eventBus.SubscribeWithQueue("comm_charge_overdue", "charge.overdue", func(ctx context.Context, evt events.Event) error {
 		var payload struct {
-			ChargeID    string  `json:"charge_id"`
-			ContractID  string  `json:"contract_id"`
-			TenantID    string  `json:"tenant_id"`
-			DebtorID    string  `json:"debtor_id"`
-			Amount      float64 `json:"amount"`
-			TotalAmount float64 `json:"total_amount"`
-			DaysOverdue int     `json:"days_overdue"`
+			ChargeID        string  `json:"charge_id"`
+			ContractID      string  `json:"contract_id"`
+			TenantID        string  `json:"tenant_id"`
+			DebtorID        string  `json:"debtor_id"`
+			DebtorAccountID string  `json:"debtor_account_id"`
+			Description     string  `json:"description"`
+			IsSandbox       bool    `json:"is_sandbox"`
+			Environment     string  `json:"environment"`
+			Amount          float64 `json:"amount"`
+			TotalAmount     float64 `json:"total_amount"`
+			DaysOverdue     int     `json:"days_overdue"`
 		}
 		b, _ := json.Marshal(evt.Payload())
 		if err := json.Unmarshal(b, &payload); err != nil {
 			return err
 		}
-		if payload.TenantID == "" || payload.ChargeID == "" || payload.DebtorID == "" {
+		if payload.IsSandbox || strings.EqualFold(payload.Environment, "sandbox") {
+			return nil
+		}
+		recipientAccountID := c.resolveLeadAccountID(ctx, payload.TenantID, payload.DebtorID, payload.DebtorAccountID)
+		if payload.TenantID == "" || payload.ChargeID == "" || recipientAccountID == "" {
 			return nil
 		}
 		valor := payload.TotalAmount
 		if valor <= 0 {
 			valor = payload.Amount
 		}
-		dedupID := events.DeriveNotificationID(evt.EventID(), payload.DebtorID, "charge_overdue_debtor", payload.ChargeID)
-		_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.DebtorID,
+		link := "/portal/finance?charge=" + url.QueryEscape(payload.ChargeID)
+		dedupID := events.DeriveNotificationID(evt.EventID(), recipientAccountID, "charge_overdue_debtor", payload.ChargeID)
+		_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, recipientAccountID,
 			notification.InAppTypeSystem, notification.PriorityImportant,
 			"Cobrança em atraso",
 			fmt.Sprintf("%s vencida há %d dia(s). Regularize para evitar encargos.", money.BRL(valor), payload.DaysOverdue),
-			"/portal/financeiro",
+			link,
 			map[string]interface{}{"tenant_id": payload.TenantID, "charge_id": payload.ChargeID, "contract_id": payload.ContractID, "amount": valor, "days_overdue": payload.DaysOverdue})
 		return nil
 	})
@@ -2496,17 +2569,17 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			switch topic {
 			case "deal.guarantee.activated":
 				title = "Garantia locatícia ativada"
-				body = fmt.Sprintf("A garantia (%s) foi ativada. Entrega de chaves liberada.", payload.Type)
+				body = fmt.Sprintf("A garantia (%s) foi ativada. Entrega de chaves liberada.", html.EscapeString(payload.Type))
 				priority = notification.PriorityImportant
 				sendEmail = true
 			case "deal.guarantee.expiring":
 				title = fmt.Sprintf("Garantia vence em %d dia(s)", payload.DaysRemaining)
-				body = fmt.Sprintf("Providencie a renovação da garantia (%s) antes de %s para evitar descobertura.", payload.Type, payload.ValidUntil)
+				body = fmt.Sprintf("Providencie a renovação da garantia (%s) antes de %s para evitar descobertura.", html.EscapeString(payload.Type), html.EscapeString(payload.ValidUntil))
 				priority = notification.PriorityImportant
 				sendEmail = true
 			case "deal.guarantee.uncovered":
 				title = "Alerta crítico: garantia descoberta"
-				body = fmt.Sprintf("A garantia (%s) venceu em %s sem renovação confirmada. Contrato marcado como descoberto.", payload.Type, payload.ValidUntil)
+				body = fmt.Sprintf("A garantia (%s) venceu em %s sem renovação confirmada. Contrato marcado como descoberto.", html.EscapeString(payload.Type), html.EscapeString(payload.ValidUntil))
 				priority = notification.PriorityImportant
 				sendEmail = true
 			default:
@@ -2571,7 +2644,166 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		}
 	}
 
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("COMM_PAYMENT_EVENTS_ENABLED")), "true") {
+		if err = c.registerPaymentEventConsumers(); err != nil {
+			return err
+		}
+	}
+
 	return err
+}
+
+func (c *EventConsumer) registerPaymentEventConsumers() error {
+	// charge.paid → receipt confirmation to payer (+ owner summary when distinct).
+	if err := c.eventBus.SubscribeWithQueue("comm_charge_paid", "charge.paid", func(ctx context.Context, evt events.Event) error {
+		var payload struct {
+			ChargeID        string  `json:"charge_id"`
+			TenantID        string  `json:"tenant_id"`
+			ContractID      string  `json:"contract_id"`
+			TenantLeadID    string  `json:"tenant_lead_id"`
+			TenantAccountID string  `json:"tenant_account_id"`
+			OwnerLeadID     string  `json:"owner_lead_id"`
+			OwnerAccountID  string  `json:"owner_account_id"`
+			Description     string  `json:"description"`
+			IsSandbox       bool    `json:"is_sandbox"`
+			Environment     string  `json:"environment"`
+			Amount          float64 `json:"amount"`
+		}
+		b, _ := json.Marshal(evt.Payload())
+		if err := json.Unmarshal(b, &payload); err != nil {
+			return err
+		}
+		if payload.IsSandbox || strings.EqualFold(payload.Environment, "sandbox") {
+			return nil
+		}
+		if payload.TenantID == "" || payload.ChargeID == "" {
+			return nil
+		}
+		link := "/portal/finance?charge=" + url.QueryEscape(payload.ChargeID)
+		label := strings.TrimSpace(payload.Description)
+		if label == "" {
+			label = "sua cobrança"
+		}
+		payerAcct := c.resolveLeadAccountID(ctx, payload.TenantID, payload.TenantLeadID, payload.TenantAccountID)
+		if payerAcct != "" {
+			dedupID := events.DeriveNotificationID(evt.EventID(), payerAcct, "charge_paid_payer", payload.ChargeID)
+			body := fmt.Sprintf("Confirmamos o pagamento de %s (%s). Seu recibo já está disponível no portal.", money.BRL(payload.Amount), label)
+			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payerAcct,
+				notification.InAppTypeSystem, notification.PriorityImportant,
+				"Pagamento confirmado", body, link,
+				map[string]interface{}{"tenant_id": payload.TenantID, "charge_id": payload.ChargeID, "contract_id": payload.ContractID, "amount": payload.Amount})
+			c.notifyClientEmail(ctx, evt.EventID(), payload.TenantID, payerAcct, CategoryFinanceReceipts,
+				"Pagamento confirmado", html.EscapeString(body), "Ver recibo no portal", link, true)
+		}
+		ownerAcct := c.resolveLeadAccountID(ctx, payload.TenantID, payload.OwnerLeadID, payload.OwnerAccountID)
+		if ownerAcct != "" && ownerAcct != payerAcct {
+			dedupID := events.DeriveNotificationID(evt.EventID(), ownerAcct, "charge_paid_owner", payload.ChargeID)
+			body := fmt.Sprintf("O pagamento de %s (%s) foi confirmado.", money.BRL(payload.Amount), label)
+			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, ownerAcct,
+				notification.InAppTypeSystem, notification.PriorityNormal,
+				"Cobrança recebida", body, link,
+				map[string]interface{}{"tenant_id": payload.TenantID, "charge_id": payload.ChargeID, "contract_id": payload.ContractID, "amount": payload.Amount})
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+
+	// payment.failed → finance ops alert (never fires for sandbox/simulated).
+	if err := c.eventBus.SubscribeWithQueue("comm_payment_failed", "payment.failed", func(ctx context.Context, evt events.Event) error {
+		var payload struct {
+			ChargeID      string `json:"charge_id"`
+			TenantID      string `json:"tenant_id"`
+			Provider      string `json:"provider"`
+			Environment   string `json:"environment"`
+			FailureReason string `json:"failure_reason"`
+			IsSimulated   bool   `json:"is_simulated"`
+		}
+		b, _ := json.Marshal(evt.Payload())
+		if err := json.Unmarshal(b, &payload); err != nil {
+			return err
+		}
+		if payload.IsSimulated || strings.EqualFold(payload.Environment, "sandbox") || payload.TenantID == "" || payload.ChargeID == "" {
+			return nil
+		}
+		title := "Falha de pagamento recebida"
+		body := fmt.Sprintf("O provedor %s reportou falha na cobrança %s.", payload.Provider, payload.ChargeID)
+		if r := strings.TrimSpace(payload.FailureReason); r != "" {
+			body += " Motivo: " + r
+		}
+		link := "/financeiro/cobrancas?charge=" + url.QueryEscape(payload.ChargeID)
+		for _, member := range c.resolveFinanceOpsMembers(ctx, payload.TenantID) {
+			dedupID := events.DeriveNotificationID(evt.EventID(), member.AccountID, "payment_failed_ops", payload.ChargeID)
+			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, member.AccountID,
+				notification.InAppTypeSystem, notification.PriorityImportant, title, body, link,
+				map[string]interface{}{"tenant_id": payload.TenantID, "charge_id": payload.ChargeID, "provider": payload.Provider})
+			if c.emailNotifier != nil && member.Email != "" {
+				_, _ = c.emailNotifier.Notify(ctx, NotifyOptions{
+					Category:     CategoryFinanceOpsAlert,
+					TenantID:     payload.TenantID,
+					UserID:       member.AccountID,
+					Recipient:    member.Email,
+					Subject:      title,
+					BodyHTML:     c.emailNotifier.BuildEmail(title, html.EscapeString(body), "Abrir cobrança", c.emailNotifier.FrontendLink(link), "Alerta operacional financeiro."),
+					EventID:      evt.EventID(),
+					SkipIfOnline: true,
+				})
+			}
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+
+	// payment.refunded_review_required → urgent finance ops alert (no broadcast to all members).
+	if err := c.eventBus.SubscribeWithQueue("comm_payment_refunded_review", "payment.refunded_review_required", func(ctx context.Context, evt events.Event) error {
+		var payload struct {
+			ChargeID      string `json:"charge_id"`
+			TenantID      string `json:"tenant_id"`
+			Provider      string `json:"provider"`
+			Environment   string `json:"environment"`
+			RefundedCents int64  `json:"refunded_cents"`
+			IsPartial     bool   `json:"is_partial"`
+			IsSimulated   bool   `json:"is_simulated"`
+		}
+		b, _ := json.Marshal(evt.Payload())
+		if err := json.Unmarshal(b, &payload); err != nil {
+			return err
+		}
+		if payload.IsSimulated || strings.EqualFold(payload.Environment, "sandbox") || payload.TenantID == "" || payload.ChargeID == "" {
+			return nil
+		}
+		kind := "total"
+		if payload.IsPartial {
+			kind = "parcial"
+		}
+		title := "Estorno exige revisão financeira"
+		body := fmt.Sprintf("O provedor %s registrou estorno %s de %s na cobrança %s. Revise o lançamento e avalie o estorno manual.", payload.Provider, kind, money.BRL(float64(payload.RefundedCents)/100), payload.ChargeID)
+		link := "/financeiro/cobrancas?charge=" + url.QueryEscape(payload.ChargeID)
+		for _, member := range c.resolveFinanceOpsMembers(ctx, payload.TenantID) {
+			dedupID := events.DeriveNotificationID(evt.EventID(), member.AccountID, "payment_refunded_ops", payload.ChargeID)
+			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, member.AccountID,
+				notification.InAppTypeSystem, notification.PriorityImportant, title, body, link,
+				map[string]interface{}{"tenant_id": payload.TenantID, "charge_id": payload.ChargeID, "provider": payload.Provider, "refunded_cents": payload.RefundedCents, "is_partial": payload.IsPartial})
+			if c.emailNotifier != nil && member.Email != "" {
+				_, _ = c.emailNotifier.Notify(ctx, NotifyOptions{
+					Category:     CategoryFinanceOpsAlert,
+					TenantID:     payload.TenantID,
+					UserID:       member.AccountID,
+					Recipient:    member.Email,
+					Subject:      title,
+					BodyHTML:     c.emailNotifier.BuildEmail(title, html.EscapeString(body), "Revisar cobrança", c.emailNotifier.FrontendLink(link), "Alerta crítico operacional financeiro."),
+					EventID:      evt.EventID(),
+					SkipIfOnline: false,
+					Force:        true,
+				})
+			}
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	return nil
 }
 
 type LeadSupervisorRequiredEvent struct {

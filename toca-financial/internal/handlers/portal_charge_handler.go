@@ -1,14 +1,21 @@
 package handlers
 
 import (
+	"errors"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/audit"
+	"github.com/oginoino/toca/pkg/clients"
+	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/pagination"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
+	gc "github.com/oginoino/toca/toca-financial/internal/domain/gatewayconfig"
 	repository "github.com/oginoino/toca/toca-financial/internal/repositories"
 	service "github.com/oginoino/toca/toca-financial/internal/services"
 )
@@ -32,12 +39,71 @@ import (
 type PortalChargeHandler struct {
 	chargeService *service.ChargeService
 	crossRepo     repository.CrossTenantRepository
+	dealClient    *clients.DealClient
+	crmClient     *clients.CrmClient
+	tenantCompany tenantCompanyLookup
+	gatewayRepo   *repository.PaymentGatewayRepository
 }
 
 func NewPortalChargeHandler(chargeService *service.ChargeService, crossRepo repository.CrossTenantRepository) *PortalChargeHandler {
 	return &PortalChargeHandler{
 		chargeService: chargeService,
 		crossRepo:     crossRepo,
+	}
+}
+
+func (h *PortalChargeHandler) SetDealClient(c *clients.DealClient) {
+	h.dealClient = c
+}
+
+func (h *PortalChargeHandler) SetCrmClient(c *clients.CrmClient) {
+	h.crmClient = c
+}
+
+func (h *PortalChargeHandler) WithTenantCompanyLookup(lookup tenantCompanyLookup) *PortalChargeHandler {
+	h.tenantCompany = lookup
+	return h
+}
+
+func (h *PortalChargeHandler) WithGatewayRepo(repo *repository.PaymentGatewayRepository) *PortalChargeHandler {
+	h.gatewayRepo = repo
+	return h
+}
+
+func (h *PortalChargeHandler) enrichPortalDTOs(c *gin.Context, dtos []*PortalChargeDTO) {
+	if len(dtos) == 0 {
+		return
+	}
+	agencyByTenant := make(map[string]string)
+	methodsByTenant := make(map[string][]string)
+	for _, dto := range dtos {
+		if dto == nil || dto.TenantID == "" {
+			continue
+		}
+		if _, seen := agencyByTenant[dto.TenantID]; !seen {
+			if h.tenantCompany != nil {
+				if name, err := h.tenantCompany.CompanyName(c.Request.Context(), dto.TenantID); err == nil {
+					agencyByTenant[dto.TenantID] = strings.TrimSpace(name)
+				} else {
+					agencyByTenant[dto.TenantID] = ""
+				}
+			} else {
+				agencyByTenant[dto.TenantID] = ""
+			}
+		}
+		if _, seen := methodsByTenant[dto.TenantID]; !seen {
+			if h.gatewayRepo != nil {
+				if cfg, err := h.gatewayRepo.GetDefault(c.Request.Context(), dto.TenantID, gc.EnvProduction); err == nil && cfg != nil {
+					methodsByTenant[dto.TenantID] = cfg.EnabledMethods
+				} else {
+					methodsByTenant[dto.TenantID] = nil
+				}
+			} else {
+				methodsByTenant[dto.TenantID] = nil
+			}
+		}
+		dto.AgencyName = agencyByTenant[dto.TenantID]
+		dto.EnabledMethods = methodsByTenant[dto.TenantID]
 	}
 }
 
@@ -90,8 +156,10 @@ func (h *PortalChargeHandler) ListMine(c *gin.Context) {
 			respondInternalError(c, err)
 			return
 		}
+		dtos := toPortalChargeDTOs(charges)
+		h.enrichPortalDTOs(c, dtos)
 		response.Paginated(c, "Charges retrieved successfully",
-			toPortalChargeDTOs(charges), page, int(limit), total)
+			dtos, page, int(limit), total)
 		return
 	}
 
@@ -132,7 +200,9 @@ func (h *PortalChargeHandler) ListMine(c *gin.Context) {
 		all = all[offset:end]
 	}
 
-	response.Paginated(c, "Charges retrieved successfully", toPortalChargeDTOs(all), page, int(limit), total)
+	dtos := toPortalChargeDTOs(all)
+	h.enrichPortalDTOs(c, dtos)
+	response.Paginated(c, "Charges retrieved successfully", dtos, page, int(limit), total)
 }
 
 // GetMine handles GET /api/v1/client-portal/charges/:id.
@@ -156,20 +226,22 @@ func (h *PortalChargeHandler) GetMine(c *gin.Context) {
 	if ch == nil {
 		return
 	}
-	response.Success(c, "Charge retrieved successfully", toPortalChargeDTO(ch))
+	dto := toPortalChargeDTO(ch)
+	h.enrichPortalDTOs(c, []*PortalChargeDTO{dto})
+	response.Success(c, "Charge retrieved successfully", dto)
 }
 
 // canOwnerAccessCharge: true se algum leadID do caller aparece em
-// lead_id ou owner_id da charge. Função pura para facilitar testes.
+// lead_id, tenant_party_id ou owner_id da charge. Função pura para facilitar testes.
 func canOwnerAccessCharge(ch *charge.Charge, accountLeadIDs []string) bool {
-	if ch == nil {
+	if ch == nil || ch.IsSandbox {
 		return false
 	}
 	for _, id := range accountLeadIDs {
 		if id == "" {
 			continue
 		}
-		if ch.LeadID == id || ch.OwnerID == id {
+		if ch.LeadID == id || ch.TenantPartyID == id || ch.OwnerID == id {
 			return true
 		}
 	}
@@ -215,16 +287,18 @@ func (h *PortalChargeHandler) GetReceiptMine(c *gin.Context) {
 	}
 	id := c.Param("id")
 	var (
-		ch      *charge.Charge
-		isOwner bool
+		ch       *charge.Charge
+		tenantID string
+		isOwner  bool
 	)
 	for _, sc := range scopes {
 		candidate, err := h.chargeService.GetByID(c.Request.Context(), sc.TenantID, id)
-		if err != nil || candidate == nil {
+		if err != nil || candidate == nil || candidate.IsSandbox {
 			continue
 		}
 		if canOwnerAccessCharge(candidate, sc.LeadIDs) {
 			ch = candidate
+			tenantID = sc.TenantID
 			isOwner = ch.OwnerID != "" && slices.Contains(sc.LeadIDs, ch.OwnerID)
 			break
 		}
@@ -237,16 +311,86 @@ func (h *PortalChargeHandler) GetReceiptMine(c *gin.Context) {
 		response.ValidationError(c, "only paid or partially paid charges have a receipt")
 		return
 	}
-	pdf, err := service.RenderChargeReceiptPDF(service.ChargeReceiptContext{
+	rctx := service.ChargeReceiptContext{
 		Charge:          ch,
 		HideAgencySplit: !isOwner,
-	})
+	}
+	if h.tenantCompany != nil && tenantID != "" {
+		if org, err := h.tenantCompany.CompanyName(c.Request.Context(), tenantID); err == nil {
+			rctx.OrgName = strings.TrimSpace(org)
+		}
+	}
+	if h.dealClient != nil && ch.ContractID != "" && tenantID != "" {
+		if cdto, err := h.dealClient.GetContract(c.Request.Context(), tenantID, ch.ContractID); err == nil && cdto != nil {
+			rctx.PropertyTitle = cdto.PropertyTitle
+			if rctx.PayerName == "" {
+				rctx.PayerName = cdto.Client
+			}
+		}
+	}
+	if h.crmClient != nil && tenantID != "" {
+		payerID := ch.TenantPartyID
+		if payerID == "" {
+			payerID = ch.LeadID
+		}
+		if payerID != "" {
+			if payer, err := h.crmClient.GetLead(c.Request.Context(), tenantID, payerID); err == nil && payer != nil {
+				rctx.PayerName = payer.Name
+				rctx.PayerDocument = payer.Documentation
+			}
+		}
+		if ch.OwnerID != "" {
+			if owner, err := h.crmClient.GetLead(c.Request.Context(), tenantID, ch.OwnerID); err == nil && owner != nil {
+				rctx.OwnerName = owner.Name
+				rctx.OwnerDocument = owner.Documentation
+			}
+		}
+	}
+	pdf, err := service.RenderChargeReceiptPDF(rctx)
 	if err != nil {
 		respondInternalError(c, err)
 		return
 	}
 	c.Header("Content-Disposition", "inline; filename=\"recibo-"+ch.ID+".pdf\"")
 	c.Data(200, "application/pdf", pdf)
+}
+
+// RequestLink handles POST /api/v1/client-portal/charges/:id/request-link.
+// Persists a rate-limited reissue request so agency staff can emit a fresh
+// payment link without letting clients directly invoke PSP write APIs.
+func (h *PortalChargeHandler) RequestLink(c *gin.Context) {
+	ch := h.resolveChargeForPortal(c, 401)
+	if ch == nil {
+		return
+	}
+	actorID, _ := pkgcontext.GetAccountID(c.Request.Context())
+	reqAt, already, err := h.chargeService.RequestPaymentLinkReissue(c.Request.Context(), ch.TenantID, ch.ID, actorID, time.Now().UTC())
+	if err != nil {
+		if errors.Is(err, charge.ErrNotFound) {
+			response.NotFound(c, "charge not found")
+			return
+		}
+		if errors.Is(err, charge.ErrConcurrentModification) {
+			response.ErrorWithCode(c, http.StatusConflict, "revision_conflict", "charge was updated concurrently; try again", nil)
+			return
+		}
+		response.ErrorWithCode(c, http.StatusConflict, "charge_closed", err.Error(), nil)
+		return
+	}
+	if !already {
+		audit.Record(c.Request.Context(), audit.Entry{
+			Action:     "charge.link_reissue_requested",
+			EntityType: "Charge",
+			EntityID:   ch.ID,
+			After:      map[string]any{"link_reissue_requested_at": reqAt},
+			Metadata:   map[string]any{"requested_by_account": actorID, "source": "client_portal"},
+		})
+	}
+	response.Success(c, "Solicitação registrada", gin.H{
+		"charge_id":                 ch.ID,
+		"link_reissue_requested_at": reqAt,
+		"already_requested":         already,
+	})
 }
 
 // strconv kept imported via go's removeUnused detection — already referenced above.

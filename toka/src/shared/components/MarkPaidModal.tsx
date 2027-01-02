@@ -2,13 +2,14 @@ import { useForm, useWatch } from "react-hook-form";
 import type { Control, UseFormSetValue } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CheckCircle2, FileCheck2 } from "lucide-react";
 import { toast } from "sonner";
-import type { Charge, MarkPaidDTO } from "../services/charge.service";
+import { chargeService, type Charge, type MarkPaidDTO } from "../services/charge.service";
 import { useProofUpload } from "../hooks/useProofUpload";
 import { useProofPolicy } from "../hooks/useProofPolicy";
 import { Form } from "../ui/form";
+import { Checkbox } from "../ui/checkbox";
 import { DateField, MoneyField, SelectField } from "../ui/fields";
 import { computeRemainingEconomicBreakdown } from "./ChargeDetailDrawer";
 import { SettlementEffects } from "./SettlementEffects";
@@ -28,6 +29,8 @@ interface MarkPaidModalProps {
   defaultAmount: number;
   /** Cobrança completa (opcional) — habilita o painel de efeitos da baixa. */
   charge?: Charge;
+  /** Tipo do contrato vinculado (ex.: SALE/RENT) para contextualizar labels quando charge.type for genérico. */
+  contractType?: string;
   /** Cobrança anterior em aberto do mesmo contrato (aviso de regime de caixa). */
   earlierOpenCharge?: Charge | null;
   onClose: () => void;
@@ -61,7 +64,7 @@ const schema = z.object({
 });
 type FormValues = z.infer<typeof schema>;
 
-export function MarkPaidModal({ chargeId, defaultAmount, charge, earlierOpenCharge, onClose, onSave }: MarkPaidModalProps) {
+export function MarkPaidModal({ chargeId, defaultAmount, charge, contractType, earlierOpenCharge, onClose, onSave }: MarkPaidModalProps) {
   const form = useForm<FormValues>({
     resolver: zodResolver(schema),
     mode: "onTouched",
@@ -75,7 +78,47 @@ export function MarkPaidModal({ chargeId, defaultAmount, charge, earlierOpenChar
   });
 
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const labels = useMemo(() => getChargeContextLabels(charge?.type), [charge?.type]);
+  const [ackManualCancel, setAckManualCancel] = useState(false);
+  const [hydratedGatewayCtx, setHydratedGatewayCtx] = useState<Charge["gateway_context"] | undefined>(charge?.gateway_context);
+  const labels = useMemo(() => getChargeContextLabels(charge?.type, contractType), [charge?.type, contractType]);
+
+  useEffect(() => {
+    if (charge?.gateway_context) {
+      setHydratedGatewayCtx(charge.gateway_context);
+      return;
+    }
+    if (!chargeId || !charge?.payment_url || typeof chargeService?.getById !== "function") {
+      setHydratedGatewayCtx(undefined);
+      return;
+    }
+    let cancelled = false;
+    Promise.resolve(chargeService.getById(chargeId))
+      .then((res) => {
+        const fresh = res?.data;
+        if (!cancelled && fresh?.gateway_context) {
+          setHydratedGatewayCtx(fresh.gateway_context);
+        }
+      })
+      .catch(() => {
+        // Non-blocking hydration fallback.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [chargeId, charge?.payment_url, charge?.gateway_context]);
+
+  const hasActiveOnlineLink = Boolean(
+    charge &&
+      !charge.is_sandbox &&
+      charge.payment_url &&
+      !charge.stale_payment_link &&
+      (!charge.payment_link_state || charge.payment_link_state === "active"),
+  );
+  const gwCtx = charge?.gateway_context ?? hydratedGatewayCtx;
+  const needsManualLinkCancelAck = Boolean(
+    hasActiveOnlineLink &&
+      (gwCtx?.auto_cancel_on_manual_pay === false || gwCtx?.supports_remote_cancel === false),
+  );
 
   // Estado e envio do comprovante vêm do hook compartilhado (N-06): o arquivo
   // enviado é reaproveitado se a gravação financeira falhar e o operador repetir.
@@ -110,15 +153,36 @@ export function MarkPaidModal({ chargeId, defaultAmount, charge, earlierOpenChar
     if (bd.parceiro > 0) effects.push({ label: labels.partnerTransfer, value: formatCurrencyBRL(bd.parceiro) });
     if (bd.tributario > 0) effects.push({ label: labels.taxWithheld, value: formatCurrencyBRL(bd.tributario) });
     if (bd.outros > 0) effects.push({ label: labels.other, value: formatCurrencyBRL(bd.outros), accent: "muted" });
+    const hasLineItems = (charge.line_items?.length ?? 0) > 0;
+    const credits: string[] = [];
+    if (bd.proprietario > 0) credits.push("Obrigação ao proprietário");
+    if (bd.corretor > 0) credits.push("Comissão a pagar");
+    if (bd.imobiliaria > 0) credits.push("Receita da imobiliária");
+    if (bd.parceiro > 0) credits.push("Repasse a parceiro");
+    if (bd.tributario > 0) credits.push("Tributos retidos");
+    if (bd.outros > 0) credits.push("Outros destinos econômicos");
+    const isPartialSettlement =
+      Number.isFinite(paidAmount) && paidAmount > 0 && paidAmount + 0.005 < bd.aReceber;
+
+    const accounting = hasLineItems
+      ? [
+          "Débito: Caixa (valor recebido).",
+          credits.length > 0
+            ? `Crédito: ${credits.join(" + ")}.`
+            : "Crédito: Contas derivadas da composição econômica da cobrança.",
+        ]
+      : [
+          "Sem composição econômica vinculada: a baixa registrará o recebimento, mas não criará lançamento automático no razão.",
+        ];
+    const impactNote = isPartialSettlement
+      ? "Baixa parcial: o saldo restante continuará em aberto e o repasse ao proprietário só é gerado na quitação integral."
+      : "A baixa distribui o valor entre os destinos econômicos. Se houver mais de um item em aberto, a alocação é proporcional ao saldo de cada um.";
+
     return {
       title: "Registrar pagamento",
       effects,
-      accounting: [
-        "Débito: Caixa (valor recebido).",
-        "Crédito: Obrigação ao proprietário + Comissão a pagar + Receita da imobiliária.",
-      ],
-      impactNote:
-        "A baixa distribui o valor entre os destinos do valor. Se houver mais de um item em aberto, a alocação é proporcional ao saldo de cada um.",
+      accounting,
+      impactNote,
     };
   }, [charge, paidAmount, labels]);
 
@@ -192,8 +256,10 @@ export function MarkPaidModal({ chargeId, defaultAmount, charge, earlierOpenChar
       submitLabel="Confirmar recebimento"
       submitIcon={<FileCheck2 className="size-4" />}
       submitting={form.formState.isSubmitting}
+      disableSubmit={needsManualLinkCancelAck && !ackManualCancel}
       submittingLabel={proof.uploading ? "Enviando comprovante…" : "Confirmando…"}
       error={submitError}
+      dirty={form.formState.isDirty || Boolean(proof.file)}
       ariaLabel="Registrar pagamento"
     >
       <Form {...form}>
@@ -235,6 +301,42 @@ export function MarkPaidModal({ chargeId, defaultAmount, charge, earlierOpenChar
             />
           </PanelSection>
 
+          {hasActiveOnlineLink && (
+            <FinancialActionNotice>
+              <div className="space-y-2">
+                {needsManualLinkCancelAck ? (
+                  <>
+                    <p className="font-bold">Atenção — link online ativo sem cancelamento automático</p>
+                    <p>
+                      Existe um link de pagamento ativo
+                      {gwCtx?.provider_display_name ? ` (${gwCtx.provider_display_name})` : ""}
+                      . Ele <strong>não será cancelado automaticamente</strong> ao confirmar esta baixa. Encerre-o manualmente no painel do provedor para evitar pagamento duplo.
+                    </p>
+                    <label
+                      htmlFor={`ack-manual-cancel-${chargeId}`}
+                      className="flex items-start gap-2 pt-1 text-foreground cursor-pointer"
+                    >
+                      <Checkbox
+                        id={`ack-manual-cancel-${chargeId}`}
+                        checked={ackManualCancel}
+                        onCheckedChange={(v) => setAckManualCancel(Boolean(v))}
+                        className="mt-0.5"
+                      />
+                      <span>Entendo o risco e vou encerrar o link no painel do provedor.</span>
+                    </label>
+                  </>
+                ) : (
+                  <p>
+                    <span className="font-bold">Link online ativo: </span>
+                    ao confirmar a quitação integral, solicitaremos automaticamente o cancelamento do link
+                    {gwCtx?.provider_display_name ? ` em ${gwCtx.provider_display_name}` : ""}
+                    . Boletos já agendados podem levar até 3 dias úteis para compensação bancária.
+                  </p>
+                )}
+              </div>
+            </FinancialActionNotice>
+          )}
+
           {earlierOpenCharge && (
             <FinancialActionNotice>
               <span className="font-bold">Ordem de competência: </span>
@@ -245,7 +347,7 @@ export function MarkPaidModal({ chargeId, defaultAmount, charge, earlierOpenChar
 
           <FinancialActionNotice>
             <span className="font-bold">Atenção: </span>
-            com comprovante, observação ou data, o registro grava evidência no audit trail (operador + comprovante +
+            com comprovante, observação ou data, o registro grava evidência na trilha de auditoria (operador + comprovante +
             data do pagamento).
           </FinancialActionNotice>
 

@@ -6,6 +6,7 @@ import (
 	"github.com/oginoino/toca/pkg/domain/valueobjects"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transfer"
+	"github.com/oginoino/toca/toca-financial/internal/providers"
 	service "github.com/oginoino/toca/toca-financial/internal/services"
 )
 
@@ -23,70 +24,169 @@ type PortalChargeLineItemDTO struct {
 // Remove payments.allocations, reminders_sent, applied_event_ids,
 // source_event_id, payment_external_id e payment_provider.
 type PortalChargeDTO struct {
-	ID               string                    `json:"id"`
-	TenantID         string                    `json:"tenant_id"`
-	ContractID       string                    `json:"contract_id"`
-	DealID           string                    `json:"deal_id,omitempty"`
-	PropertyID       string                    `json:"property_id"`
-	LeadID           string                    `json:"lead_id,omitempty"`
-	OwnerID          string                    `json:"owner_id,omitempty"`
-	Type             charge.ChargeType         `json:"type"`
-	Description      string                    `json:"description"`
-	ReferenceMonth   string                    `json:"reference_month"`
-	Amount           valueobjects.Money        `json:"amount"`
-	LateFee          valueobjects.Money        `json:"late_fee"`
-	Interest         valueobjects.Money        `json:"interest"`
-	Discount         valueobjects.Money        `json:"discount"`
-	TotalAmount      valueobjects.Money        `json:"total_amount"`
-	DueDate          time.Time                 `json:"due_date"`
-	PaidAt           *time.Time                `json:"paid_at,omitempty"`
-	PaidAmount       *valueobjects.Money       `json:"paid_amount,omitempty"`
-	PaymentMethod    string                    `json:"payment_method,omitempty"`
-	PaymentURL       string                    `json:"payment_url,omitempty"`
-	PaymentExpiresAt *time.Time                `json:"payment_expires_at,omitempty"`
-	Status           charge.Status             `json:"status"`
-	LineItems        []PortalChargeLineItemDTO `json:"line_items,omitempty"`
-	CreatedAt        time.Time                 `json:"created_at"`
-	UpdatedAt        time.Time                 `json:"updated_at"`
+	ID                     string                    `json:"id"`
+	TenantID               string                    `json:"tenant_id"`
+	ContractID             string                    `json:"contract_id"`
+	DealID                 string                    `json:"deal_id,omitempty"`
+	PropertyID             string                    `json:"property_id"`
+	LeadID                 string                    `json:"lead_id,omitempty"`
+	OwnerID                string                    `json:"owner_id,omitempty"`
+	Type                   charge.ChargeType         `json:"type"`
+	Description            string                    `json:"description"`
+	ReferenceMonth         string                    `json:"reference_month"`
+	Amount                 valueobjects.Money        `json:"amount"`
+	LateFee                valueobjects.Money        `json:"late_fee"`
+	Interest               valueobjects.Money        `json:"interest"`
+	Discount               valueobjects.Money        `json:"discount"`
+	TotalAmount            valueobjects.Money        `json:"total_amount"`
+	DueDate                time.Time                 `json:"due_date"`
+	PaidAt                 *time.Time                `json:"paid_at,omitempty"`
+	PaidAmount             *valueobjects.Money       `json:"paid_amount,omitempty"`
+	RemainingAmountCents   int64                     `json:"remaining_amount_cents"`
+	PaymentMethod          string                    `json:"payment_method,omitempty"`
+	// Safe payment provenance exposed to the client portal. Internal proof_url,
+	// operator notes, recorded_by, and gateway fees remain strictly excluded.
+	PaymentSource          string                    `json:"payment_source,omitempty"`
+	PaymentProvider        string                    `json:"payment_provider,omitempty"`
+	PSPReceiptURL          string                    `json:"psp_receipt_url,omitempty"`
+	PaymentURL             string                    `json:"payment_url,omitempty"`
+	PaymentExpiresAt       *time.Time                `json:"payment_expires_at,omitempty"`
+	StalePaymentLink       bool                      `json:"stale_payment_link"`
+	PaymentLinkState       string                    `json:"payment_link_state,omitempty"`
+	EnabledMethods         []string                  `json:"enabled_methods,omitempty"`
+	AgencyName             string                    `json:"agency_name,omitempty"`
+	LinkReissueRequestedAt *time.Time                `json:"link_reissue_requested_at,omitempty"`
+	Status                 charge.Status             `json:"status"`
+	LineItems              []PortalChargeLineItemDTO `json:"line_items,omitempty"`
+	CreatedAt              time.Time                 `json:"created_at"`
+	UpdatedAt              time.Time                 `json:"updated_at"`
+}
+
+func portalRemainingCents(ch *charge.Charge) int64 {
+	if ch == nil {
+		return 0
+	}
+	switch ch.Status {
+	case charge.StatusCancelled, charge.StatusReversed, charge.StatusPaid:
+		return 0
+	}
+	total := ch.TotalAmount.Cents()
+	if total <= 0 {
+		total = ch.Amount.Cents()
+	}
+	paid := int64(0)
+	if ch.PaidAmount != nil {
+		paid = ch.PaidAmount.Cents()
+	}
+	rem := total - paid
+	if rem < 0 {
+		return 0
+	}
+	return rem
+}
+
+func portalIsLinkExpired(ch *charge.Charge, now time.Time) bool {
+	if ch == nil || ch.PaymentExpiresAt == nil || ch.PaymentExpiresAt.IsZero() {
+		return false
+	}
+	return ch.PaymentExpiresAt.Before(now)
+}
+
+func portalSanitizedPaymentLinkState(ch *charge.Charge, now time.Time) string {
+	if ch == nil || ch.IsSandbox {
+		return ""
+	}
+	switch ch.Status {
+	case charge.StatusPaid, charge.StatusCancelled, charge.StatusReversed:
+		return ""
+	}
+	if ch.StalePaymentLink || ch.PaymentLinkState == "stale" ||
+		ch.PaymentLinkState == "generating" || ch.PaymentLinkState == "cancelling" || ch.PaymentLinkState == "cancel_failed" {
+		return "updating"
+	}
+	if ch.PaymentURL != "" && portalIsLinkExpired(ch, now) {
+		return "expired"
+	}
+	if ch.PaymentURL != "" {
+		return "active"
+	}
+	return ""
+}
+
+// portalSanitizedPaymentURL hides stale, expired, sandbox, or closed-charge
+// checkout URLs server-side so stale links never reach the client browser.
+func portalSanitizedPaymentURL(ch *charge.Charge, now time.Time) string {
+	if ch == nil || ch.IsSandbox || ch.PaymentURL == "" {
+		return ""
+	}
+	switch ch.Status {
+	case charge.StatusPaid, charge.StatusCancelled, charge.StatusReversed:
+		return ""
+	}
+	if ch.StalePaymentLink {
+		return ""
+	}
+	switch ch.PaymentLinkState {
+	case "stale", "generating", "cancelling", "cancel_failed":
+		return ""
+	}
+	if portalIsLinkExpired(ch, now) {
+		return ""
+	}
+	return ch.PaymentURL
 }
 
 func toPortalChargeDTO(ch *charge.Charge) *PortalChargeDTO {
 	if ch == nil {
 		return nil
 	}
+	now := time.Now().UTC()
 	dto := &PortalChargeDTO{
-		ID:               ch.ID,
-		TenantID:         ch.TenantID,
-		ContractID:       ch.ContractID,
-		DealID:           ch.DealID,
-		PropertyID:       ch.PropertyID,
-		LeadID:           ch.LeadID,
-		OwnerID:          ch.OwnerID,
-		Type:             ch.Type,
-		Description:      ch.Description,
-		ReferenceMonth:   ch.ReferenceMonth,
-		Amount:           ch.Amount,
-		LateFee:          ch.LateFee,
-		Interest:         ch.Interest,
-		Discount:         ch.Discount,
-		TotalAmount:      ch.TotalAmount,
-		DueDate:          ch.DueDate,
-		PaidAt:           ch.PaidAt,
-		PaidAmount:       ch.PaidAmount,
-		PaymentMethod:    ch.PaymentMethod,
-		PaymentURL:       ch.PaymentURL,
-		PaymentExpiresAt: ch.PaymentExpiresAt,
-		Status:           ch.Status,
-		CreatedAt:        ch.CreatedAt,
-		UpdatedAt:        ch.UpdatedAt,
+		ID:                     ch.ID,
+		TenantID:               ch.TenantID,
+		ContractID:             ch.ContractID,
+		DealID:                 ch.DealID,
+		PropertyID:             ch.PropertyID,
+		LeadID:                 ch.LeadID,
+		OwnerID:                ch.OwnerID,
+		Type:                   ch.Type,
+		Description:            ch.Description,
+		ReferenceMonth:         ch.ReferenceMonth,
+		Amount:                 ch.Amount,
+		LateFee:                ch.LateFee,
+		Interest:               ch.Interest,
+		Discount:               ch.Discount,
+		TotalAmount:            ch.TotalAmount,
+		DueDate:                ch.DueDate,
+		PaidAt:                 ch.PaidAt,
+		PaidAmount:             ch.PaidAmount,
+		RemainingAmountCents:   portalRemainingCents(ch),
+		PaymentMethod:          ch.PaymentMethod,
+		PaymentSource:          portalPaymentSource(ch),
+		PaymentProvider:        portalPaymentProviderLabel(ch),
+		PSPReceiptURL:          portalPSPReceiptURL(ch),
+		PaymentURL:             portalSanitizedPaymentURL(ch, now),
+		PaymentExpiresAt:       ch.PaymentExpiresAt,
+		StalePaymentLink:       ch.StalePaymentLink || ch.PaymentLinkState == "stale",
+		PaymentLinkState:       portalSanitizedPaymentLinkState(ch, now),
+		LinkReissueRequestedAt: ch.LinkReissueRequestedAt,
+		Status:                 ch.Status,
+		CreatedAt:              ch.CreatedAt,
+		UpdatedAt:              ch.UpdatedAt,
 	}
 	if len(ch.LineItems) > 0 {
 		dto.LineItems = make([]PortalChargeLineItemDTO, 0, len(ch.LineItems))
+		var hiddenAdminCents int64
+		rentalBaseIdx := -1
 		for _, item := range ch.LineItems {
-			// Oculta a linha interna de taxa de administração da composição de
-			// cobrança do portal para não expor o split privado imobiliária/dono.
+			// Oculta a linha interna de taxa de administração e recompõe no valor
+			// bruto do aluguel para que Σ line_items feche com dto.Amount.
 			if item.SourceType == "rental_bundled_item" && item.SourceID == "admin_fee" {
+				hiddenAdminCents += item.AmountCents
 				continue
+			}
+			if item.SourceType == "rental_base" {
+				rentalBaseIdx = len(dto.LineItems)
 			}
 			dto.LineItems = append(dto.LineItems, PortalChargeLineItemDTO{
 				ID:          item.ID,
@@ -95,8 +195,70 @@ func toPortalChargeDTO(ch *charge.Charge) *PortalChargeDTO {
 				SourceType:  item.SourceType,
 			})
 		}
+		if hiddenAdminCents > 0 && rentalBaseIdx >= 0 {
+			dto.LineItems[rentalBaseIdx].AmountCents += hiddenAdminCents
+			dto.LineItems[rentalBaseIdx].Description = "Aluguel"
+		}
 	}
 	return dto
+}
+
+func portalPaymentSource(ch *charge.Charge) string {
+	if ch == nil || len(ch.Payments) == 0 {
+		return ""
+	}
+	for i := len(ch.Payments) - 1; i >= 0; i-- {
+		if ch.Payments[i].Source != "" {
+			return ch.Payments[i].Source
+		}
+	}
+	return ""
+}
+
+func portalPaymentProviderLabel(ch *charge.Charge) string {
+	if ch == nil || ch.IsSandbox {
+		return ""
+	}
+	raw := ""
+	for i := len(ch.Payments) - 1; i >= 0; i-- {
+		if ch.Payments[i].Source == "gateway" && ch.Payments[i].Provider != "" {
+			raw = ch.Payments[i].Provider
+			break
+		}
+	}
+	if raw == "" {
+		return ""
+	}
+	return friendlyGatewayProviderName(raw)
+}
+
+func friendlyGatewayProviderName(raw string) string {
+	switch raw {
+	case "asaas":
+		return "Asaas"
+	case "stripe":
+		return "Stripe"
+	case "mercadopago":
+		return "Mercado Pago"
+	case "pagarme":
+		return "Pagar.me"
+	case "abacatepay":
+		return "AbacatePay"
+	default:
+		return ""
+	}
+}
+
+func portalPSPReceiptURL(ch *charge.Charge) string {
+	if ch == nil || ch.IsSandbox {
+		return ""
+	}
+	for i := len(ch.Payments) - 1; i >= 0; i-- {
+		if u := providers.SafeHTTPSReceiptURL(ch.Payments[i].PSPReceiptURL); u != "" {
+			return u
+		}
+	}
+	return ""
 }
 
 func toPortalChargeDTOs(items []*charge.Charge) []*PortalChargeDTO {
@@ -131,6 +293,8 @@ type PortalTransferDTO struct {
 	ContractID            string                      `json:"contract_id"`
 	OwnerID               string                      `json:"owner_id"`
 	PropertyID            string                      `json:"property_id"`
+	PropertyTitle         string                      `json:"property_title,omitempty"`
+	AgencyName            string                      `json:"agency_name,omitempty"`
 	ReferenceMonth        string                      `json:"reference_month"`
 	SettlementType        string                      `json:"settlement_type,omitempty"`
 	GrossRent             float64                     `json:"gross_rent"`

@@ -44,10 +44,14 @@ export interface FinancialConfirmOptions {
 
 export interface UseFinancialModals {
   state: FinancialModalState;
+  /** Drawer que permanece montado por trás de um modal/diálogo sobreposto. */
+  backgroundDrawer: FinancialModalState | null;
   /** Abre um estado de modal arbitrário (avançado). */
   open: (state: FinancialModalState) => void;
-  /** Fecha qualquer modal aberto. */
+  /** Fecha o modal/overlay atual, restaurando o drawer de fundo se houver. */
   close: () => void;
+  /** Fecha tudo (overlay e drawer de fundo). */
+  closeAll: () => void;
 
   openTransaction: (transaction: Transaction) => void;
   openReceipt: (chargeId: string) => void;
@@ -67,38 +71,79 @@ export interface UseFinancialModals {
   closeConfirm: () => void;
 }
 
+function isDrawerState(s: FinancialModalState): boolean {
+  return s.modal === "chargeDetail" || s.modal === "transaction";
+}
+
 export function useFinancialModals(): UseFinancialModals {
-  const [state, setState] = useState<FinancialModalState>(FINANCIAL_MODAL_IDLE);
+  const [modalSlice, setModalSlice] = useState<{
+    state: FinancialModalState;
+    backgroundDrawer: FinancialModalState | null;
+  }>({ state: FINANCIAL_MODAL_IDLE, backgroundDrawer: null });
   const [confirm, setConfirm] = useState<FinancialConfirmOptions | null>(null);
 
-  const open = useCallback((next: FinancialModalState) => setState(next), []);
-  const close = useCallback(() => setState(FINANCIAL_MODAL_IDLE), []);
+  const openOverlay = useCallback((next: FinancialModalState) => {
+    setModalSlice((curr) => ({
+      state: next,
+      backgroundDrawer: isDrawerState(curr.state) ? curr.state : curr.backgroundDrawer,
+    }));
+  }, []);
 
-  const openTransaction = useCallback((transaction: Transaction) => setState({ modal: "transaction", transaction }), []);
-  const openReceipt = useCallback((chargeId: string) => setState({ modal: "receipt", chargeId }), []);
-  const openChargeDetail = useCallback((chargeId: string) => setState({ modal: "chargeDetail", chargeId }), []);
-  const openEditCharge = useCallback((chargeId: string) => setState({ modal: "editCharge", chargeId }), []);
-  const openCancelCharge = useCallback((chargeId: string) => setState({ modal: "cancelCharge", chargeId }), []);
+  const open = useCallback((next: FinancialModalState) => {
+    if (isDrawerState(next)) {
+      setModalSlice({ state: next, backgroundDrawer: null });
+      return;
+    }
+    openOverlay(next);
+  }, [openOverlay]);
+
+  const close = useCallback(() => {
+    setModalSlice((curr) => ({
+      state: curr.backgroundDrawer ?? FINANCIAL_MODAL_IDLE,
+      backgroundDrawer: null,
+    }));
+  }, []);
+
+  const closeAll = useCallback(() => {
+    setModalSlice({ state: FINANCIAL_MODAL_IDLE, backgroundDrawer: null });
+  }, []);
+
+  const openTransaction = useCallback((transaction: Transaction) => {
+    setModalSlice({ state: { modal: "transaction", transaction }, backgroundDrawer: null });
+  }, []);
+  const openReceipt = useCallback((chargeId: string) => openOverlay({ modal: "receipt", chargeId }), [openOverlay]);
+  const openChargeDetail = useCallback((chargeId: string) => {
+    setModalSlice({ state: { modal: "chargeDetail", chargeId }, backgroundDrawer: null });
+  }, []);
+  const openEditCharge = useCallback((chargeId: string) => openOverlay({ modal: "editCharge", chargeId }), [openOverlay]);
+  const openCancelCharge = useCallback((chargeId: string) => openOverlay({ modal: "cancelCharge", chargeId }), [openOverlay]);
   const openMarkPaid = useCallback(
-    (chargeId: string, defaultAmount: number, charge?: Charge) => setState({ modal: "markPaid", chargeId, defaultAmount, charge }),
-    [],
+    (chargeId: string, defaultAmount: number, charge?: Charge) => openOverlay({ modal: "markPaid", chargeId, defaultAmount, charge }),
+    [openOverlay],
   );
-  const openNovaCobranca = useCallback(() => setState({ modal: "novaCobranca" }), []);
-  const openProcessRepasse = useCallback((transferId: string, transfer: OwnerTransfer) => setState({ modal: "processRepasse", transferId, transfer }), []);
-  const openEditTransaction = useCallback((tx: Transaction, mode: EditTxMode) => setState({ modal: "editTransaction", tx, mode }), []);
-  const openExport = useCallback((config: ExportConfig) => setState({ modal: "export", config }), []);
-  const openAudit = useCallback((entityId: string, label: string) => setState({ modal: "audit", entityId, label }), []);
+  const openNovaCobranca = useCallback(() => openOverlay({ modal: "novaCobranca" }), [openOverlay]);
+  const openProcessRepasse = useCallback(
+    (transferId: string, transfer: OwnerTransfer) => openOverlay({ modal: "processRepasse", transferId, transfer }),
+    [openOverlay],
+  );
+  const openEditTransaction = useCallback(
+    (tx: Transaction, mode: EditTxMode) => openOverlay({ modal: "editTransaction", tx, mode }),
+    [openOverlay],
+  );
+  const openExport = useCallback((config: ExportConfig) => openOverlay({ modal: "export", config }), [openOverlay]);
+  const openAudit = useCallback((entityId: string, label: string) => openOverlay({ modal: "audit", entityId, label }), [openOverlay]);
 
   const openConfirm = useCallback((options: FinancialConfirmOptions) => setConfirm(options), []);
   const closeConfirm = useCallback(() => setConfirm(null), []);
 
+  const { state, backgroundDrawer } = modalSlice;
   return useMemo(() => ({
-    state, open, close,
+    state, backgroundDrawer, open, close, closeAll,
     openTransaction, openReceipt, openChargeDetail, openEditCharge, openCancelCharge,
     openMarkPaid, openNovaCobranca, openProcessRepasse, openEditTransaction, openExport, openAudit,
     confirm, openConfirm, closeConfirm,
   }), [
-    state, open, close,
+    state, backgroundDrawer, open, close, closeAll,
     openTransaction, openReceipt, openChargeDetail, openEditCharge, openCancelCharge,
     openMarkPaid, openNovaCobranca, openProcessRepasse, openEditTransaction, openExport, openAudit,
     confirm, openConfirm, closeConfirm,

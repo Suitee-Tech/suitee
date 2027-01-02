@@ -115,6 +115,10 @@ var PermissionCatalog = []PermissionDef{
 	// anularia a segregação de funções que o achado pede. O tenant pode
 	// customizar na matriz.
 	{ID: "finance:approve_adjustment", Label: "Aprovar Ajustes de Valor", Module: "Financeiro", DefaultRoles: map[string]bool{"admin": true}},
+	// Configuração de gateway de pagamento por imobiliária (chaves de API,
+	// segredo de webhook, ativação em produção e rotação). Default SÓ admin:
+	// trocar a conta recebedora altera diretamente o destino do dinheiro.
+	{ID: "finance:manage_gateway", Label: "Gerenciar Gateway de Pagamento", Module: "Financeiro", DefaultRoles: map[string]bool{"admin": true}},
 
 	{ID: "charges:read", Label: "Visualizar Cobranças", Module: "Cobranças", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "financeiro": true, "operacoes": true}},
 	// P1/A7: `operacoes` entra por alinhamento à matriz (docs/features/ROLES-MATRIX.md,

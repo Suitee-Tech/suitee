@@ -176,7 +176,7 @@ describe("RepassesSection", () => {
     const options = confirmOptions as unknown as FinanceConfirmOptions;
     expect(options.title).toBe("Concluir repasse sem saldo");
     expect(options.description).toMatch(/nenhuma movimentação de caixa/i);
-    expect(options.description).toMatch(/não pode ser desfeita/i);
+    expect(options.description).toMatch(/reaberto automaticamente/i);
     expect(closeConfirm).not.toHaveBeenCalled();
     expect(processTransfer).not.toHaveBeenCalled();
 

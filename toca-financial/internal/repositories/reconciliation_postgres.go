@@ -111,15 +111,19 @@ func (r *reconciliationPostgresRepository) findDuplicates(ctx context.Context, t
 	}
 
 	for _, t := range tables {
+		extraFilter := ""
+		if t.name == "financial.charges" {
+			extraFilter = "\n\t\t\t  AND is_sandbox = false"
+		}
 		query := fmt.Sprintf(`
 			SELECT (metadata->>'source_event_id'), COUNT(1)
 			FROM %s
 			WHERE tenant_id = $1
-			  AND deleted_at IS NULL
+			  AND deleted_at IS NULL%s
 			  AND (metadata->>'source_event_id') IS NOT NULL
 			GROUP BY (metadata->>'source_event_id')
 			HAVING COUNT(1) > 1
-			LIMIT 100`, t.name)
+			LIMIT 100`, t.name, extraFilter)
 
 		rows, err := r.db.QueryContext(ctx, query, tenantID)
 		if err != nil {
@@ -455,9 +459,14 @@ func chargePaymentConsistencyFindings(s chargePaymentState) []report.Reconciliat
 
 	paid := s.effectivePaidCents()
 	switch strings.ToUpper(strings.TrimSpace(s.Status)) {
-	case "PAID", "REVERSED":
+	case "PAID":
 		if paid != s.TotalCents {
 			add("Status fechado sem pagamento integral",
+				fmt.Sprintf("status=%s total_cents=%d paid_cents=%d", s.Status, s.TotalCents, paid))
+		}
+	case "REVERSED":
+		if paid <= 0 || paid > s.TotalCents {
+			add("Status REVERSED incompatível com o valor pago original",
 				fmt.Sprintf("status=%s total_cents=%d paid_cents=%d", s.Status, s.TotalCents, paid))
 		}
 	case "PARTIALLY_PAID":
@@ -493,7 +502,7 @@ func (r *reconciliationPostgresRepository) findChargePaymentIssues(ctx context.C
 			         WHERE COALESCE(NULLIF(payment->>'amount_cents', '')::bigint, 0) <= 0
 			       ) AS has_non_positive_payment
 			FROM financial.charges c
-			WHERE c.tenant_id = $1 AND c.deleted_at IS NULL
+			WHERE c.tenant_id = $1 AND c.deleted_at IS NULL AND c.is_sandbox = false
 		)
 		SELECT id, status, total_cents, legacy_paid_cents, payments_sum_cents,
 		       effective_paid_cents, payment_count, has_legacy_paid_amount,
@@ -502,7 +511,8 @@ func (r *reconciliationPostgresRepository) findChargePaymentIssues(ctx context.C
 		WHERE total_cents <= 0
 		   OR has_non_positive_payment
 		   OR (payment_count > 0 AND (NOT has_legacy_paid_amount OR legacy_paid_cents <> payments_sum_cents))
-		   OR (status IN ('PAID', 'REVERSED') AND effective_paid_cents <> total_cents)
+		   OR (status = 'PAID' AND effective_paid_cents <> total_cents)
+		   OR (status = 'REVERSED' AND (effective_paid_cents <= 0 OR effective_paid_cents > total_cents))
 		   OR (status = 'PARTIALLY_PAID' AND
 		       (effective_paid_cents <= 0 OR effective_paid_cents >= total_cents))
 		   OR (status IN ('PENDING', 'OVERDUE', 'CANCELLED') AND
@@ -577,7 +587,7 @@ func transactionConsistencyFindings(s transactionReversalState) []report.Reconci
 	}
 	txType := strings.ToLower(strings.TrimSpace(s.Type))
 	status := strings.ToUpper(strings.TrimSpace(s.Status))
-	knownStatus := status == "PENDING" || status == "PAID" || status == "OVERDUE" || status == "REVERSED"
+	knownStatus := status == "PENDING" || status == "PAID" || status == "OVERDUE" || status == "REVERSED" || status == "CANCELLED"
 	if !knownStatus {
 		add("consistency", "Status de Transaction desconhecido", fmt.Sprintf("status=%s", s.Status))
 	}
@@ -639,7 +649,7 @@ func (r *reconciliationPostgresRepository) findTransactionIssues(ctx context.Con
 		    ` + canonicalTransactionTypeSQL("t") + ` = 'estorno'
 		    OR ROUND(COALESCE(NULLIF(t.metadata->>'value', '')::numeric, 0) * 100)::bigint <= 0
 		    OR ` + canonicalTransactionTypeSQL("t") + ` NOT IN ('receita', 'despesa', 'repasse', 'comissao')
-		    OR ` + canonicalFinancialStatusSQL("t") + ` NOT IN ('PENDING', 'PAID', 'OVERDUE', 'REVERSED')
+		    OR ` + canonicalFinancialStatusSQL("t") + ` NOT IN ('PENDING', 'PAID', 'OVERDUE', 'REVERSED', 'CANCELLED')
 		  )
 		ORDER BY t.id
 		LIMIT 100`

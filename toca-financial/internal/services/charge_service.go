@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -98,9 +99,36 @@ type chargeTransactionalOutbox interface {
 
 type chargePaymentTxRunner func(ctx context.Context, work func(context.Context) error) error
 
+// GatewaySettlement carries fee/settlement policy metadata from a verified
+// payment webhook so charge columns are updated atomically with the payment.
+type GatewaySettlement struct {
+	FeeCents           int64
+	AmountCents        int64
+	SettlementPolicy   string
+	FeeBearer          string
+	Provider           string
+	ExternalID         string
+	ExternalEventID    string
+	ReceiptURL         string
+	PSPSessionID       string
+	PSPPaymentIntentID string
+	PSPOrderID         string
+	PSPChargeID        string
+}
+
+// ManualPaymentEvidence carries operator-supplied evidence saved directly on
+// the Charge.Payments entry (JSONB) alongside the complementary audit log.
+type ManualPaymentEvidence struct {
+	ProofURL   string
+	Note       string
+	RecordedBy string
+}
+
 type chargePaymentMutation struct {
-	changed      bool
-	beforeStatus charge.Status
+	changed        bool
+	beforeStatus   charge.Status
+	settlement     *GatewaySettlement
+	manualEvidence *ManualPaymentEvidence
 }
 
 type ChargeService struct {
@@ -143,7 +171,10 @@ type ChargeService struct {
 	// paymentProvider (P1-05) gera links de cobrança (Pix/boleto) em
 	// provedor externo. Nil = endpoint de link responde "não configurado";
 	// o router injeta o sandbox conforme PAYMENT_PROVIDER.
-	paymentProvider providers.PaymentProvider
+	paymentProvider      providers.PaymentProvider
+	gatewayResolver      *providers.GatewayResolver
+	pendingActions       PendingActionsEnqueuer
+	webhookPublicBaseURL string
 }
 
 // WithPaymentProvider injeta o provedor de pagamentos (P1-05). Encadeável.
@@ -152,19 +183,172 @@ func (s *ChargeService) WithPaymentProvider(p providers.PaymentProvider) *Charge
 	return s
 }
 
+// WithGatewayResolver wires dynamic per-tenant payment gateway resolution.
+func (s *ChargeService) WithGatewayResolver(r *providers.GatewayResolver) *ChargeService {
+	s.gatewayResolver = r
+	return s
+}
+
+// WithPendingActions wires durable async cancellation enqueueing on charge cancel.
+func (s *ChargeService) WithPendingActions(p PendingActionsEnqueuer) *ChargeService {
+	s.pendingActions = p
+	return s
+}
+
+// WithWebhookPublicBaseURL sets the public base URL used for dynamic provider notification URLs.
+func (s *ChargeService) WithWebhookPublicBaseURL(base string) *ChargeService {
+	s.webhookPublicBaseURL = strings.TrimRight(strings.TrimSpace(base), "/")
+	return s
+}
+
 // ErrPaymentProviderNotConfigured marca o ambiente sem provedor de
 // pagamentos — o endpoint de link responde 409 com orientação de wiring.
-var ErrPaymentProviderNotConfigured = errors.New("payment provider not configured")
+var (
+	ErrPaymentProviderNotConfigured = errors.New("payment provider not configured")
+	ErrGatewayEnvironmentMismatch   = errors.New("gateway environment does not match charge sandbox flag")
+	ErrProviderCircuitOpen          = errors.New("payment gateway circuit breaker is open")
+	ErrReceiptLookupNotSupported    = errors.New("gateway does not support on-demand receipt lookup")
+	ErrReceiptNotAvailable          = errors.New("provider has not issued a receipt URL for this payment")
+)
 
-// GeneratePaymentLink cria (via provedor) o link de cobrança de uma charge
-// pendente. O link não é persistido: provedores sandbox são determinísticos
-// por cobrança e provedores reais devem gravar o link na cobrança (webhook
-// de confirmação fecha o ciclo) — este método é o ponto de costura do
-// contrato P1-05.
-func (s *ChargeService) GeneratePaymentLink(ctx context.Context, tenantID, chargeID string) (*providers.PaymentLink, error) {
-	if s.paymentProvider == nil {
-		return nil, ErrPaymentProviderNotConfigured
+// CreateSandboxCharge creates an isolated disposable charge (is_sandbox=true)
+// tagged to a specific gateway_config_id for end-to-end validation.
+func (s *ChargeService) CreateSandboxCharge(ctx context.Context, tenantID, gatewayConfigID string, amountCents int64, description string) (*charge.Charge, error) {
+	if amountCents < 100 || amountCents > 5000000 {
+		return nil, fmt.Errorf("sandbox charge amount must be between 100 and 5000000 cents: %w", charge.ErrInvalidState)
 	}
+	desc := strings.TrimSpace(description)
+	if desc == "" {
+		desc = "SBX-Cobrança de Simulação"
+	} else if !strings.HasPrefix(desc, "SBX-") {
+		desc = "SBX-" + desc
+	}
+	now := time.Now().UTC()
+	due := now.Add(72 * time.Hour)
+	c, err := charge.New("sandbox", "sandbox-payer", "sandbox-owner", "sandbox-property", tenantID, charge.TypeOther, desc, now.Format("2006-01"), float64(amountCents)/100.0, due)
+	if err != nil {
+		return nil, err
+	}
+	c.IsSandbox = true
+	c.GatewayConfigID = strings.TrimSpace(gatewayConfigID)
+	c.PaymentLinkState = "none"
+	if err := s.repo.Create(ctx, c); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+// ChargeGatewayContext exposes safe provider policy metadata alongside a
+// single charge so ChargeDetailDrawer / MarkPaidModal / CancelarCobrancaDialog
+// can present accurate consequences before real-money actions.
+type ChargeGatewayContext struct {
+	Provider                string   `json:"provider,omitempty"`
+	ProviderDisplayName     string   `json:"provider_display_name,omitempty"`
+	SupportsRemoteCancel    bool     `json:"supports_remote_cancel"`
+	EnabledMethods          []string `json:"enabled_methods,omitempty"`
+	GatewayFeeBearer        string   `json:"gateway_fee_bearer,omitempty"`
+	SettlementReleasePolicy string   `json:"settlement_release_policy,omitempty"`
+	AutoCancelOnManualPay   bool     `json:"auto_cancel_on_manual_pay"`
+	AutoCancelOnEdit        bool     `json:"auto_cancel_on_edit"`
+	RequiresCustomerDoc     bool     `json:"requires_customer_doc"`
+	RequiresCustomerPhone   bool     `json:"requires_customer_phone"`
+	RequiresCustomerEmail   bool     `json:"requires_customer_email"`
+	MissingPayerFields      []string `json:"missing_payer_fields,omitempty"`
+}
+
+// PayerDataIncompleteError is returned before hitting the PSP when required
+// payer fields (CPF/CNPJ, email, phone) are missing from CRM.
+type PayerDataIncompleteError struct {
+	Provider      string
+	MissingFields []string
+}
+
+func (e *PayerDataIncompleteError) Error() string {
+	return "payer data incomplete: missing " + strings.Join(e.MissingFields, ", ")
+}
+
+// AmountBelowMinimumError is returned before calling the PSP when remaining
+// balance is below the adapter's minimum amount for the enabled methods.
+type AmountBelowMinimumError struct {
+	Provider string
+	MinCents int64
+}
+
+func (e *AmountBelowMinimumError) Error() string {
+	return fmt.Sprintf("charge amount below minimum (%d cents) for %s", e.MinCents, e.Provider)
+}
+
+func lookupProviderCaps(providerName string) (providers.ProviderCapabilities, bool) {
+	p := strings.ToLower(strings.TrimSpace(providerName))
+	for _, cap := range providers.DefaultCatalog() {
+		if cap.Provider == p {
+			return cap, true
+		}
+	}
+	return providers.ProviderCapabilities{}, false
+}
+
+// BuildChargeGatewayContext resolves non-secret gateway policy metadata for a charge.
+func (s *ChargeService) BuildChargeGatewayContext(ctx context.Context, tenantID string, c *charge.Charge) *ChargeGatewayContext {
+	if s == nil || c == nil || s.gatewayResolver == nil {
+		return nil
+	}
+	var resolved *providers.ResolvedGateway
+	if strings.TrimSpace(c.GatewayConfigID) != "" {
+		if r, err := s.gatewayResolver.ResolveByID(ctx, tenantID, c.GatewayConfigID); err == nil {
+			resolved = r
+		}
+	}
+	if resolved == nil {
+		targetEnv := "production"
+		if c.IsSandbox {
+			targetEnv = "sandbox"
+		}
+		if r, err := s.gatewayResolver.ResolveDefault(ctx, tenantID, targetEnv); err == nil {
+			resolved = r
+		}
+	}
+	if resolved == nil {
+		return nil
+	}
+	out := &ChargeGatewayContext{
+		Provider:                resolved.Provider,
+		EnabledMethods:          append([]string(nil), resolved.EnabledMethods...),
+		GatewayFeeBearer:        resolved.GatewayFeeBearer,
+		SettlementReleasePolicy: resolved.SettlementReleasePolicy,
+		AutoCancelOnManualPay:   resolved.AutoCancelOnManualPay,
+		AutoCancelOnEdit:        resolved.AutoCancelOnEdit,
+	}
+	if cap, ok := lookupProviderCaps(resolved.Provider); ok {
+		out.ProviderDisplayName = cap.DisplayName
+		out.SupportsRemoteCancel = cap.SupportsCancel
+		out.RequiresCustomerDoc = cap.RequiresCustomerDoc
+		out.RequiresCustomerPhone = cap.RequiresCustomerPhone
+		out.RequiresCustomerEmail = cap.RequiresCustomerEmail
+		if !c.IsSandbox && s.crmClient != nil && strings.TrimSpace(c.TenantPartyID) != "" {
+			if lead, lErr := s.crmClient.GetLead(ctx, tenantID, c.TenantPartyID); lErr == nil && lead != nil {
+				var missing []string
+				if cap.RequiresCustomerDoc && strings.TrimSpace(lead.Documentation) == "" {
+					missing = append(missing, "cpf_cnpj")
+				}
+				if cap.RequiresCustomerEmail && strings.TrimSpace(lead.Email) == "" {
+					missing = append(missing, "email")
+				}
+				if cap.RequiresCustomerPhone && strings.TrimSpace(lead.Phone) == "" {
+					missing = append(missing, "phone")
+				}
+				out.MissingPayerFields = missing
+			}
+		}
+	}
+	return out
+}
+
+func (s *ChargeService) GeneratePaymentLink(ctx context.Context, tenantID, chargeID string) (*providers.PaymentLink, error) {
+	return s.GeneratePaymentLinkWithOptions(ctx, tenantID, chargeID, false)
+}
+
+func (s *ChargeService) GeneratePaymentLinkWithOptions(ctx context.Context, tenantID, chargeID string, force bool) (*providers.PaymentLink, error) {
 	c, err := s.GetByID(ctx, tenantID, chargeID)
 	if err != nil {
 		return nil, err
@@ -175,48 +359,232 @@ func (s *ChargeService) GeneratePaymentLink(ctx context.Context, tenantID, charg
 	if c.Status == charge.StatusPaid {
 		return nil, errors.New("charge is already paid")
 	}
-	// Link já emitido e ainda válido é REUSADO: gerar um novo a cada abertura de
-	// tela invalidaria o link que o cliente já recebeu e poluiria o provedor.
-	if c.PaymentURL != "" && (c.PaymentExpiresAt == nil || c.PaymentExpiresAt.After(time.Now())) {
+	if c.Status == charge.StatusCancelled || c.Status == charge.StatusReversed {
+		return nil, fmt.Errorf("cannot generate payment link for %s charge", strings.ToLower(string(c.Status)))
+	}
+	if c.PaymentLinkState == "generating" || c.PaymentLinkState == "cancelling" {
+		return nil, fmt.Errorf("payment link operation already in progress (%s)", c.PaymentLinkState)
+	}
+	remainingCents := c.TotalAmount.Cents()
+	if c.PaidAmount != nil && c.PaidAmount.Cents() > 0 {
+		remainingCents -= c.PaidAmount.Cents()
+	}
+	if remainingCents <= 0 {
+		return nil, errors.New("charge has no remaining balance")
+	}
+	// Reuse valid non-stale links unless operator explicitly requested reissue (force=true)
+	// or the charge has received a partial payment (old link charges the full amount).
+	if !force && c.Status != charge.StatusPartiallyPaid && c.PaymentURL != "" && !c.StalePaymentLink && (c.PaymentExpiresAt == nil || c.PaymentExpiresAt.After(time.Now())) {
 		return &providers.PaymentLink{
-			URL:        c.PaymentURL,
-			ExternalID: c.PaymentExternalID,
-			Provider:   c.PaymentProvider,
-			ExpiresAt:  derefTime(c.PaymentExpiresAt),
+			URL:                c.PaymentURL,
+			ExternalID:         c.PaymentExternalID,
+			Provider:           c.PaymentProvider,
+			ExpiresAt:          derefTime(c.PaymentExpiresAt),
+			PSPOrderID:         c.PSPOrderID,
+			PSPChargeID:        c.PSPChargeID,
+			PSPSessionID:       c.PSPSessionID,
+			PSPPaymentIntentID: c.PSPPaymentIntentID,
 		}, nil
 	}
+	oldExternalID := strings.TrimSpace(c.PaymentExternalID)
+	oldGatewayConfigID := strings.TrimSpace(c.GatewayConfigID)
 
-	link, err := s.paymentProvider.CreatePaymentLink(ctx, providers.PaymentLinkInput{
-		TenantID:    tenantID,
-		ChargeID:    chargeID,
-		AmountCents: c.TotalAmount.Cents(),
-		DueDate:     c.DueDate,
-	})
-	if err != nil {
-		return nil, err
+	targetEnv := "production"
+	if c.IsSandbox {
+		targetEnv = "sandbox"
 	}
 
-	// Persistir é o que faz o portal ter destino: antes o link morria na resposta
-	// da emissão e a tela do cliente mostrava "pague conforme as instruções".
+	var (
+		provider        providers.PaymentProvider = s.paymentProvider
+		resolved        *providers.ResolvedGateway
+		enabledMethods  []string
+		successURL      string
+		cancelURL       string
+		gatewayConfigID string
+		breakerAllowed  bool
+		breakerSettled  bool
+		breakerGen      uint64
+	)
+	if s.gatewayResolver != nil {
+		resolved, err = s.gatewayResolver.ResolveDefault(ctx, tenantID, targetEnv)
+		if err != nil {
+			if errors.Is(err, providers.ErrGatewayNotConfigured) {
+				return nil, ErrPaymentProviderNotConfigured
+			}
+			return nil, err
+		}
+		if resolved == nil || resolved.Gateway == nil {
+			return nil, ErrPaymentProviderNotConfigured
+		}
+		if resolved.Environment != "" && !strings.EqualFold(resolved.Environment, targetEnv) {
+			return nil, ErrGatewayEnvironmentMismatch
+		}
+		if br := s.gatewayResolver.Breaker(); br != nil && resolved.ConfigID != "" {
+			if br.Allow(resolved.ConfigID) != nil {
+				return nil, ErrProviderCircuitOpen
+			}
+			breakerAllowed = true
+			breakerGen = br.Generation(resolved.ConfigID)
+			defer func() {
+				if breakerAllowed && !breakerSettled {
+					br.RecordSuccess(resolved.ConfigID)
+				}
+			}()
+		}
+		provider = resolved.Gateway
+		enabledMethods = resolved.EnabledMethods
+		successURL = resolved.SuccessURL
+		cancelURL = resolved.CancelURL
+		gatewayConfigID = resolved.ConfigID
+	}
+	if provider == nil {
+		return nil, ErrPaymentProviderNotConfigured
+	}
+
+	var notificationURL string
+	if s.webhookPublicBaseURL != "" && resolved != nil && strings.TrimSpace(resolved.WebhookKey) != "" {
+		notificationURL = strings.TrimRight(strings.TrimSpace(s.webhookPublicBaseURL), "/") + "/webhooks/payment/" + strings.TrimSpace(resolved.WebhookKey)
+	}
+
+	// Best-effort payer enrichment for PSPs requiring CPF/CNPJ/phone (Asaas, Pagar.me, AbacatePay).
+	var customerName, customerEmail, customerPhone, customerDoc string
+	if s.crmClient != nil && strings.TrimSpace(c.TenantPartyID) != "" {
+		if lead, lErr := s.crmClient.GetLead(ctx, tenantID, c.TenantPartyID); lErr == nil && lead != nil {
+			customerName = lead.Name
+			customerEmail = lead.Email
+			customerPhone = lead.Phone
+			customerDoc = lead.Documentation
+		}
+	}
+
+	// Pre-validate payer data and minimum amount for real PSPs before hitting the wire.
+	if !c.IsSandbox && resolved != nil {
+		if cap, ok := lookupProviderCaps(resolved.Provider); ok && resolved.Provider != "sandbox" && resolved.Provider != "generic" {
+			if s.crmClient != nil {
+				var missing []string
+				if cap.RequiresCustomerDoc && strings.TrimSpace(customerDoc) == "" {
+					missing = append(missing, "cpf_cnpj")
+				}
+				if cap.RequiresCustomerEmail && strings.TrimSpace(customerEmail) == "" {
+					missing = append(missing, "email")
+				}
+				if cap.RequiresCustomerPhone && strings.TrimSpace(customerPhone) == "" {
+					missing = append(missing, "phone")
+				}
+				if len(missing) > 0 {
+					return nil, &PayerDataIncompleteError{Provider: resolved.Provider, MissingFields: missing}
+				}
+			}
+			if len(cap.MinAmountCents) > 0 {
+				var minRequired int64
+				methods := enabledMethods
+				if len(methods) == 0 {
+					methods = []string{"PIX", "BOLETO", "CARD"}
+				}
+				for _, m := range methods {
+					if mc, exists := cap.MinAmountCents[strings.ToUpper(strings.TrimSpace(m))]; exists && (minRequired == 0 || mc < minRequired) {
+						minRequired = mc
+					}
+				}
+				if minRequired > 0 && remainingCents < minRequired {
+					return nil, &AmountBelowMinimumError{Provider: resolved.Provider, MinCents: minRequired}
+				}
+			}
+		}
+	}
+
+	var link *providers.PaymentLink
+	if !force && !c.StalePaymentLink && c.Status != charge.StatusPartiallyPaid {
+		if rec, ok := provider.(providers.PaymentLinkReconciler); ok {
+			if existing, rErr := rec.FindPaymentByExternalRef(ctx, chargeID); rErr == nil && existing != nil && existing.URL != "" {
+				link = existing
+			}
+		}
+	}
+	if link == nil {
+		in := providers.PaymentLinkInput{
+			TenantID:        tenantID,
+			ChargeID:        chargeID,
+			AmountCents:     remainingCents,
+			DueDate:         c.DueDate,
+			Description:     c.Description,
+			CustomerName:    customerName,
+			CustomerEmail:   customerEmail,
+			CustomerPhone:   customerPhone,
+			CustomerDoc:     customerDoc,
+			EnabledMethods:  enabledMethods,
+			IdempotencyKey:  fmt.Sprintf("suitee:%s:%s:%s:%d", tenantID, chargeID, gatewayConfigID, c.PaymentLinkRevision+1),
+			SuccessURL:      successURL,
+			CancelURL:       cancelURL,
+			NotificationURL: notificationURL,
+		}
+		link, err = provider.CreatePaymentLink(ctx, in)
+		if err != nil {
+			if breakerAllowed && !errors.Is(err, providers.ErrPaymentProviderRejected) {
+				s.gatewayResolver.Breaker().RecordInfraFailureIfGeneration(gatewayConfigID, breakerGen)
+				breakerSettled = true
+			}
+			return nil, err
+		}
+		if breakerAllowed {
+			s.gatewayResolver.Breaker().RecordSuccess(gatewayConfigID)
+			breakerSettled = true
+		}
+	}
+
 	expectedVersion := c.UpdatedAt
 	c.PaymentURL = link.URL
 	c.PaymentExternalID = link.ExternalID
 	c.PaymentProvider = link.Provider
+	c.StalePaymentLink = false
+	c.PaymentLinkState = "active"
+	c.PaymentLinkRevision++
+	if gatewayConfigID != "" {
+		c.GatewayConfigID = gatewayConfigID
+	}
+	if link.PSPOrderID != "" {
+		c.PSPOrderID = link.PSPOrderID
+	}
+	if link.PSPChargeID != "" {
+		c.PSPChargeID = link.PSPChargeID
+	}
+	if link.PSPSessionID != "" {
+		c.PSPSessionID = link.PSPSessionID
+	}
+	if link.PSPPaymentIntentID != "" {
+		c.PSPPaymentIntentID = link.PSPPaymentIntentID
+	}
 	if !link.ExpiresAt.IsZero() {
 		expira := link.ExpiresAt
 		c.PaymentExpiresAt = &expira
+	} else {
+		c.PaymentExpiresAt = nil
 	}
-	if _, err := updateChargeIfCurrent(ctx, s.repo, c, expectedVersion); err != nil {
-		// O link existe no provedor; falhar aqui não pode esconder isso do
-		// chamador — ele recebe o link e a próxima emissão tenta gravar de novo.
-		log.Printf("[ChargeService] failed to persist payment link of charge %s: %v", c.ID, err)
+	c.LinkReissueRequestedAt = nil
+	updated, uErr := updateChargeIfCurrent(ctx, s.repo, c, expectedVersion)
+	if uErr != nil || !updated {
+		if !c.IsSandbox && s.pendingActions != nil && gatewayConfigID != "" && link.ExternalID != "" {
+			if cErr := s.pendingActions.EnqueueCancelPaymentLink(context.WithoutCancel(ctx), tenantID, gatewayConfigID, c.ID, link.ExternalID); cErr != nil {
+				log.Printf("[ChargeService] failed to enqueue compensating cancel for orphan link %s on charge %s: %v", link.ExternalID, c.ID, cErr)
+			}
+		}
+		if uErr != nil {
+			return nil, uErr
+		}
+		return nil, charge.ErrConcurrentModification
+	}
+	// When replacing an existing link (forced reissue, stale edit, or partial payment), enqueue cancellation of the old one.
+	if !c.IsSandbox && s.pendingActions != nil && oldExternalID != "" && oldGatewayConfigID != "" && oldExternalID != link.ExternalID {
+		if qErr := s.pendingActions.EnqueueCancelPaymentLink(context.WithoutCancel(ctx), tenantID, oldGatewayConfigID, c.ID, oldExternalID); qErr != nil {
+			log.Printf("[ChargeService] failed to enqueue cancel for replaced link %s on charge %s: %v", oldExternalID, c.ID, qErr)
+		}
 	}
 	audit.Record(ctx, audit.Entry{
 		Action:     "charge.payment_link_created",
 		EntityType: "Charge",
 		EntityID:   c.ID,
-		After:      map[string]any{"provider": link.Provider, "external_id": link.ExternalID, "expires_at": link.ExpiresAt},
-		Metadata:   map[string]any{"path": "GeneratePaymentLink", "tenant_id": tenantID},
+		After:      map[string]any{"provider": link.Provider, "external_id": link.ExternalID, "expires_at": link.ExpiresAt, "is_sandbox": c.IsSandbox},
+		Metadata:   map[string]any{"path": "GeneratePaymentLink", "tenant_id": tenantID, "gateway_config_id": gatewayConfigID},
 	})
 	return link, nil
 }
@@ -458,7 +826,7 @@ func (s *ChargeService) CreateWithRefs(ctx context.Context, contractID, dealID, 
 // sum of their cents so charge.ValidateLineItems (Σ items == amount, ±1¢)
 // always holds — the caller's amount is overridden. The discount is applied
 // via CalculateTotal (TotalAmount = amount + lateFee + interest - discount).
-func (s *ChargeService) CreateWithComposition(ctx context.Context, contractID, dealID, leadID, tenantPartyID, ownerID, propertyID, tenantID string, chargeType charge.ChargeType, description, referenceMonth string, amount, discount float64, dueDate time.Time, items []charge.LineItem) (*charge.Charge, error) {
+func (s *ChargeService) CreateWithComposition(ctx context.Context, contractID, dealID, leadID, tenantPartyID, ownerID, propertyID, tenantID string, chargeType charge.ChargeType, description, referenceMonth string, amount, discount float64, dueDate time.Time, items []charge.LineItem, discountScope ...string) (*charge.Charge, error) {
 	if len(items) > 0 {
 		var sumCents int64
 		for _, it := range items {
@@ -479,13 +847,26 @@ func (s *ChargeService) CreateWithComposition(ctx context.Context, contractID, d
 	}
 	c.DealID = dealID
 	c.LeadID = leadID
+	if len(discountScope) > 0 && strings.TrimSpace(discountScope[0]) != "" {
+		scope := strings.TrimSpace(discountScope[0])
+		if !charge.IsValidDiscountScope(scope) {
+			return nil, fmt.Errorf("invalid discount_scope %q", scope)
+		}
+		c.DiscountScope = scope
+	}
 
+	if discount < 0 || math.IsNaN(discount) || math.IsInf(discount, 0) {
+		return nil, errors.New("discount must be a finite non-negative number")
+	}
 	if discount > 0 {
 		if discount > amount {
 			return nil, fmt.Errorf("discount (%.2f) cannot exceed amount (%.2f)", discount, amount)
 		}
 		c.Discount = valueobjects.NewMoneyFromFloat(discount)
 		c.CalculateTotal()
+	}
+	if c.TotalAmount.Cents() <= 0 {
+		return nil, errors.New("charge total must be greater than zero")
 	}
 
 	if err := s.repo.Create(ctx, c); err != nil {
@@ -511,10 +892,10 @@ func (s *ChargeService) CreateWithComposition(ctx context.Context, contractID, d
 	return c, nil
 }
 
-func (s *ChargeService) CreateWithCompositionFromRequest(ctx context.Context, sourceEventID, contractID, dealID, leadID, tenantPartyID, ownerID, propertyID, tenantID string, chargeType charge.ChargeType, description, referenceMonth string, amount, discount float64, dueDate time.Time, items []charge.LineItem) (*charge.Charge, error) {
+func (s *ChargeService) CreateWithCompositionFromRequest(ctx context.Context, sourceEventID, contractID, dealID, leadID, tenantPartyID, ownerID, propertyID, tenantID string, chargeType charge.ChargeType, description, referenceMonth string, amount, discount float64, dueDate time.Time, items []charge.LineItem, discountScope ...string) (*charge.Charge, error) {
 	sourceEventID = strings.TrimSpace(sourceEventID)
 	if sourceEventID == "" {
-		return s.CreateWithComposition(ctx, contractID, dealID, leadID, tenantPartyID, ownerID, propertyID, tenantID, chargeType, description, referenceMonth, amount, discount, dueDate, items)
+		return s.CreateWithComposition(ctx, contractID, dealID, leadID, tenantPartyID, ownerID, propertyID, tenantID, chargeType, description, referenceMonth, amount, discount, dueDate, items, discountScope...)
 	}
 	if len(items) > 0 {
 		var sumCents int64
@@ -536,12 +917,25 @@ func (s *ChargeService) CreateWithCompositionFromRequest(ctx context.Context, so
 	c.DealID = dealID
 	c.LeadID = leadID
 	c.SourceEventID = sourceEventID
+	if len(discountScope) > 0 && strings.TrimSpace(discountScope[0]) != "" {
+		scope := strings.TrimSpace(discountScope[0])
+		if !charge.IsValidDiscountScope(scope) {
+			return nil, fmt.Errorf("invalid discount_scope %q", scope)
+		}
+		c.DiscountScope = scope
+	}
+	if discount < 0 || math.IsNaN(discount) || math.IsInf(discount, 0) {
+		return nil, errors.New("discount must be a finite non-negative number")
+	}
 	if discount > 0 {
 		if discount > amount {
 			return nil, fmt.Errorf("discount (%.2f) cannot exceed amount (%.2f)", discount, amount)
 		}
 		c.Discount = valueobjects.NewMoneyFromFloat(discount)
 		c.CalculateTotal()
+	}
+	if c.TotalAmount.Cents() <= 0 {
+		return nil, errors.New("charge total must be greater than zero")
 	}
 	if err := s.repo.Create(ctx, c); err != nil {
 		if errors.Is(err, charge.ErrChargeAlreadyExists) {
@@ -659,12 +1053,39 @@ func (s *ChargeService) GetByIDForUpdate(ctx context.Context, tenantID, id strin
 
 func (s *ChargeService) Update(ctx context.Context, c *charge.Charge) error {
 	expectedVersion := c.UpdatedAt
-	// Snapshot do status anterior para o audit distinguir um cancelamento
-	// de uma edição comum. Best-effort: se a leitura falhar, segue sem o
-	// before — o repo.Update abaixo é a fonte de verdade.
+	// Snapshot do status e dos dados financeiros anteriores para audit e
+	// invalidação automática de link de pagamento quando valor/vencimento mudam.
 	var beforeStatus string
-	if existing, err := s.repo.GetByID(ctx, c.TenantID, c.ID); err == nil && existing != nil {
+	var shouldCancelLink bool
+	var cancelGatewayConfigID, cancelExternalID string
+	existing, err := s.repo.GetByID(ctx, c.TenantID, c.ID)
+	if err != nil {
+		return err
+	}
+	if existing != nil {
 		beforeStatus = string(existing.Status)
+		finChanged := existing.TotalAmount.Cents() != c.TotalAmount.Cents() || !existing.DueDate.Equal(c.DueDate)
+		hasActiveLink := existing.PaymentURL != "" || existing.PaymentExternalID != ""
+		if finChanged && !existing.IsSandbox && hasActiveLink && c.Status != charge.StatusCancelled {
+			// Always invalidate old link when financial terms change so stale amount/due_date
+			// is never reused or shown in the portal, even if auto_cancel_on_edit is disabled
+			// or the link was created by a legacy env-fallback gateway.
+			c.StalePaymentLink = true
+			c.PaymentLinkState = "stale"
+			if existing.PaymentExternalID != "" && existing.GatewayConfigID != "" {
+				autoCancel := true
+				if s.gatewayResolver != nil {
+					if resolved, rErr := s.gatewayResolver.ResolveByID(ctx, c.TenantID, existing.GatewayConfigID); rErr == nil && resolved != nil {
+						autoCancel = resolved.AutoCancelOnEdit
+					}
+				}
+				if autoCancel {
+					shouldCancelLink = true
+					cancelGatewayConfigID = existing.GatewayConfigID
+					cancelExternalID = existing.PaymentExternalID
+				}
+			}
+		}
 	}
 	updated, err := updateChargeIfCurrent(ctx, s.repo, c, expectedVersion)
 	if err != nil {
@@ -672,6 +1093,11 @@ func (s *ChargeService) Update(ctx context.Context, c *charge.Charge) error {
 	}
 	if !updated {
 		return charge.ErrConcurrentModification
+	}
+	if shouldCancelLink && s.pendingActions != nil && cancelExternalID != "" && cancelGatewayConfigID != "" {
+		if qErr := s.pendingActions.EnqueueCancelPaymentLink(ctx, c.TenantID, cancelGatewayConfigID, c.ID, cancelExternalID); qErr != nil {
+			log.Printf("[ChargeService] failed to enqueue cancel_payment_link on edit of charge %s: %v", c.ID, qErr)
+		}
 	}
 	action := "charge.updated"
 	if c.Status == charge.StatusCancelled && beforeStatus != string(charge.StatusCancelled) {
@@ -687,6 +1113,30 @@ func (s *ChargeService) Update(ctx context.Context, c *charge.Charge) error {
 	})
 	return nil
 }
+
+// EnqueueCancelOnManualPayment enqueues remote payment-link cancellation when a
+// real charge is settled (full or partial) manually and its owning gateway has
+// auto_cancel_on_manual_pay enabled.
+func (s *ChargeService) EnqueueCancelOnManualPayment(ctx context.Context, c *charge.Charge) {
+	if s == nil || c == nil || c.IsSandbox || (c.Status != charge.StatusPaid && c.Status != charge.StatusPartiallyPaid) || s.pendingActions == nil || c.PaymentExternalID == "" || c.GatewayConfigID == "" {
+		return
+	}
+	autoCancel := true
+	if s.gatewayResolver != nil {
+		if resolved, err := s.gatewayResolver.ResolveByID(ctx, c.TenantID, c.GatewayConfigID); err == nil && resolved != nil {
+			autoCancel = resolved.AutoCancelOnManualPay
+		}
+	}
+	if !autoCancel {
+		return
+	}
+	if err := s.pendingActions.EnqueueCancelPaymentLink(ctx, c.TenantID, c.GatewayConfigID, c.ID, c.PaymentExternalID); err != nil {
+		log.Printf("[ChargeService] failed to enqueue cancel_payment_link on manual pay of charge %s: %v", c.ID, err)
+	}
+}
+
+// ApplyGatewaySettlement removed: settlement fields are now applied atomically
+// inside MarkPaidFromWebhook during the single charge payment update.
 
 // ApplySaleEconomicComposition freezes the economic waterfall on the SALE
 // receivables after the commission plan has been resolved. The face value is
@@ -869,7 +1319,7 @@ func (s *ChargeService) rebuildAllocationsForPayment(ctx context.Context, curren
 	}
 	if current.Type == charge.TypeSale && hasSaleCommissionPool(current) && len(allocations) > 0 {
 		if s.saleFunding == nil {
-			if s.db != nil {
+			if s.db != nil && !current.IsSandbox {
 				return "", nil, errors.New("sale commission funding service is required for a signed sale receipt")
 			}
 			return allocationMethod, allocations, nil
@@ -1028,6 +1478,11 @@ func (s *ChargeService) Cancel(ctx context.Context, tenantID, id, reason string)
 	if !updated {
 		return nil, charge.ErrConcurrentModification
 	}
+	if s.pendingActions != nil && strings.TrimSpace(c.PaymentExternalID) != "" && strings.TrimSpace(c.GatewayConfigID) != "" {
+		if eqErr := s.pendingActions.EnqueueCancelPaymentLink(ctx, tenantID, c.GatewayConfigID, c.ID, c.PaymentExternalID); eqErr != nil {
+			log.Printf("[ERROR] charge %s cancelled locally but failed to enqueue cancel_payment_link: %v", c.ID, eqErr)
+		}
+	}
 	audit.Record(ctx, audit.Entry{
 		Action:     "charge.cancelled",
 		EntityType: "Charge",
@@ -1156,7 +1611,7 @@ func (s *ChargeService) reverseInTx(ctx context.Context, tenantID, id, reason st
 	// 2. Fail closed on settled brokerage obligations and revert funding slices.
 	if c.Type == charge.TypeSale && hasSaleCommissionPool(c) {
 		if s.saleFunding == nil {
-			if s.db != nil {
+			if s.db != nil && !c.IsSandbox {
 				return nil, "", false, errors.New("sale commission funding service is required to reverse a funded sale charge")
 			}
 		} else if err := s.saleFunding.RevertChargeFunding(ctx, c, actorID, effectiveReason); err != nil {
@@ -1193,7 +1648,7 @@ func (s *ChargeService) reverseInTx(ctx context.Context, tenantID, id, reason st
 	// 4. Reverse allocated payment journal entries (including repair entries).
 	for _, payment := range c.Payments {
 		if len(payment.Allocations) > 0 && s.paymentJournal == nil {
-			if s.db != nil {
+			if s.db != nil && !c.IsSandbox {
 				return nil, "", false, errors.New("payment journal is required to reverse an allocated payment")
 			}
 			continue
@@ -1252,12 +1707,21 @@ func (s *ChargeService) reverseInTx(ctx context.Context, tenantID, id, reason st
 	if err := c.Reverse(reason); err != nil {
 		return nil, "", false, err
 	}
+	if !c.IsSandbox && (c.PaymentURL != "" || c.PaymentExternalID != "") {
+		c.StalePaymentLink = true
+		c.PaymentLinkState = "stale"
+	}
 	updated, err := updateChargeIfCurrent(ctx, s.repo, c, expectedVersion)
 	if err != nil {
 		return nil, "", false, err
 	}
 	if !updated {
 		return nil, "", false, charge.ErrConcurrentModification
+	}
+	if !c.IsSandbox && s.pendingActions != nil && c.PaymentExternalID != "" && c.GatewayConfigID != "" {
+		if qErr := s.pendingActions.EnqueueCancelPaymentLink(ctx, tenantID, c.GatewayConfigID, c.ID, c.PaymentExternalID); qErr != nil {
+			log.Printf("[ChargeService] failed to enqueue cancel_payment_link on reverse of charge %s: %v", c.ID, qErr)
+		}
 	}
 	// G4: estorno também tira a cobrança do caso (ela deixa de ser dívida).
 	s.reconcileCollection(ctx, c)
@@ -1290,7 +1754,19 @@ func (s *ChargeService) MarkPaid(ctx context.Context, tenantID, id, paymentMetho
 // must be stable across caller retries. PostgreSQL writes use optimistic
 // concurrency and are re-applied to the latest charge snapshot on conflict.
 func (s *ChargeService) MarkPaidIdempotent(ctx context.Context, tenantID, id, paymentMethod string, paidAmount float64, paymentID string, paidAt time.Time) (*charge.Charge, error) {
-	return s.markPaidCommand(ctx, tenantID, id, "", paymentMethod, paidAmount, paymentID, paidAt)
+	return s.markPaidCommand(ctx, tenantID, id, "", paymentMethod, paidAmount, paymentID, paidAt, nil, nil)
+}
+
+// MarkPaidManualIdempotent records an operator manual settlement along with
+// its proof_url, note, and recorded_by persisted directly on PaymentEntry.
+func (s *ChargeService) MarkPaidManualIdempotent(ctx context.Context, tenantID, id, paymentMethod string, paidAmount float64, paymentID string, paidAt time.Time, evidence *ManualPaymentEvidence) (*charge.Charge, error) {
+	return s.markPaidCommand(ctx, tenantID, id, "", paymentMethod, paidAmount, paymentID, paidAt, nil, evidence)
+}
+
+// MarkPaidFromWebhook records a webhook-confirmed payment together with its
+// gateway fee/net/settlement fields in a single atomic charge update.
+func (s *ChargeService) MarkPaidFromWebhook(ctx context.Context, tenantID, id, paymentMethod string, paidAmount float64, paymentID string, paidAt time.Time, settlement *GatewaySettlement) (*charge.Charge, error) {
+	return s.markPaidCommand(ctx, tenantID, id, "", paymentMethod, paidAmount, paymentID, paidAt, settlement, nil)
 }
 
 // MarkInvoicePaidIdempotent applies cash allocated by one specific Invoice.
@@ -1300,11 +1776,11 @@ func (s *ChargeService) MarkInvoicePaidIdempotent(ctx context.Context, tenantID,
 	if strings.TrimSpace(invoiceID) == "" {
 		return nil, errors.New("invoice id is required")
 	}
-	return s.markPaidCommand(ctx, tenantID, id, strings.TrimSpace(invoiceID), paymentMethod, paidAmount, paymentID, paidAt)
+	return s.markPaidCommand(ctx, tenantID, id, strings.TrimSpace(invoiceID), paymentMethod, paidAmount, paymentID, paidAt, nil, nil)
 }
 
-func (s *ChargeService) markPaidCommand(ctx context.Context, tenantID, id, excludedInvoiceID, paymentMethod string, paidAmount float64, paymentID string, paidAt time.Time) (*charge.Charge, error) {
-	mutation := &chargePaymentMutation{}
+func (s *ChargeService) markPaidCommand(ctx context.Context, tenantID, id, excludedInvoiceID, paymentMethod string, paidAmount float64, paymentID string, paidAt time.Time, settlement *GatewaySettlement, manualEvidence *ManualPaymentEvidence) (*charge.Charge, error) {
+	mutation := &chargePaymentMutation{settlement: settlement, manualEvidence: manualEvidence}
 	if s.paymentTx != nil && database.TxFromCtx(ctx) == nil {
 		var paid *charge.Charge
 		err := s.paymentTx(ctx, func(txCtx context.Context) error {
@@ -1372,7 +1848,7 @@ func (s *ChargeService) markPaidIdempotent(ctx context.Context, tenantID, id, ex
 		// Cobranças de venda criadas sem composição econômica (ex.: plano criado
 		// antes da assinatura) recebem a composição já sob o lock da linha, e
 		// recarregamos o snapshot atualizado antes de alocar/baixar.
-		if !checkedSaleComposition && current.Type == charge.TypeSale && len(current.LineItems) == 0 {
+		if !current.IsSandbox && !checkedSaleComposition && current.Type == charge.TypeSale && len(current.LineItems) == 0 {
 			checkedSaleComposition = true
 			if err := s.ensureSaleCompositionBeforePayment(ctx, tenantID, id); err != nil {
 				return nil, err
@@ -1398,13 +1874,13 @@ func (s *ChargeService) markPaidIdempotent(ctx context.Context, tenantID, id, ex
 		existingPayment := chargePaymentByID(current, paymentID)
 		if existingPayment != nil {
 			paymentCents := valueobjects.NewMoneyFromFloat(paidAmount).Cents()
-			if existingPayment.AmountCents != paymentCents || existingPayment.Method != strings.TrimSpace(paymentMethod) {
+			if existingPayment.AmountCents != paymentCents || !strings.EqualFold(strings.TrimSpace(existingPayment.Method), strings.TrimSpace(paymentMethod)) {
 				return nil, fmt.Errorf("cannot apply payment: payment id was already used with different data: %w", charge.ErrInvalidState)
 			}
 			// Reparo: pagamento existente sem alocação porque a charge não tinha
 			// composição econômica na época (plano criado antes da assinatura).
 			// Re-executa a alocação e roda o downstream (repasse/comissão/journal).
-			if len(existingPayment.Allocations) == 0 && len(current.LineItems) > 0 && s.allocationResolver != nil {
+			if !current.IsSandbox && len(existingPayment.Allocations) == 0 && len(current.LineItems) > 0 && s.allocationResolver != nil {
 				allocationMethod, allocations, allocErr := s.rebuildAllocationsForPayment(ctx, current, existingPayment)
 				if allocErr != nil {
 					return nil, fmt.Errorf("rebuild payment allocations: %w", allocErr)
@@ -1412,18 +1888,23 @@ func (s *ChargeService) markPaidIdempotent(ctx context.Context, tenantID, id, ex
 				if len(allocations) > 0 {
 					existingPayment.Allocations = allocations
 					existingPayment.AllocationMethod = allocationMethod
-					if supportsCAS {
-						updated, casErr := versioned.UpdateIfVersion(ctx, current, expectedVersion)
-						if casErr != nil {
-							return nil, casErr
-						}
-						if !updated {
-							return nil, charge.ErrConcurrentModification
-						}
-					} else if updateErr := s.repo.Update(ctx, current); updateErr != nil {
-						return nil, updateErr
-					}
 					changed = true
+				}
+			}
+			if applyPaymentEvidence(existingPayment, mutation, false) {
+				changed = true
+			}
+			if changed {
+				if supportsCAS {
+					updated, casErr := versioned.UpdateIfVersion(ctx, current, expectedVersion)
+					if casErr != nil {
+						return nil, casErr
+					}
+					if !updated {
+						return nil, charge.ErrConcurrentModification
+					}
+				} else if updateErr := s.repo.Update(ctx, current); updateErr != nil {
+					return nil, updateErr
 				}
 			}
 			c = current
@@ -1436,7 +1917,7 @@ func (s *ChargeService) markPaidIdempotent(ctx context.Context, tenantID, id, ex
 		// (a UI gera uma chave de idempotência nova por clique); detectamos a
 		// charge paga com pagamentos desalocados e re-executamos a alocação
 		// do(s) pagamento(s) existente(s) antes de seguir para o downstream.
-		if len(current.LineItems) > 0 && current.Status == charge.StatusPaid && current.TotalAmount.Cents() > 0 {
+		if !current.IsSandbox && len(current.LineItems) > 0 && current.Status == charge.StatusPaid && current.TotalAmount.Cents() > 0 {
 			paidCents := int64(0)
 			if current.PaidAmount != nil {
 				paidCents = current.PaidAmount.Cents()
@@ -1454,7 +1935,7 @@ func (s *ChargeService) markPaidIdempotent(ctx context.Context, tenantID, id, ex
 				}
 			}
 		}
-		if s.db != nil {
+		if s.db != nil && !current.IsSandbox {
 			if s.invoiceReservations == nil {
 				return nil, ErrChargeInvoiceReservationLookupRequired
 			}
@@ -1476,7 +1957,7 @@ func (s *ChargeService) markPaidIdempotent(ctx context.Context, tenantID, id, ex
 		}
 		allocationMethod := charge.AllocationMethod("")
 		var allocations []charge.Allocation
-		if s.allocationResolver != nil {
+		if !current.IsSandbox && s.allocationResolver != nil {
 			allocationMethod, allocations, err = s.allocationResolver.BuildPaymentAllocations(
 				ctx, current, paymentID, valueobjects.NewMoneyFromFloat(paidAmount).Cents(),
 			)
@@ -1484,9 +1965,9 @@ func (s *ChargeService) markPaidIdempotent(ctx context.Context, tenantID, id, ex
 				return nil, fmt.Errorf("build payment allocations: %w", err)
 			}
 		}
-		if current.Type == charge.TypeSale && hasSaleCommissionPool(current) {
+		if !current.IsSandbox && current.Type == charge.TypeSale && hasSaleCommissionPool(current) {
 			if s.saleFunding == nil {
-				if s.db != nil {
+				if s.db != nil && !current.IsSandbox {
 					return nil, errors.New("sale commission funding service is required for a signed sale receipt")
 				}
 			} else {
@@ -1508,6 +1989,52 @@ func (s *ChargeService) markPaidIdempotent(ctx context.Context, tenantID, id, ex
 			completed = true
 			break
 		}
+		if len(current.Payments) > 0 {
+			applyPaymentEvidence(&current.Payments[len(current.Payments)-1], mutation, true)
+		}
+
+		if !current.IsSandbox && current.Status == charge.StatusPartiallyPaid && (mutation == nil || mutation.settlement == nil) && (current.PaymentURL != "" || current.PaymentExternalID != "") {
+			// Manual partial payment invalidates the old full-amount PSP link so
+			// neither the portal nor GeneratePaymentLink(force=false) reuses it.
+			current.StalePaymentLink = true
+			current.PaymentLinkState = "stale"
+		}
+		if mutation != nil && mutation.settlement != nil && !current.IsSandbox {
+			st := mutation.settlement
+			if st.FeeCents > 0 || current.GatewayFeeCents > 0 || current.AnticipationFeeCents > 0 || current.ChargebackFeeCents > 0 || current.GatewayNetCents != nil {
+				if st.FeeCents > 0 {
+					current.GatewayFeeCents += st.FeeCents
+				}
+				totalPaidCents := st.AmountCents
+				if current.PaidAmount != nil && current.PaidAmount.Cents() > 0 {
+					totalPaidCents = current.PaidAmount.Cents()
+				}
+				net := totalPaidCents - current.GatewayFeeCents - current.AnticipationFeeCents - current.ChargebackFeeCents
+				if net < 0 {
+					net = 0
+				}
+				current.GatewayNetCents = &net
+			}
+			if st.PSPSessionID != "" && current.PSPSessionID == "" {
+				current.PSPSessionID = st.PSPSessionID
+			}
+			if st.PSPPaymentIntentID != "" && current.PSPPaymentIntentID == "" {
+				current.PSPPaymentIntentID = st.PSPPaymentIntentID
+			}
+			if st.PSPOrderID != "" && current.PSPOrderID == "" {
+				current.PSPOrderID = st.PSPOrderID
+			}
+			if st.PSPChargeID != "" && current.PSPChargeID == "" {
+				current.PSPChargeID = st.PSPChargeID
+			}
+			if strings.EqualFold(st.SettlementPolicy, "on_confirmed") {
+				current.SettlementStatus = "settled"
+				ts := paidAt.UTC()
+				current.SettledAt = &ts
+			} else {
+				current.SettlementStatus = "awaiting_settlement"
+			}
+		}
 
 		if supportsCAS {
 			updated, err := versioned.UpdateIfVersion(ctx, current, expectedVersion)
@@ -1516,11 +2043,15 @@ func (s *ChargeService) markPaidIdempotent(ctx context.Context, tenantID, id, ex
 			}
 			if !updated {
 				// Conflito de CAS: a charge foi atualizada concorrentemente
-				// (ex.: DelinquencyEngine marcando OVERDUE). Aguarda um backoff
-				// curto e re-lê para acumular em vez de estourar 409 pro cliente.
-				select {
-				case <-time.After(time.Duration(attempt+1) * 40 * time.Millisecond):
-				case <-ctx.Done():
+				// (ex.: DelinquencyEngine marcando OVERDUE). Só dormimos fora de
+				// transação SQL para nunca reter lock FOR UPDATE com sleep.
+				if database.TxFromCtx(ctx) == nil {
+					select {
+					case <-time.After(time.Duration(attempt+1) * 40 * time.Millisecond):
+					case <-ctx.Done():
+						return nil, ctx.Err()
+					}
+				} else if ctx.Err() != nil {
 					return nil, ctx.Err()
 				}
 				continue
@@ -1541,6 +2072,57 @@ func (s *ChargeService) markPaidIdempotent(ctx context.Context, tenantID, id, ex
 	if !changed && s.db != nil {
 		return c, nil
 	}
+	// Sandbox isolation: simulated charges NEVER post journals, update
+	// rental FirstChargePaid, trigger owner transfers, resolve collections,
+	// settle real transactions, or publish charge.paid.
+	if c.IsSandbox {
+		if changed {
+			simAt := paidAt.UTC().Format(time.RFC3339)
+			if c.PaidAt != nil {
+				simAt = c.PaidAt.UTC().Format(time.RFC3339)
+			}
+			amountCents := valueobjects.NewMoneyFromFloat(paidAmount).Cents()
+			audit.Record(ctx, audit.Entry{
+				Action:     "charge.sandbox_paid",
+				EntityType: "Charge",
+				EntityID:   c.ID,
+				Before:     map[string]any{"status": string(beforeStatus)},
+				After:      map[string]any{"status": string(c.Status), "is_sandbox": true},
+				Metadata: map[string]any{
+					"payment_id":     paymentID,
+					"payment_method": strings.TrimSpace(paymentMethod),
+					"amount_cents":   amountCents,
+				},
+			})
+			if s.eventBus != nil {
+				sbxEvt := contracts.ChargeSandboxPaidEvent{
+					EventIDVal: events.DeriveNotificationID("charge.sandbox_paid", c.TenantID, c.ID, paymentID),
+					Data: contracts.ChargeSandboxPaidEventPayload{
+						ChargeID:        c.ID,
+						TenantID:        c.TenantID,
+						GatewayConfigID: c.GatewayConfigID,
+						ExternalID:      paymentID,
+						AmountCents:     amountCents,
+						SimulatedAt:     simAt,
+					},
+				}
+				if tx := database.TxFromCtx(ctx); tx != nil {
+					if outbox, ok := s.eventBus.(chargeTransactionalOutbox); ok {
+						if _, err := outbox.EnqueueOutboxInTx(ctx, tx, sbxEvt); err != nil {
+							return nil, fmt.Errorf("enqueue charge.sandbox_paid atomically: %w", err)
+						}
+					}
+				} else if err := s.eventBus.PublishReliable(ctx, sbxEvt); err != nil {
+					return nil, fmt.Errorf("publish charge.sandbox_paid: %w", err)
+				}
+			}
+		}
+		if mutation != nil {
+			mutation.changed = changed
+			mutation.beforeStatus = beforeStatus
+		}
+		return c, nil
+	}
 	if changed {
 		payment := chargePaymentByID(c, paymentID)
 		if payment != nil && len(payment.Allocations) > 0 {
@@ -1548,8 +2130,14 @@ func (s *ChargeService) markPaidIdempotent(ctx context.Context, tenantID, id, ex
 				if s.db != nil {
 					return nil, errors.New("payment journal is required for an allocated payment")
 				}
-			} else if err := s.postAllocatedPaymentJournal(ctx, c, payment); err != nil {
-				return nil, fmt.Errorf("post allocated payment journal: %w", err)
+			} else {
+				feeBearer := ""
+				if mutation != nil && mutation.settlement != nil {
+					feeBearer = mutation.settlement.FeeBearer
+				}
+				if err := s.postAllocatedPaymentJournalWithBearer(ctx, c, payment, feeBearer); err != nil {
+					return nil, fmt.Errorf("post allocated payment journal: %w", err)
+				}
 			}
 		}
 	}
@@ -1619,12 +2207,29 @@ func (s *ChargeService) markPaidIdempotent(ctx context.Context, tenantID, id, ex
 		if c.PaidAmount != nil {
 			paidAmount = c.PaidAmount.Float()
 		}
+		envLabel := "production"
+		if c.IsSandbox {
+			envLabel = "sandbox"
+		}
 		evt := contracts.ChargePaidEvent{
 			EventIDVal: events.DeriveNotificationID("charge.paid", c.TenantID, c.ID),
 			Data: contracts.ChargePaidEventPayload{
-				ChargeID: c.ID, TenantID: c.TenantID, ContractID: c.ContractID,
-				DealID: c.DealID, Type: string(c.Type), Amount: paidAmount,
-				Currency: "BRL", PaidAt: paidAtISO,
+				ChargeID:         c.ID,
+				TenantID:         c.TenantID,
+				ContractID:       c.ContractID,
+				DealID:           c.DealID,
+				TenantLeadID:     firstNonEmptyStr(c.TenantPartyID, c.LeadID),
+				OwnerLeadID:      c.OwnerID,
+				Description:      c.Description,
+				ReferenceMonth:   c.ReferenceMonth,
+				PaymentMethod:    paymentMethod,
+				SettlementStatus: c.SettlementStatus,
+				IsSandbox:        c.IsSandbox,
+				Environment:      envLabel,
+				Type:             string(c.Type),
+				Amount:           paidAmount,
+				Currency:         "BRL",
+				PaidAt:           paidAtISO,
 			},
 		}
 		if s.eventBus == nil {
@@ -1652,7 +2257,15 @@ func (s *ChargeService) markPaidIdempotent(ctx context.Context, tenantID, id, ex
 }
 
 func (s *ChargeService) postAllocatedPaymentJournal(ctx context.Context, c *charge.Charge, payment *charge.PaymentEntry) error {
-	entry, err := newAllocatedPaymentJournalEntry(c, payment)
+	bearer := ""
+	if payment != nil {
+		bearer = payment.FeeBearer
+	}
+	return s.postAllocatedPaymentJournalWithBearer(ctx, c, payment, bearer)
+}
+
+func (s *ChargeService) postAllocatedPaymentJournalWithBearer(ctx context.Context, c *charge.Charge, payment *charge.PaymentEntry, feeBearer string) error {
+	entry, err := newAllocatedPaymentJournalEntryWithBearer(c, payment, feeBearer)
 	if err != nil {
 		return err
 	}
@@ -1661,6 +2274,10 @@ func (s *ChargeService) postAllocatedPaymentJournal(ctx context.Context, c *char
 }
 
 func newAllocatedPaymentJournalEntry(c *charge.Charge, payment *charge.PaymentEntry) (*journal.Entry, error) {
+	return newAllocatedPaymentJournalEntryWithBearer(c, payment, "")
+}
+
+func newAllocatedPaymentJournalEntryWithBearer(c *charge.Charge, payment *charge.PaymentEntry, feeBearer string) (*journal.Entry, error) {
 	if c == nil || payment == nil {
 		return nil, errors.New("charge and payment are required")
 	}
@@ -1668,8 +2285,28 @@ func newAllocatedPaymentJournalEntry(c *charge.Charge, payment *charge.PaymentEn
 		return nil, err
 	}
 	flow := chargeFlow(c.Type)
-	legs := make([]journal.Leg, 0, len(payment.Allocations)+1)
-	legs = append(legs, journal.Leg{Account: journal.AccountCash, Direction: journal.Debit, AmountCents: payment.AmountCents, Flow: flow})
+	legs := make([]journal.Leg, 0, len(payment.Allocations)+2)
+	if payment.Source == "gateway" && payment.GatewayFeeCents > 0 {
+		feeDebit := payment.GatewayFeeCents
+		if feeDebit > payment.AmountCents {
+			feeDebit = payment.AmountCents
+		}
+		cashDebit := payment.AmountCents - feeDebit
+		feeAccount := journal.AccountExpense
+		feeParty := ""
+		if strings.EqualFold(strings.TrimSpace(feeBearer), "owner") && strings.TrimSpace(c.OwnerID) != "" {
+			feeAccount = journal.AccountOwnerPayable
+			feeParty = c.OwnerID
+		}
+		if cashDebit > 0 {
+			legs = append(legs, journal.Leg{Account: journal.AccountCash, Direction: journal.Debit, AmountCents: cashDebit, Flow: flow})
+		}
+		if feeDebit > 0 {
+			legs = append(legs, journal.Leg{Account: feeAccount, Direction: journal.Debit, AmountCents: feeDebit, BeneficiaryPartyID: feeParty, Flow: flow})
+		}
+	} else {
+		legs = append(legs, journal.Leg{Account: journal.AccountCash, Direction: journal.Debit, AmountCents: payment.AmountCents, Flow: flow})
+	}
 	for _, allocation := range payment.Allocations {
 		account, err := journalAccountForAllocation(allocation.AllocationType)
 		if err != nil {
@@ -1816,6 +2453,43 @@ func (s *ChargeService) ListInternalCharges(ctx context.Context, tenantID, dealI
 	return s.repo.ListByDealAndCustomer(ctx, tenantID, dealID, accountID, role)
 }
 
+// RequestPaymentLinkReissue records a rate-limited client request for a fresh
+// payment link (15-minute cooldown per charge). Never generates a real PSP link
+// automatically — agency staff remain in control of link emission.
+func (s *ChargeService) RequestPaymentLinkReissue(ctx context.Context, tenantID, chargeID, actorAccountID string, now time.Time) (requestedAt time.Time, alreadyRequested bool, err error) {
+	ch, err := s.repo.GetByID(ctx, tenantID, chargeID)
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	if ch == nil || ch.IsSandbox {
+		return time.Time{}, false, charge.ErrNotFound
+	}
+	switch ch.Status {
+	case charge.StatusPaid, charge.StatusCancelled, charge.StatusReversed:
+		return time.Time{}, false, fmt.Errorf("cannot request link for %s charge", ch.Status)
+	}
+	const cooldown = 15 * time.Minute
+	if ch.LinkReissueRequestedAt != nil && now.Sub(*ch.LinkReissueRequestedAt) < cooldown {
+		return *ch.LinkReissueRequestedAt, true, nil
+	}
+	ts := now.UTC()
+	prevUpdated := ch.UpdatedAt
+	ch.LinkReissueRequestedAt = &ts
+	ch.UpdatedAt = ts
+	if vRepo, ok := s.repo.(chargeVersionedRepository); ok && !prevUpdated.IsZero() {
+		updated, uErr := vRepo.UpdateIfVersion(ctx, ch, prevUpdated)
+		if uErr != nil {
+			return time.Time{}, false, uErr
+		}
+		if !updated {
+			return time.Time{}, false, charge.ErrConcurrentModification
+		}
+	} else if uErr := s.repo.Update(ctx, ch); uErr != nil {
+		return time.Time{}, false, uErr
+	}
+	return ts, false, nil
+}
+
 // NotifyResult summarises the dispatch attempt for a single charge so the
 // HTTP layer can surface which channels actually went through and which
 // were skipped (e.g. lead has no email on file).
@@ -1877,6 +2551,9 @@ func (s *ChargeService) NotifyWithOptions(ctx context.Context, tenantID, chargeI
 	}
 	if c == nil {
 		return nil, charge.ErrNotFound
+	}
+	if c.IsSandbox {
+		return nil, fmt.Errorf("cannot send real notifications for a sandbox charge: %w", charge.ErrInvalidState)
 	}
 	if !charge.IsOutstandingStatus(c.Status) {
 		return nil, fmt.Errorf("cannot notify a %s charge: %w", strings.ToLower(string(c.Status)), charge.ErrInvalidState)
@@ -2042,6 +2719,7 @@ func (s *ChargeService) NotifyWithOptions(ctx context.Context, tenantID, chargeI
 	// Audit: append the dispatch to the charge so the UI can show "3
 	// lembretes enviados, último em 12/05" and the operator gets a soft
 	// warning before triggering a duplicate within 24h.
+	prevUpdated := c.UpdatedAt
 	c.RemindersSent = append(c.RemindersSent, charge.ReminderEntry{
 		SentAt:      time.Now(),
 		Channels:    append([]string(nil), result.Channels...),
@@ -2050,7 +2728,15 @@ func (s *ChargeService) NotifyWithOptions(ctx context.Context, tenantID, chargeI
 		SentByLabel: opts.SentByLabel,
 	})
 	c.UpdatedAt = time.Now()
-	if err := s.repo.Update(ctx, c); err != nil {
+	if vRepo, ok := s.repo.(chargeVersionedRepository); ok && !prevUpdated.IsZero() {
+		updated, uErr := vRepo.UpdateIfVersion(ctx, c, prevUpdated)
+		if uErr != nil {
+			return result, fmt.Errorf("reminder sent but audit persist failed: %w", uErr)
+		}
+		if !updated {
+			return result, fmt.Errorf("reminder sent but audit persist failed: %w", charge.ErrConcurrentModification)
+		}
+	} else if err := s.repo.Update(ctx, c); err != nil {
 		// We've already sent the reminder; surface the persistence failure
 		// to the caller but don't pretend the send didn't happen.
 		return result, fmt.Errorf("reminder sent but audit persist failed: %w", err)
@@ -2125,4 +2811,160 @@ func firstNonEmptyStr(values ...string) string {
 		}
 	}
 	return ""
+}
+
+func applyPaymentEvidence(entry *charge.PaymentEntry, mutation *chargePaymentMutation, allowDefaultManual bool) bool {
+	if entry == nil || mutation == nil {
+		return false
+	}
+	changed := false
+	if mutation.settlement != nil {
+		st := mutation.settlement
+		if entry.Source != "gateway" {
+			entry.Source = "gateway"
+			changed = true
+		}
+		if p := strings.ToLower(strings.TrimSpace(st.Provider)); p != "" && entry.Provider == "" {
+			entry.Provider = p
+			changed = true
+		}
+		if ext := strings.TrimSpace(st.ExternalID); ext != "" && entry.ExternalID == "" {
+			entry.ExternalID = ext
+			changed = true
+		}
+		if evtID := strings.TrimSpace(st.ExternalEventID); evtID != "" && entry.ExternalEventID == "" {
+			entry.ExternalEventID = evtID
+			changed = true
+		}
+		if st.FeeCents > 0 && entry.GatewayFeeCents == 0 {
+			entry.GatewayFeeCents = st.FeeCents
+			changed = true
+		}
+		if fb := strings.ToLower(strings.TrimSpace(st.FeeBearer)); fb != "" && entry.FeeBearer == "" {
+			entry.FeeBearer = fb
+			changed = true
+		}
+		if u := providers.SafeHTTPSReceiptURL(st.ReceiptURL); u != "" && entry.PSPReceiptURL == "" {
+			entry.PSPReceiptURL = u
+			changed = true
+		}
+		return changed
+	}
+	if entry.Source == "" && (allowDefaultManual || mutation.manualEvidence != nil) {
+		entry.Source = "manual"
+		changed = true
+	}
+	if mutation.manualEvidence != nil {
+		ev := mutation.manualEvidence
+		if p := strings.TrimSpace(ev.ProofURL); p != "" && entry.ProofURL == "" {
+			entry.ProofURL = p
+			changed = true
+		}
+		if n := strings.TrimSpace(ev.Note); n != "" && entry.Note == "" {
+			entry.Note = n
+			changed = true
+		}
+		if rb := strings.TrimSpace(ev.RecordedBy); rb != "" && entry.RecordedBy == "" {
+			entry.RecordedBy = rb
+			changed = true
+		}
+	}
+	return changed
+}
+
+// RefreshPaymentReceipt fetches the public receipt/voucher URL from the PSP API
+// on demand for a gateway-confirmed payment and stores it on Charge.Payments.
+func (s *ChargeService) RefreshPaymentReceipt(ctx context.Context, tenantID, chargeID, paymentID string) (*charge.Charge, error) {
+	if s.gatewayResolver == nil {
+		return nil, ErrPaymentProviderNotConfigured
+	}
+	c, err := s.repo.GetByID(ctx, tenantID, chargeID)
+	if err != nil {
+		return nil, err
+	}
+	if c == nil {
+		return nil, charge.ErrNotFound
+	}
+	if c.IsSandbox {
+		return nil, ErrReceiptLookupNotSupported
+	}
+	targetIdx := -1
+	for i := len(c.Payments) - 1; i >= 0; i-- {
+		p := c.Payments[i]
+		if paymentID != "" && p.ID == paymentID {
+			targetIdx = i
+			break
+		}
+		if paymentID == "" && (p.Source == "gateway" || p.ExternalID != "" || c.PSPChargeID != "" || c.PSPPaymentIntentID != "" || c.PSPSessionID != "") {
+			targetIdx = i
+			break
+		}
+	}
+	if targetIdx < 0 {
+		return nil, ErrReceiptNotAvailable
+	}
+	target := &c.Payments[targetIdx]
+	extID := firstNonEmptyStr(
+		target.ExternalID,
+		c.PSPChargeID,
+		c.PSPPaymentIntentID,
+		c.PSPSessionID,
+		c.PaymentExternalID,
+	)
+	if strings.TrimSpace(extID) == "" {
+		return nil, ErrReceiptNotAvailable
+	}
+
+	var resolved *providers.ResolvedGateway
+	if strings.TrimSpace(c.GatewayConfigID) != "" {
+		resolved, err = s.gatewayResolver.ResolveByID(ctx, tenantID, c.GatewayConfigID)
+	} else {
+		resolved, err = s.gatewayResolver.ResolveDefault(ctx, tenantID, "production")
+	}
+	if err != nil || resolved == nil || resolved.Gateway == nil {
+		return nil, ErrPaymentProviderNotConfigured
+	}
+	fetcher, ok := resolved.Gateway.(providers.PaymentReceiptFetcher)
+	if !ok {
+		return nil, ErrReceiptLookupNotSupported
+	}
+	lookupCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	rawURL, err := fetcher.FetchPaymentReceipt(lookupCtx, extID)
+	if err != nil {
+		return nil, err
+	}
+	safeURL := providers.SafeHTTPSReceiptURL(rawURL)
+	if safeURL == "" {
+		return nil, ErrReceiptNotAvailable
+	}
+	expectedVersion := c.UpdatedAt
+	target.PSPReceiptURL = safeURL
+	if target.Source == "" {
+		target.Source = "gateway"
+	}
+	if target.Provider == "" && resolved.Provider != "" {
+		target.Provider = resolved.Provider
+	}
+	if versioned, supportsCAS := s.repo.(chargeVersionedRepository); supportsCAS {
+		updated, err := versioned.UpdateIfVersion(ctx, c, expectedVersion)
+		if err != nil {
+			return nil, err
+		}
+		if !updated {
+			return nil, charge.ErrConcurrentModification
+		}
+	} else if err := s.repo.Update(ctx, c); err != nil {
+		return nil, err
+	}
+	audit.Record(ctx, audit.Entry{
+		Action:     "charge.receipt_refreshed",
+		EntityType: "Charge",
+		EntityID:   c.ID,
+		Metadata: map[string]any{
+			"payment_id": target.ID,
+			"provider":   target.Provider,
+		},
+	})
+	return c, nil
 }

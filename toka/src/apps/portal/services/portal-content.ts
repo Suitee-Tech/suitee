@@ -68,7 +68,9 @@ export async function fetchPortalContent(
     }
   }
   if (!response.ok) {
-    throw new Error(`portal content request failed with status ${response.status}`);
+    const err = new Error(`portal content request failed with status ${response.status}`) as Error & { status?: number };
+    err.status = response.status;
+    throw err;
   }
   const blob = await response.blob();
   return {

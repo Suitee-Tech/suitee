@@ -2,9 +2,11 @@ import { Dialog, DialogContent, DialogTitle } from "../ui/dialog";
 import { useCallback, useRef } from "react";
 import { Printer, X, Download } from "lucide-react";
 import { Charge, chargeService } from "../services/charge.service";
-import { formatMoneyBR, formatCompetencia, formatISODateBR, formatDateTimeBR as _formatDateTimeBR } from "../utils/format";
+import { formatMoneyBR, formatCompetencia, formatISODateBR, formatTimestampBR } from "../utils/format";
 import { Button } from "../ui/button";
 import { getChargeComposition } from "../utils/chargeComposition";
+import { formatPaymentMethodLabel } from "../contracts/contractSemantics";
+import { safeExternalUrl } from "../utils/sanitizeHtmlUrl";
 import { normalizeChargeStatus } from "../utils/charge";
 import { getActiveCompany, getCompanyDisplayName } from "../utils/tenant";
 import { useOptionalAuth } from "../context/AuthContext";
@@ -28,8 +30,8 @@ const STATUS_LABEL: Record<string, string> = {
   PAID: "PAGO",
   PARTIALLY_PAID: "PARCIALMENTE PAGO",
   OVERDUE: "VENCIDO",
-  CANCELLED: "CANCELADO",
-  REVERSED: "REVERSADO",
+  CANCELLED: "CANCELADA",
+  REVERSED: "ESTORNADA",
 };
 
 const STATUS_TONE: Record<string, string> = {
@@ -41,16 +43,9 @@ const STATUS_TONE: Record<string, string> = {
   REVERSED: "text-muted-foreground border-border bg-muted/40",
 };
 
-const PAYMENT_METHOD_LABEL: Record<string, string> = {
-  PIX: "PIX",
-  CARD: "Cartão de Crédito",
-  CREDIT_CARD: "Cartão de Crédito",
-  BOLETO: "Boleto bancário",
-};
-
 const TYPE_LABEL: Record<string, string> = {
   RENT: "Aluguel",
-  SALE: "Compra e Venda",
+  SALE: "Venda",
   CONDOMINIO: "Condomínio",
   IPTU: "IPTU",
   UTILITY: "Consumo",
@@ -65,7 +60,7 @@ function formatDateBR(iso?: string): string {
 
 function formatDateTimeBR(iso?: string): string {
   if (!iso) return "—";
-  return _formatDateTimeBR(iso) || "—";
+  return formatTimestampBR(iso) || "—";
 }
 
 // ChargeReceiptModal renders the charge as a thermal-printer-style fiscal
@@ -145,21 +140,42 @@ export function ChargeReceiptModal({
   const statusClass = STATUS_TONE[statusNormalized] ?? "text-foreground border-border bg-card";
   const typeLabel = TYPE_LABEL[charge.type] ?? charge.type;
   const paymentsTotal = (charge.payments ?? []).reduce((sum, p) => sum + (p.amount_cents ?? 0), 0) / 100;
+  const effectiveTotal = charge.total_amount ?? charge.amount;
   const paidAmountDisplay =
     charge.paid_amount !== undefined
       ? charge.paid_amount
       : charge.payments?.length
         ? paymentsTotal
         : statusNormalized === "PAID"
-          ? (charge.total_amount || charge.amount)
+          ? effectiveTotal
           : 0;
-  const remainingAmount = Math.max(0, (charge.total_amount || charge.amount) - paidAmountDisplay);
+  const remainingAmount = statusNormalized === "PAID" || statusNormalized === "CANCELLED" || statusNormalized === "REVERSED"
+    ? 0
+    : Math.max(0, effectiveTotal - paidAmountDisplay);
   const lastPayment = charge.payments?.length ? charge.payments[charge.payments.length - 1] : undefined;
   const effectivePaidAt = charge.paid_at || lastPayment?.paid_at;
   const effectiveMethod = charge.payment_method || lastPayment?.method;
   const methodLabel = effectiveMethod
-    ? PAYMENT_METHOD_LABEL[effectiveMethod] ?? effectiveMethod
+    ? formatPaymentMethodLabel(effectiveMethod) || effectiveMethod
     : null;
+  const providerLabel = (() => {
+    const raw = (lastPayment?.provider || charge.payment_provider || "").toLowerCase().trim();
+    if (raw === "asaas") return "Asaas";
+    if (raw === "stripe") return "Stripe";
+    if (raw === "mercadopago") return "Mercado Pago";
+    if (raw === "pagarme") return "Pagar.me";
+    if (raw === "abacatepay") return "AbacatePay";
+    if (raw === "sandbox") return "Simulador Interno (Teste)";
+    return raw;
+  })();
+  const isGatewayPayment =
+    lastPayment?.source === "gateway" ||
+    (!lastPayment?.source && !charge.payments?.length && Boolean(charge.psp_charge_id || charge.psp_payment_intent_id || charge.psp_order_id));
+  const safeReceiptHref = lastPayment?.psp_receipt_url
+    ? safeExternalUrl(lastPayment.psp_receipt_url, { allowRelative: false, httpsOnly: true }) ?? ""
+    : "";
+  const pspRefId =
+    lastPayment?.external_id || charge.psp_charge_id || charge.psp_payment_intent_id || charge.psp_order_id || charge.payment_external_id || "";
 
   return (
     <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
@@ -303,9 +319,40 @@ export function ChargeReceiptModal({
               <div className="mt-1 space-y-0.5 text-xs">
                 <KeyValue label="Pago em" value={formatDateTimeBR(effectivePaidAt)} />
                 {methodLabel && <KeyValue label="Método" value={methodLabel} />}
+                <KeyValue
+                  label="Origem"
+                  value={
+                    isGatewayPayment
+                      ? `Gateway${providerLabel ? ` (${providerLabel})` : ""}`
+                      : lastPayment?.source === "manual"
+                        ? "Baixa manual"
+                        : "Registrado no sistema"
+                  }
+                />
+                {isGatewayPayment && pspRefId && (
+                  <KeyValue label="Transação PSP" value={pspRefId.length > 18 ? `#${pspRefId.slice(0, 12)}…` : pspRefId} />
+                )}
+                {isGatewayPayment && (charge.gateway_fee_cents ?? 0) > 0 && (
+                  <KeyValue label="Tarifa gateway" value={formatMoneyBR((charge.gateway_fee_cents ?? 0) / 100)} />
+                )}
+                {isGatewayPayment && charge.gateway_net_cents != null && (
+                  <KeyValue label="Líquido gateway" value={formatMoneyBR(charge.gateway_net_cents / 100)} />
+                )}
                 <KeyValue label="Valor pago" value={formatMoneyBR(paidAmountDisplay)} />
                 {(statusNormalized === "PARTIALLY_PAID" || remainingAmount > 0.005) && (
                   <KeyValue label="Saldo em aberto" value={formatMoneyBR(remainingAmount)} />
+                )}
+                {safeReceiptHref && !charge.is_sandbox && (
+                  <div className="no-print pt-1.5 print:hidden">
+                    <a
+                      href={safeReceiptHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-sans text-xs font-medium text-primary underline underline-offset-2"
+                    >
+                      Abrir comprovante do provedor
+                    </a>
+                  </div>
                 )}
               </div>
             </>

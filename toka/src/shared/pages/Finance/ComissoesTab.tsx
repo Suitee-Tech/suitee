@@ -17,7 +17,7 @@ import { toast } from "sonner";
 import { commissionService, Commission, CommissionStatus } from "../../services/commission.service";
 import { formatMoneyBR, formatISODateBR } from "../../utils/format";
 import { CommissionDetailDrawer, CommissionDrawerAction } from "../../components/CommissionDetailDrawer";
-import { MarkPaidCommissionModal } from "../../components/MarkPaidCommissionModal";
+import { MarkPaidCommissionModal, type MarkPaidCommissionMode } from "../../components/MarkPaidCommissionModal";
 import { CancelarCobrancaDialog } from "../../components/CancelarCobrancaDialog";
 import { Button } from "../../ui/button";
 import { DatePicker } from "../../ui/date-picker";
@@ -37,7 +37,7 @@ import { FinanceKpiCard } from "../../components/finance/FinanceKpiCard";
 import { NativeSelect } from "../../ui/native-select";
 
 const STATUS_OPTIONS: { value: CommissionStatus | "ALL"; label: string }[] = [
-  { value: "ALL", label: "Todos status" },
+  { value: "ALL", label: "Todos os status" },
   { value: "PENDING", label: "Pendentes" },
   { value: "APPROVED", label: "Aprovadas" },
   { value: "PAID", label: "Pagas" },
@@ -107,6 +107,7 @@ export function ComissoesTab() {
   // Selected for detail / actions
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [payingId, setPayingId] = useState<string | null>(null);
+  const [payingMode, setPayingMode] = useState<MarkPaidCommissionMode>("mark-paid");
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [reversingId, setReversingId] = useState<string | null>(null);
 
@@ -220,6 +221,10 @@ export function ComissoesTab() {
           applyUpdate(updated);
           toast.success("Comissão aprovada");
         } else if (action === "pay") {
+          setPayingMode("mark-paid");
+          setPayingId(commission.id);
+        } else if (action === "attach-proof") {
+          setPayingMode("attach-proof");
           setPayingId(commission.id);
         } else if (action === "cancel") {
           setCancellingId(commission.id);
@@ -565,9 +570,10 @@ export function ComissoesTab() {
         }}
       />
 
-      {/* Mark paid modal */}
+      {/* Mark paid / attach proof modal */}
       {payingCommission && (
         <MarkPaidCommissionModal
+          mode={payingMode}
           commissionId={payingCommission.id}
           brokerLabel={brokerName(payingCommission.broker_id)}
           netAmount={payingCommission.net_amount ?? payingCommission.gross_amount ?? payingCommission.amount}
@@ -576,10 +582,9 @@ export function ComissoesTab() {
             try {
               const updated = await commissionService.pay(id, data);
               applyUpdate(updated);
-              toast.success("Comissão marcada como paga");
+              toast.success(payingMode === "attach-proof" ? "Comprovante anexado à comissão." : "Comissão marcada como paga");
             } catch (err) {
               console.error(err);
-              toast.error("Não foi possível marcar como paga.");
               throw err;
             }
           }}
@@ -591,7 +596,7 @@ export function ComissoesTab() {
         <CancelarCobrancaDialog
           open={!!cancellingId}
           title="Cancelar Comissão"
-          description="A comissão será marcada como CANCELADA. O motivo entra no audit trail."
+          description="A comissão será marcada como CANCELADA. O motivo entra na trilha de auditoria."
           contextLine={`${brokerName(cancellingCommission.broker_id)} · ${dealLabel(cancellingCommission.deal_id)}`}
           onCancel={() => setCancellingId(null)}
           onConfirm={async (reason) => {

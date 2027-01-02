@@ -105,7 +105,7 @@ export function PayoutMarkPaidModal({
 
     // Sem evidência não há baixa: o pagamento aconteceu fora do sistema e o
     // comprovante é o rastro de auditoria da ordem.
-    if (!proof.file && !values.proof_url.trim()) {
+    if (proofRequired && !proof.file && !values.proof_url.trim()) {
       const message = "Anexe o comprovante antes de confirmar.";
       setSubmitError(message);
       toast.error(message);

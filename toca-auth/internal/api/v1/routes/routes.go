@@ -2,6 +2,7 @@ package routes
 
 import (
 	"context"
+	"crypto/subtle"
 	"net/http"
 	"os"
 	"strings"
@@ -271,6 +272,26 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 
 			auth.GET("/internal/companies/:id", pkgAuth.RequireInternalKey(), authHandler.GetCompanyInternal)
 			auth.GET("/internal/companies/:id/members", pkgAuth.RequireInternalKey(), authHandler.ListCompanyMembersInternal)
+			// Dedicated constant-time internal auth without shared ClientIP 60/min cap
+			// (VerifyScopedStepUpInternal applies per-(service, account_id) limiting).
+			auth.POST("/internal/verify-step-up", func(c *gin.Context) {
+				expected := os.Getenv("INTERNAL_API_KEY")
+				provided := c.GetHeader("X-Internal-Key")
+				if id, ok := pkgAuth.ResolveServiceIdentity(provided); ok {
+					c.Set("internal_service_name", id.Name)
+					c.Set("internal_service_identity", id)
+					c.Next()
+					return
+				}
+				if expected != "" && subtle.ConstantTimeCompare([]byte(expected), []byte(provided)) == 1 {
+					c.Set("internal_service_name", "legacy")
+					c.Set("internal_service_identity", pkgAuth.ServiceIdentity{Name: "legacy", Legacy: true})
+					c.Next()
+					return
+				}
+				logger.Warn("auth.internal_stepup_denied", "reason", "invalid_key", "client_ip", c.ClientIP())
+				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"success": false, "error": "unauthorized internal access"})
+			}, mfaHandler.VerifyScopedStepUpInternal)
 
 			// Protected routes
 			auth.Use(pkgAuth.InternalOrMiddleware(pkgAuth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), pkgAuth.RejectServicePrincipal())
@@ -283,6 +304,7 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 				auth.POST("/logout", authHandler.Logout)
 				auth.POST("/logout-all", authHandler.LogoutAll)
 				auth.GET("/2fa/status", mfaHandler.GetStatus)
+				auth.POST("/2fa/setup/authorize", mfaHandler.AuthorizeReconfigure)
 				auth.POST("/2fa/totp/init", mfaHandler.InitTOTPSetup)
 				auth.POST("/2fa/totp/confirm", mfaHandler.ConfirmTOTPSetup)
 				auth.POST("/2fa/email/request", mfaHandler.RequestEmailEnable)

@@ -456,6 +456,13 @@ export const requestStepUpSecurityCode = async (client: AxiosInstance = api): Pr
   await client.post('/auth/security-code/request', {});
 };
 
+export const authorize2FAReconfigure = async (
+  payload: { current_password?: string; security_code?: string },
+  client: AxiosInstance = api,
+): Promise<void> => {
+  await client.post('/auth/2fa/setup/authorize', payload);
+};
+
 export const regenerateRecoveryCodes = async (
   payload: { current_password?: string; security_code?: string },
   client: AxiosInstance = api,
@@ -567,8 +574,10 @@ export const switchContext = async (companyId: string): Promise<LoginResponse> =
  * duas trocas concorrentes do mesmo refresh token fariam o provedor tratar
  * reuso como vazamento e derrubar a sessão.
  */
-export const refreshTokenRequest = async (): Promise<LoginResponse> => {
-  const access_token = await refreshAdminAccessToken();
+export const refreshTokenRequest = async (
+  options?: { ignoreTransientDiagnostics?: boolean },
+): Promise<LoginResponse> => {
+  const access_token = await refreshAdminAccessToken(undefined, options);
   return { access_token };
 };
 

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -146,14 +147,37 @@ func (f *fiscalRepoStub) CountChargesByYear(ctx context.Context, tenantID string
 }
 
 // transferListerStub devolve repasses pré-carregados por mês de referência
-// ("YYYY-MM"), respeitando limit/offset para exercitar a paginação de
-// listTransfersForMonth.
+// ("YYYY-MM"). Quando referenceMonth == "" e status != "" (ex.: GenerateInformes,
+// que filtra por StatusProcessed + ProcessedAt), agrega todos os meses em ordem;
+// quando ambos são vazios, devolve vazio para preservar o fallback mensal de
+// loadTransfersForDimob (que usa a chave do mês como fallbackMonth).
 type transferListerStub struct {
 	byMonth map[string][]*transfer.OwnerTransfer
 }
 
 func (s *transferListerStub) List(ctx context.Context, tenantID, contractID, ownerID, status, referenceMonth string, limit, offset int64) ([]*transfer.OwnerTransfer, int64, error) {
-	all := s.byMonth[referenceMonth]
+	var all []*transfer.OwnerTransfer
+	if referenceMonth != "" {
+		all = s.byMonth[referenceMonth]
+	} else if status != "" {
+		months := make([]string, 0, len(s.byMonth))
+		for m := range s.byMonth {
+			months = append(months, m)
+		}
+		sort.Strings(months)
+		for _, m := range months {
+			all = append(all, s.byMonth[m]...)
+		}
+	}
+	if status != "" {
+		filtered := make([]*transfer.OwnerTransfer, 0, len(all))
+		for _, tr := range all {
+			if tr != nil && string(tr.Status) == status {
+				filtered = append(filtered, tr)
+			}
+		}
+		all = filtered
+	}
 	total := int64(len(all))
 	if offset >= total {
 		return nil, total, nil
@@ -606,16 +630,19 @@ func TestGenerateInformes_SeparatesRentalAndSale(t *testing.T) {
 	env := newDimobEnv(t)
 	defer env.Close()
 	repo := &fiscalRepoStub{}
+	mar2025 := time.Date(2025, 3, 15, 15, 0, 0, 0, time.UTC)
 	transfers := &transferListerStub{byMonth: map[string][]*transfer.OwnerTransfer{
 		"2025-03": {
 			{
 				ContractID: "ctr-rent", OwnerID: "lead-customer", PropertyID: "prop-1",
 				SettlementType: "rent", GrossRent: 2800, AdminFeeAmount: 280, NetAmount: 2158.72,
+				Status: transfer.StatusProcessed, ProcessedAt: &mar2025,
 				EconomicBreakdown: &transfer.EconomicBreakdown{Flow: "rent", IntermediationRevenueCents: 36128},
 			},
 			{
 				ContractID: "ctr-sale", OwnerID: "lead-customer", PropertyID: "prop-1",
 				SettlementType: "sale", GrossRent: 1400000, NetAmount: 1316000,
+				Status: transfer.StatusProcessed, ProcessedAt: &mar2025,
 				EconomicBreakdown: &transfer.EconomicBreakdown{Flow: "sale", AgencyRevenueCents: 8400000},
 			},
 		},
@@ -887,12 +914,14 @@ func TestDimobAggregates_SumsRentalsAndSales(t *testing.T) {
 
 func TestGenerateInformes_AggregatesByOwner(t *testing.T) {
 	repo := &fiscalRepoStub{}
+	jan2025 := time.Date(2025, 1, 20, 15, 0, 0, 0, time.UTC)
 	transfers := &transferListerStub{byMonth: map[string][]*transfer.OwnerTransfer{
 		"2025-01": {
-			{OwnerID: "owner-1", GrossRent: 1000, AdminFeeAmount: 100, NetAmount: 900, Status: transfer.StatusProcessed},
-			{OwnerID: "owner-2", GrossRent: 2000, AdminFeeAmount: 200, NetAmount: 1800, Status: transfer.StatusProcessed},
+			{OwnerID: "owner-1", GrossRent: 1000, AdminFeeAmount: 100, NetAmount: 900, Status: transfer.StatusProcessed, ProcessedAt: &jan2025},
+			{OwnerID: "owner-2", GrossRent: 2000, AdminFeeAmount: 200, NetAmount: 1800, Status: transfer.StatusProcessed, ProcessedAt: &jan2025},
 		},
 		"2025-02": {
+			// APPROVED ainda não foi pago — regime de caixa exclui do informe anual.
 			{OwnerID: "owner-1", GrossRent: 1000, AdminFeeAmount: 100, NetAmount: 900, Status: transfer.StatusApproved},
 		},
 	}}
@@ -910,7 +939,8 @@ func TestGenerateInformes_AggregatesByOwner(t *testing.T) {
 	if o1.OwnerID != "owner-1" {
 		t.Fatalf("informe[0] owner = %q, want owner-1", o1.OwnerID)
 	}
-	if o1.TotalGross != 2000 || o1.TotalAdminFee != 200 || o1.TotalNet != 1800 {
+	// Regime de caixa: apenas o repasse PROCESSED de owner-1 entra (APPROVED fica fora).
+	if o1.TotalGross != 1000 || o1.TotalAdminFee != 100 || o1.TotalNet != 900 {
 		t.Errorf("owner-1 agregado errado: gross=%v fee=%v net=%v", o1.TotalGross, o1.TotalAdminFee, o1.TotalNet)
 	}
 	if informes[1].OwnerID != "owner-2" || informes[1].TotalGross != 2000 {
@@ -928,9 +958,10 @@ func TestGenerateInformes_AggregatesByOwner(t *testing.T) {
 
 func TestGenerateInformes_SkipsCancelled(t *testing.T) {
 	repo := &fiscalRepoStub{}
+	may2025 := time.Date(2025, 5, 10, 15, 0, 0, 0, time.UTC)
 	transfers := &transferListerStub{byMonth: map[string][]*transfer.OwnerTransfer{
 		"2025-05": {
-			{OwnerID: "owner-1", GrossRent: 1000, AdminFeeAmount: 100, NetAmount: 900, Status: transfer.StatusProcessed},
+			{OwnerID: "owner-1", GrossRent: 1000, AdminFeeAmount: 100, NetAmount: 900, Status: transfer.StatusProcessed, ProcessedAt: &may2025},
 			{OwnerID: "owner-1", GrossRent: 5000, AdminFeeAmount: 500, NetAmount: 4500, Status: transfer.StatusCancelled},
 		},
 	}}
@@ -952,9 +983,10 @@ func TestGenerateInformes_RegenUpdatesExisting(t *testing.T) {
 	// owner-1 já tem informe no ano — regerar atualiza, não duplica.
 	prior := fiscal.NewInforme("tenant-1", 2025, "owner-1", "Maria", 1, 1, 1, 1)
 	repo := &fiscalRepoStub{existingInformes: []*fiscal.Informe{prior}}
+	jul2025 := time.Date(2025, 7, 12, 15, 0, 0, 0, time.UTC)
 	transfers := &transferListerStub{byMonth: map[string][]*transfer.OwnerTransfer{
 		"2025-07": {
-			{OwnerID: "owner-1", GrossRent: 3000, AdminFeeAmount: 300, NetAmount: 2700, Status: transfer.StatusProcessed},
+			{OwnerID: "owner-1", GrossRent: 3000, AdminFeeAmount: 300, NetAmount: 2700, Status: transfer.StatusProcessed, ProcessedAt: &jul2025},
 		},
 	}}
 	svc := NewFiscalService(repo).WithTransferLister(transfers)
@@ -1003,11 +1035,13 @@ func TestGenerateInformes_AggregatesIntermediation(t *testing.T) {
 	// T-05: a linha de intermediação imobiliária do informe anual soma a
 	// comissão retida do EconomicBreakdown (centavos) dos repasses do ano.
 	repo := &fiscalRepoStub{}
+	mar2025 := time.Date(2025, 3, 18, 15, 0, 0, 0, time.UTC)
+	aug2025 := time.Date(2025, 8, 18, 15, 0, 0, 0, time.UTC)
 	transfers := &transferListerStub{byMonth: map[string][]*transfer.OwnerTransfer{
 		"2025-03": {
 			{
 				OwnerID: "owner-1", GrossRent: 3000, AdminFeeAmount: 300, NetAmount: 2200,
-				Status: transfer.StatusProcessed,
+				Status: transfer.StatusProcessed, ProcessedAt: &mar2025,
 				EconomicBreakdown: &transfer.EconomicBreakdown{
 					IntermediationRevenueCents: 50000, // R$ 500,00
 				},
@@ -1016,7 +1050,7 @@ func TestGenerateInformes_AggregatesIntermediation(t *testing.T) {
 		"2025-08": {
 			{
 				OwnerID: "owner-1", GrossRent: 2000, AdminFeeAmount: 200, NetAmount: 1750,
-				Status: transfer.StatusProcessed,
+				Status: transfer.StatusProcessed, ProcessedAt: &aug2025,
 				EconomicBreakdown: &transfer.EconomicBreakdown{
 					IntermediationRevenueCents: 5000, // R$ 50,00
 				},
@@ -1043,9 +1077,10 @@ func TestGenerateInformes_AggregatesIntermediation(t *testing.T) {
 func TestGenerateInformes_IntermediationWithoutBreakdownIsZero(t *testing.T) {
 	// Repasses legados sem EconomicBreakdown não inventam intermediação.
 	repo := &fiscalRepoStub{}
+	may2025 := time.Date(2025, 5, 14, 15, 0, 0, 0, time.UTC)
 	transfers := &transferListerStub{byMonth: map[string][]*transfer.OwnerTransfer{
 		"2025-05": {
-			{OwnerID: "owner-1", GrossRent: 1000, AdminFeeAmount: 100, NetAmount: 900, Status: transfer.StatusProcessed},
+			{OwnerID: "owner-1", GrossRent: 1000, AdminFeeAmount: 100, NetAmount: 900, Status: transfer.StatusProcessed, ProcessedAt: &may2025},
 		},
 	}}
 	svc := NewFiscalService(repo).WithTransferLister(transfers)

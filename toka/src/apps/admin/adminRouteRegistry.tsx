@@ -119,7 +119,10 @@ const LAYOUT_ROUTES: AdminRouteDef[] = [
   // causava ReferenceError porque `FinancePage` não reconhece o módulo. A rota
   // canônica é `/inadimplencia`; este redirect intercepta o deep-link antigo.
   { path: "financeiro/inadimplencia", Component: () => <Navigate to="/inadimplencia" replace />, permissions: ["module:finance", ["collections:read", "charges:read"]] },
-  { path: "financeiro/:module", Component: FinancePage, permissions: ["module:finance", "finance:read"] },
+  { path: "financeiro/fiscal", Component: () => <Navigate to="/fiscal" replace />, permissions: ["module:finance", "fiscal:read"] },
+  // Wildcard removido: slugs desconhecidos em `/financeiro/*` devem cair na
+  // rota 404 neutra em vez do shell legado `Finance.tsx`.
+  { path: "financeiro/*", Component: NotFoundRoute },
   { path: "configuracoes/financeiro", Component: FinancialSettingsPage, permissions: ["module:finance", "finance:write"] },
   { path: "inadimplencia", Component: InadimplenciaPage, permissions: ["module:finance", ["collections:read", "charges:read"]] },
   { path: "fiscal", Component: FiscalReportsPage, permissions: ["module:finance", "fiscal:read"] },

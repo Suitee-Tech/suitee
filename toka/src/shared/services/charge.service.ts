@@ -55,8 +55,68 @@ export interface ChargePaymentEntry {
   amount_cents: number;
   method: string;
   paid_at: string;
+  source?: "gateway" | "manual" | string;
+  provider?: string;
+  external_id?: string;
+  external_event_id?: string;
+  gateway_fee_cents?: number;
+  psp_receipt_url?: string;
+  proof_url?: string;
+  note?: string;
+  recorded_by?: string;
   allocation_method?: string;
   allocations?: ChargeAllocation[];
+}
+
+export type SettlementStatus =
+  | "not_applicable"
+  | "awaiting_settlement"
+  | "settled"
+  | "double_payment_review"
+  | "cancelled_charge_paid_review"
+  | "refund_review_required";
+
+export type PaymentLinkState =
+  | "none"
+  | "generating"
+  | "active"
+  | "expired"
+  | "stale"
+  | "cancelling"
+  | "cancelled"
+  | "cancel_unsupported"
+  | "cancel_failed";
+
+export interface ChargeGatewayContext {
+  provider?: string;
+  provider_display_name?: string;
+  supports_remote_cancel: boolean;
+  enabled_methods?: string[];
+  gateway_fee_bearer?: "agency" | "owner" | string;
+  settlement_release_policy?: "on_received" | "on_confirmed" | string;
+  auto_cancel_on_manual_pay: boolean;
+  auto_cancel_on_edit: boolean;
+  requires_customer_doc: boolean;
+  requires_customer_phone: boolean;
+  requires_customer_email: boolean;
+  missing_payer_fields?: string[];
+}
+
+export interface PaymentTimelineEntry {
+  id: string;
+  event_type: string;
+  status: string;
+  payment_method_used?: string;
+  amount_cents?: number | null;
+  gateway_fee_cents?: number | null;
+  is_simulated: boolean;
+  received_at: string;
+}
+
+/** Formats integer cents as BRL currency. Never pass reais floats here. */
+export function formatCentsBRL(cents: number | null | undefined): string {
+  if (cents == null || !Number.isFinite(cents)) return "—";
+  return (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 }
 
 export interface Charge {
@@ -72,12 +132,35 @@ export interface Charge {
   type: string;
   description: string;
   reference_month: string;
+  /** Valores monetários abaixo estão em REAIS (float). Campos *_cents estão em CENTAVOS (int). */
   amount: number;
   late_fee: number;
   interest: number;
   discount: number;
   total_amount: number;
   due_date: string;
+  /** Link e conciliação online (v3.0). */
+  payment_url?: string;
+  payment_external_id?: string;
+  payment_provider?: string;
+  payment_expires_at?: string | null;
+  is_sandbox?: boolean;
+  gateway_config_id?: string;
+  settlement_status?: SettlementStatus | string;
+  expected_settlement_date?: string | null;
+  settled_at?: string | null;
+  gateway_fee_cents?: number;
+  anticipation_fee_cents?: number;
+  chargeback_fee_cents?: number;
+  gateway_net_cents?: number | null;
+  stale_payment_link?: boolean;
+  payment_link_state?: PaymentLinkState | string;
+  payment_link_revision?: number;
+  psp_session_id?: string;
+  psp_payment_intent_id?: string;
+  psp_order_id?: string;
+  psp_charge_id?: string;
+  gateway_context?: ChargeGatewayContext;
   /**
    * Dias de atraso em DIAS CIVIS no fuso do produto (`Charge.OverdueDays` no
    * backend): a cobrança vence no dia e só atrasa no dia seguinte, então 0
@@ -103,6 +186,7 @@ export interface Charge {
   payment_method?: string;
   payments?: ChargePaymentEntry[];
   status: string;
+  discount_scope?: "rent_only" | "proportional";
   line_items?: ChargeLineItem[];
   reminders_sent?: ChargeReminderEntry[];
   created_at: string;
@@ -128,6 +212,7 @@ export interface CreateChargeDTO {
   amount: number;
   due_date: string;
   discount?: number;
+  discount_scope?: "rent_only" | "proportional";
   line_items?: ChargeLineItem[];
   deal_id?: string;
   lead_id?: string;
@@ -227,6 +312,15 @@ class ChargeService {
     return response.data;
   }
 
+  async reverse(id: string, reason: string) {
+    const response = await api.post<{ data: Charge }>(
+      `${this.baseUrl}/${id}/reverse`,
+      { reason },
+      { headers: { "Idempotency-Key": newIdempotencyKey() } },
+    );
+    return response.data;
+  }
+
   async getOverdue() {
     const response = await api.get<{ data: Charge[] }>(`${this.baseUrl}/overdue`);
     return response.data;
@@ -274,6 +368,38 @@ class ChargeService {
     const response = await api.get<{ data: SecurityDepositBalance }>(`/contracts/${contractId}/security-deposit-balance`, {
       params: { held },
     });
+    return response.data;
+  }
+
+  async generatePaymentLink(
+    chargeId: string,
+    opts?: { force?: boolean },
+  ): Promise<{ url: string; external_id?: string; provider?: string; expires_at?: string | null }> {
+    const response = await api.post<{ data?: { url?: string; URL?: string; external_id?: string; ExternalID?: string; provider?: string; Provider?: string; expires_at?: string | null; ExpiresAt?: string | null } }>(
+      `/charges/${encodeURIComponent(chargeId)}/payment-link`,
+      opts?.force ? { force: true } : {},
+    );
+    const raw = response.data?.data ?? (response.data as { url?: string; URL?: string; external_id?: string; ExternalID?: string; provider?: string; Provider?: string; expires_at?: string | null; ExpiresAt?: string | null });
+    return {
+      url: raw?.url ?? raw?.URL ?? "",
+      external_id: raw?.external_id ?? raw?.ExternalID,
+      provider: raw?.provider ?? raw?.Provider,
+      expires_at: raw?.expires_at ?? raw?.ExpiresAt ?? null,
+    };
+  }
+
+  async getPaymentTimeline(chargeId: string): Promise<PaymentTimelineEntry[]> {
+    const response = await api.get<{ data?: { events?: PaymentTimelineEntry[] } }>(
+      `${this.baseUrl}/${encodeURIComponent(chargeId)}/payment-timeline`,
+    );
+    return Array.isArray(response.data?.data?.events) ? response.data!.data!.events! : [];
+  }
+
+  async refreshPaymentReceipt(chargeId: string, paymentId?: string) {
+    const response = await api.post<{ data: Charge }>(
+      `${this.baseUrl}/${encodeURIComponent(chargeId)}/refresh-receipt`,
+      paymentId ? { payment_id: paymentId } : {},
+    );
     return response.data;
   }
 }

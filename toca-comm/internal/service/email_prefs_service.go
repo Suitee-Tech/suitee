@@ -33,6 +33,9 @@ var emailPrefCategories = []struct {
 	{CategoryAppointments, "Agenda e visitas"},
 	{CategoryRecommendations, "Sugestões do corretor"},
 	{CategoryChatReminders, "Lembretes de mensagens não lidas"},
+	{CategoryFinanceReceipts, "Recibos e confirmações de pagamento"},
+	{CategoryFinanceBilling, "Cobranças e lembretes de vencimento"},
+	{CategoryFinanceOpsAlert, "Alertas operacionais de pagamentos"},
 }
 
 // EmailPrefCategories é a lista canônica de categorias (ordem de exibição).
@@ -63,6 +66,8 @@ func IsEmailPrefCategoryLocked(category EmailCategory, functionalRole string) bo
 		return functionalRole == "cliente"
 	case CategoryLeadAssigned:
 		return functionalRole != "cliente"
+	case CategoryFinanceReceipts:
+		return functionalRole == "cliente"
 	default:
 		return false
 	}

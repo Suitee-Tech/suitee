@@ -51,7 +51,7 @@ describe('FinancialSettings navigation', () => {
     renderSettings('/financial-settings?tab=accounts');
 
     expect(await screen.findByRole('table')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Plano de contas' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('tab', { name: 'Plano de contas' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.queryByRole('button', { name: 'Salvar alterações' })).not.toBeInTheDocument();
     expect(screen.getByText(/são despesas e obrigações até o pagamento/i)).toBeInTheDocument();
   });
@@ -60,13 +60,13 @@ describe('FinancialSettings navigation', () => {
     const user = userEvent.setup();
     renderSettings('/financial-settings?origin=finance');
     await screen.findByRole('button', { name: 'Salvar alterações' });
-    await user.click(screen.getByRole('button', { name: 'Plano de contas' }));
+    await user.click(screen.getByRole('tab', { name: 'Plano de contas' }));
 
     expect(await screen.findByRole('table')).toBeInTheDocument();
     expect(screen.getByLabelText('Localização atual')).toHaveTextContent('/financial-settings?origin=finance&tab=accounts');
     expect(screen.queryByRole('button', { name: 'Salvar alterações' })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Repasse' }));
+    await user.click(screen.getByRole('tab', { name: 'Repasse' }));
     expect(screen.getByRole('checkbox')).toBeChecked();
     expect(screen.getByText(/Aprovar e confirmar o pagamento continua sendo uma ação do responsável financeiro/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Salvar alterações' })).toBeInTheDocument();
@@ -80,9 +80,9 @@ describe('FinancialSettings navigation', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Não foi possível carregar as configurações financeiras.');
     expect(screen.queryByRole('button', { name: 'Salvar alterações' })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Plano de contas' }));
+    await user.click(screen.getByRole('tab', { name: 'Plano de contas' }));
     expect(await screen.findByRole('table')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Valores padrão' }));
+    await user.click(screen.getByRole('tab', { name: 'Valores padrão' }));
     await user.click(screen.getByRole('button', { name: 'Tentar novamente' }));
 
     await waitFor(() => expect(screen.getByRole('button', { name: 'Salvar alterações' })).toBeEnabled());

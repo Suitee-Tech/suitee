@@ -168,9 +168,10 @@ func TestStripeGateway_ParseWebhookEvent_checkout_session_completed(t *testing.T
 		"type": "checkout.session.completed",
 		"data": map[string]any{
 			"object": map[string]any{
-				"id":           "cs_completed_xyz",
-				"amount_total": int64(10000),
-				"created":      time.Now().Unix(),
+				"id":             "cs_completed_xyz",
+				"amount_total":   int64(10000),
+				"payment_status": "paid",
+				"created":        time.Now().Unix(),
 				"metadata": map[string]string{
 					"charge_id": "charge-checkout-1",
 				},

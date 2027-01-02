@@ -120,7 +120,7 @@ export const refreshPortalAccessToken = (): Promise<string> =>
  */
 export const isPortalPublicAuthEndpoint = (url: string | undefined): boolean => {
   const u = String(url ?? '');
-  return /\/auth\/(portal\/(login|otp\/(request|verify)|activation\/(request|confirm)|refresh)|otp\/|forgot-password|reset-password|2fa\/(verify|email-code|setup\/))/i.test(u);
+  return /\/auth\/(portal\/(login|otp\/(request|verify)|activation\/(request|confirm)|refresh)|otp\/|forgot-password|reset-password|2fa\/(verify|email-code|setup\/(totp|email)\/(init|confirm|request)))/i.test(u);
 };
 
 export const shouldRefreshPortalRequest = ({

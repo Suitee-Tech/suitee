@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   Building2,
@@ -6,12 +6,16 @@ import {
   CheckCircle2,
   Copy,
   DollarSign,
+  ExternalLink,
   FileText,
   History as HistoryIcon,
   Home,
+  Link2,
   ListTree,
+  Loader2,
   Pencil,
   Receipt,
+  RotateCcw,
   Send,
   User,
   Wrench,
@@ -22,13 +26,25 @@ import { clsx } from "clsx";
 import { toast } from "sonner";
 import { useNavigate } from "react-router";
 
+import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { ConfirmDialog } from "./ConfirmDialog";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "../ui/sheet";
 import { TooltipText } from "../ui/TooltipText";
-import { formatCompetencia, formatISODateBR, formatDateTimeBR } from "../utils/format";
+import { formatCompetencia, formatISODateBR, formatTimestampBR } from "../utils/format";
+import { formatPaymentMethodLabel } from "../contracts/contractSemantics";
+import { safeExternalUrl } from "../utils/sanitizeHtmlUrl";
 import { DivergenceResolutionCard } from "./lancamentos/DivergenceResolutionCard";
+import { FinancialProofCard } from "./lancamentos/FinancialProofCard";
+import { auditService, type AuditTrailEntry } from "../services/audit.service";
 import { chargeToLancamento } from "../lib/lancamentos/mappers";
-import type { Charge } from "../services/charge.service";
+import {
+  chargeService,
+  formatCentsBRL,
+  type Charge,
+  type PaymentTimelineEntry,
+} from "../services/charge.service";
+import { notifyApiError } from "../services/errorToast";
 import { availableChargeActions, mapChargeStatus, normalizeChargeStatus, type ChargeAction } from "../utils/charge";
 import { usePermissionsContext } from "../context/PermissionsContext";
 import { useRepairRentalAllocationsEligibilityQuery, useRepairRentalAllocationsMutation } from "../hooks/useContracts";
@@ -40,6 +56,7 @@ import { ALLOCATION_TYPE_LABEL } from "../lib/finance/allocationLabels";
 export interface ChargeDetailContractInfo {
   id?: string;
   status?: string;
+  type?: string;
   property_title?: string;
   client?: string;
 }
@@ -76,7 +93,7 @@ const formatDate = (iso?: string) => {
 
 const formatDateTime = (iso?: string) => {
   if (!iso) return "—";
-  const out = formatDateTimeBR(iso);
+  const out = formatTimestampBR(iso);
   return out || "—";
 };
 
@@ -128,7 +145,43 @@ export type EconomicBreakdown = {
 const isImobiliariaItem = (item: { allocation_type?: string; economic_owner_id?: string; settlement_mode?: string }) =>
   item.allocation_type === "revenue" || item.settlement_mode === "arrecadacao";
 
-const classifyByAllocationType = (t: string | undefined): keyof EconomicBreakdown => {
+const formatGatewayProviderLabel = (raw?: string) => {
+  const key = (raw ?? "").toLowerCase().trim();
+  if (key === "asaas") return "Asaas";
+  if (key === "stripe") return "Stripe";
+  if (key === "mercadopago") return "Mercado Pago";
+  if (key === "pagarme") return "Pagar.me";
+  if (key === "abacatepay") return "AbacatePay";
+  if (key === "sandbox") return "Simulador Interno";
+  return raw?.trim() || "";
+};
+
+const TIMELINE_STATUS_LABEL: Record<string, string> = {
+  received: "Recebido",
+  processing: "Processando",
+  processed: "Processado",
+  duplicate: "Duplicado",
+  ignored: "Ignorado",
+  error: "Erro",
+  signature_invalid: "Assinatura inválida",
+  ip_blocked: "IP bloqueado",
+  tenant_mismatch: "Empresa divergente",
+  environment_mismatch: "Ambiente divergente",
+  amount_mismatch: "Valor divergente",
+};
+
+const classifyByAllocationType = (
+  t: string | undefined,
+  sourceType?: string,
+  purpose?: string,
+): keyof EconomicBreakdown => {
+  if (
+    sourceType === "sale_commission_payable" ||
+    purpose === "sale_commission_broker" ||
+    purpose === "rental_intermediation_broker"
+  ) {
+    return "corretor";
+  }
   switch (t) {
     case "revenue":
       return "imobiliaria";
@@ -168,7 +221,7 @@ function computePlannedBucketsCents(charge: Charge): Record<BreakdownDestKey, nu
   for (const li of charge.line_items ?? []) {
     const cents = Math.max(0, Math.round(li.amount_cents ?? 0));
     if (li.allocation_type) {
-      const key = classifyByAllocationType(li.allocation_type) as BreakdownDestKey;
+      const key = classifyByAllocationType(li.allocation_type, li.source_type) as BreakdownDestKey;
       buckets[key] += cents;
     } else if (li.economic_owner_id && li.economic_owner_id === charge.tenant_id) {
       buckets.imobiliaria += cents;
@@ -199,12 +252,15 @@ export function computeRemainingEconomicBreakdown(
     ? charge.payments.reduce((sum, p) => sum + (p.amount_cents ?? 0), 0) / 100
     : (charge.paid_amount ?? 0);
 
+  const statusNorm = normalizeChargeStatus(charge.status);
+  const isClosed = statusNorm === "CANCELLED" || statusNorm === "REVERSED" || statusNorm === "PAID";
+
   const result: EconomicBreakdown = {
     valor,
     desconto,
     total,
     pago: paid,
-    aReceber: Math.max(total - paid, 0),
+    aReceber: isClosed ? 0 : Math.max(total - paid, 0),
     imobiliaria: 0,
     corretor: 0,
     proprietario: 0,
@@ -220,7 +276,7 @@ export function computeRemainingEconomicBreakdown(
   const remainingCents = computePlannedBucketsCents(charge);
   for (const p of charge.payments ?? []) {
     for (const a of p.allocations ?? []) {
-      const key = classifyByAllocationType(a.allocation_type) as BreakdownDestKey;
+      const key = classifyByAllocationType(a.allocation_type, undefined, a.purpose) as BreakdownDestKey;
       remainingCents[key] = Math.max(0, remainingCents[key] - Math.round(a.amount_cents ?? 0));
     }
   }
@@ -272,12 +328,15 @@ export function computeEconomicBreakdown(charge: Charge): EconomicBreakdown {
     ? charge.payments.reduce((sum, p) => sum + (p.amount_cents ?? 0), 0) / 100
     : (charge.paid_amount ?? 0);
 
+  const statusNorm = normalizeChargeStatus(charge.status);
+  const isClosed = statusNorm === "CANCELLED" || statusNorm === "REVERSED" || statusNorm === "PAID";
+
   const buckets: EconomicBreakdown = {
     valor,
     desconto,
     total,
     pago: paid,
-    aReceber: Math.max(total - paid, 0),
+    aReceber: isClosed ? 0 : Math.max(total - paid, 0),
     imobiliaria: 0,
     corretor: 0,
     proprietario: 0,
@@ -290,7 +349,7 @@ export function computeEconomicBreakdown(charge: Charge): EconomicBreakdown {
   const allocs = (charge.payments ?? []).flatMap((p) => p.allocations ?? []);
   if (allocs.length > 0) {
     for (const a of allocs) {
-      const key = classifyByAllocationType(a.allocation_type);
+      const key = classifyByAllocationType(a.allocation_type, undefined, a.purpose);
       buckets[key] = (buckets[key] ?? 0) + (a.amount_cents ?? 0) / 100;
     }
     return buckets;
@@ -302,7 +361,7 @@ export function computeEconomicBreakdown(charge: Charge): EconomicBreakdown {
   for (const li of items) {
     const cents = (li.amount_cents ?? 0) / 100;
     if (li.allocation_type) {
-      const key = classifyByAllocationType(li.allocation_type);
+      const key = classifyByAllocationType(li.allocation_type, li.source_type);
       buckets[key] = (buckets[key] ?? 0) + cents;
     } else if (li.economic_owner_id && li.economic_owner_id === charge.tenant_id) {
       // A imobiliária é o dono econômico (ex.: taxa de administração).
@@ -314,6 +373,37 @@ export function computeEconomicBreakdown(charge: Charge): EconomicBreakdown {
       buckets.imobiliaria += cents;
     } else {
       buckets.outros += cents;
+    }
+  }
+  // Na projeção (antes da baixa), aplica o desconto conforme discount_scope:
+  // "proportional" rateia em todos os destinos; padrão/rent_only abate
+  // primeiro do proprietário (aluguel base), preservando encargos fixos.
+  if (desconto > 0) {
+    // Align with backend allocation semantics: empty/unspecified discount_scope means proportional.
+    if (charge.discount_scope === "rent_only") {
+      let remainingDiscount = desconto;
+      const ownerCut = Math.min(buckets.proprietario, remainingDiscount);
+      buckets.proprietario = Math.max(0, Math.round((buckets.proprietario - ownerCut) * 100) / 100);
+      remainingDiscount = Math.round((remainingDiscount - ownerCut) * 100) / 100;
+      if (remainingDiscount > 0) {
+        const otherCut = Math.min(buckets.outros, remainingDiscount);
+        buckets.outros = Math.max(0, Math.round((buckets.outros - otherCut) * 100) / 100);
+      }
+    } else {
+      const grossTotalCents = BREAKDOWN_DEST_KEYS.reduce((sum, key) => sum + Math.round((buckets[key] ?? 0) * 100), 0);
+      const discCents = Math.min(grossTotalCents, Math.round(desconto * 100));
+      if (grossTotalCents > 0 && discCents > 0) {
+        const cuts = BREAKDOWN_DEST_KEYS.map((key) => {
+          const exact = (Math.round((buckets[key] ?? 0) * 100) * discCents) / grossTotalCents;
+          return { key, floored: Math.floor(exact), remainder: exact - Math.floor(exact) };
+        });
+        const leftover = discCents - cuts.reduce((sum, c) => sum + c.floored, 0);
+        const byRem = [...cuts].sort((a, b) => b.remainder - a.remainder);
+        for (let i = 0; i < leftover && i < byRem.length; i++) byRem[i].floored += 1;
+        for (const c of cuts) {
+          buckets[c.key] = Math.max(0, Math.round((buckets[c.key] ?? 0) * 100) - c.floored) / 100;
+        }
+      }
     }
   }
   return buckets;
@@ -328,12 +418,13 @@ const StatusPill = ({ status }: { status: string }) => {
       case "Em Atraso":
         return "bg-status-critical-soft text-status-critical border-status-critical/30";
       case "Cancelada":
+      case "Reversada":
         return "bg-muted text-muted-foreground border-border";
       default:
         return "bg-status-warning-soft text-status-warning border-status-warning/30";
     }
   }, [label]);
-  const Icon = label === "Pago" ? CheckCircle2 : label === "Cancelada" ? XCircle : AlertTriangle;
+  const Icon = label === "Pago" ? CheckCircle2 : label === "Cancelada" ? XCircle : label === "Reversada" ? RotateCcw : AlertTriangle;
   return (
     <span className={clsx("inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border", style)}>
       <Icon className="w-3.5 h-3.5" /> {label}
@@ -347,14 +438,177 @@ const ACTION_META: Record<ChargeAction, { label: string; icon: typeof DollarSign
   cancel: { label: "Cancelar", icon: XCircle, variant: "destructive" },
   notify: { label: "Notificar", icon: Send, variant: "outline" },
   receipt: { label: "Recibo", icon: Receipt, variant: "outline" },
+  reverse: { label: "Estornar", icon: RotateCcw, variant: "warning" },
 };
 
 export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, propertyLabel, onClose, onAction, onResolveDivergence }: ChargeDetailDrawerProps) {
   const navigate = useNavigate();
   const { can } = usePermissionsContext();
+  const canWriteCharges = can("charges:write");
   const [repairOpen, setRepairOpen] = useState(false);
-  const repairMutation = useRepairRentalAllocationsMutation(charge?.contract_id ?? null);
-  const labels = getChargeContextLabels(charge?.type);
+  const [generatingLink, setGeneratingLink] = useState(false);
+  const [confirmLinkOpen, setConfirmLinkOpen] = useState<{ force: boolean } | null>(null);
+  const [generatedLink, setGeneratedLink] = useState<{
+    chargeId: string;
+    url: string;
+    expiresAt?: string | null;
+    provider?: string;
+  } | null>(null);
+  const [timeline, setTimeline] = useState<PaymentTimelineEntry[]>([]);
+  const [hydratedCharge, setHydratedCharge] = useState<Charge | null>(null);
+  const [recoveredEvidences, setRecoveredEvidences] = useState<AuditTrailEntry[]>([]);
+  const [refreshingReceiptId, setRefreshingReceiptId] = useState<string | null>(null);
+  const canViewAuditTrail = can("system:view_audit_trail");
+  const repairMutationHook = useRepairRentalAllocationsMutation(charge?.contract_id ?? null);
+  const effectiveCharge = hydratedCharge && charge && hydratedCharge.id === charge.id ? { ...charge, ...hydratedCharge } : charge;
+  const labels = getChargeContextLabels(effectiveCharge?.type, contract?.type);
+
+  const hasGatewayContext = Boolean(charge?.gateway_context);
+  const needsAuditRecovery = Boolean(
+    charge?.id &&
+      canViewAuditTrail &&
+      (charge.payments ?? []).some((p) => p.source !== "gateway" && !p.proof_url),
+  );
+
+  useEffect(() => {
+    setConfirmLinkOpen(null);
+    setTimeline([]);
+    setHydratedCharge(null);
+    setRecoveredEvidences([]);
+    if (!charge?.id) {
+      return;
+    }
+    let cancelled = false;
+    const targetId = charge.id;
+    chargeService
+      .getPaymentTimeline(targetId)
+      .then((rows) => {
+        if (!cancelled) setTimeline(rows);
+      })
+      .catch(() => {
+        if (!cancelled) setTimeline([]);
+      });
+    if (typeof chargeService.getById === "function" && !hasGatewayContext) {
+      Promise.resolve(chargeService.getById(targetId))
+        .then((res) => {
+          const fresh = res?.data;
+          if (!cancelled && fresh?.id === targetId) {
+            setHydratedCharge(fresh);
+          }
+        })
+        .catch(() => {
+          // Best-effort hydration for gateway_context without disrupting drawer.
+        });
+    }
+    if (needsAuditRecovery && typeof auditService?.listAuditTrail === "function") {
+      Promise.resolve(
+        auditService.listAuditTrail({
+          entity_type: "Charge",
+          entity_id: targetId,
+          action: "charge.reconciled",
+          limit: 20,
+        }),
+      )
+        .then((rows) => {
+          if (!cancelled && Array.isArray(rows)) {
+            setRecoveredEvidences(rows);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setRecoveredEvidences([]);
+        });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [charge?.id, hasGatewayContext, needsAuditRecovery]);
+
+  const handleRefreshPaymentReceipt = async (paymentId?: string) => {
+    if (!effectiveCharge?.id) return;
+    setRefreshingReceiptId(paymentId ?? "__latest__");
+    try {
+      const res = await chargeService.refreshPaymentReceipt(effectiveCharge.id, paymentId);
+      if (res?.data?.id === effectiveCharge.id) {
+        setHydratedCharge(res.data);
+      }
+      toast.success("Comprovante do provedor atualizado.");
+    } catch (err) {
+      notifyApiError(err, { context: "Buscar comprovante no provedor" });
+    } finally {
+      setRefreshingReceiptId(null);
+    }
+  };
+
+  const activePersistedUrl =
+    (generatedLink && effectiveCharge && generatedLink.chargeId === effectiveCharge.id ? generatedLink.url : undefined) ??
+    effectiveCharge?.payment_url ??
+    "";
+  const safePaymentHref = activePersistedUrl
+    ? safeExternalUrl(activePersistedUrl, { allowRelative: false, httpsOnly: !effectiveCharge?.is_sandbox }) ?? ""
+    : "";
+  const isLocallyRegenerated = Boolean(generatedLink && effectiveCharge && generatedLink.chargeId === effectiveCharge.id);
+  const isStaleLink = !isLocallyRegenerated && Boolean(effectiveCharge?.stale_payment_link || effectiveCharge?.payment_link_state === "stale");
+  const effectiveExpiresAt =
+    (generatedLink && effectiveCharge && generatedLink.chargeId === effectiveCharge.id ? generatedLink.expiresAt : undefined) ??
+    effectiveCharge?.payment_expires_at ??
+    null;
+  const isExpiredLink = Boolean(
+    effectiveExpiresAt &&
+      !effectiveExpiresAt.startsWith("0001-") &&
+      new Date(effectiveExpiresAt).getTime() < Date.now(),
+  );
+  const hasUsableLink = Boolean(activePersistedUrl && !isStaleLink && !isExpiredLink);
+  const canGenerateOrReissue =
+    Boolean(charge) &&
+    canWriteCharges &&
+    ["PENDING", "OVERDUE", "PARTIALLY_PAID"].includes(normalizeChargeStatus(charge!.status));
+  const remainingAmountReais = charge
+    ? Math.max(0, (charge.total_amount ?? charge.amount ?? 0) - (charge.paid_amount ?? 0))
+    : 0;
+
+  const copyLinkUrl = async (url: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success("Link de pagamento copiado!");
+    } catch {
+      toast.error("Não foi possível copiar o link automaticamente. Use o botão Abrir.");
+    }
+  };
+
+  const executeGenerateLink = async (force: boolean) => {
+    if (!charge) return;
+    const requestedId = charge.id;
+    setGeneratingLink(true);
+    try {
+      const link = await chargeService.generatePaymentLink(requestedId, { force });
+      const url = link.url || activePersistedUrl;
+      if (!url) {
+        toast.error("O provedor não retornou um link de pagamento.");
+        return;
+      }
+      setGeneratedLink({
+        chargeId: requestedId,
+        url,
+        expiresAt: link.expires_at ?? null,
+        provider: link.provider,
+      });
+      if (charge?.id !== requestedId) return;
+      try {
+        await navigator.clipboard.writeText(url);
+        toast.success(force ? "Novo link gerado e copiado!" : "Link de pagamento gerado e copiado!");
+      } catch {
+        toast.success(
+          force
+            ? "Novo link gerado! Copie manualmente pelo botão Copiar."
+            : "Link gerado! Copie manualmente pelo botão Copiar.",
+        );
+      }
+    } catch (err) {
+      notifyApiError(err, { context: "Link de pagamento" });
+    } finally {
+      setGeneratingLink(false);
+    }
+  };
 
   // Pré-condições baratas (tipo/status/permissão) antes de consultar o backend:
   // a elegibilidade real (plano congelado com saldo + pagamento sem
@@ -372,10 +626,16 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
 
   const copyId = () => {
     if (!charge?.id) return;
-    navigator.clipboard.writeText(charge.id).then(() => toast.success("ID copiado"));
+    navigator.clipboard
+      .writeText(charge.id)
+      .then(() => toast.success("ID copiado"))
+      .catch(() => toast.error("Não foi possível copiar o ID."));
   };
 
-  const actions = charge ? availableChargeActions(charge.status) : [];
+  const canApproveTransfer = can("finance:approve_transfer");
+  const actions = charge
+    ? availableChargeActions(charge.status).filter((a) => a !== "reverse" || canApproveTransfer)
+    : [];
   const lancamento = charge ? chargeToLancamento(charge) : null;
   const breakdown = useMemo(() => (charge ? computeEconomicBreakdown(charge) : null), [charge]);
   const composition = charge ? getChargeComposition(charge) : null;
@@ -401,6 +661,7 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
                 <SheetTitle className="text-xl font-bold text-foreground flex items-center gap-2">
                   <FileText className="w-5 h-5 text-primary-600" />
                   Detalhes da Cobrança
+                  {effectiveCharge?.is_sandbox && <Badge variant="warning">TESTE</Badge>}
                 </SheetTitle>
                 <SheetDescription className="sr-only">
                   Composição, titularidade e ações da cobrança selecionada.
@@ -408,10 +669,11 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
                 <button
                   type="button"
                   onClick={copyId}
+                  title={charge.id}
                   className="mt-1 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors group"
                   aria-label={`Copiar ID da cobrança ${charge.id}`}
                 >
-                  <span className="font-mono truncate max-w-[260px]">{charge.id}</span>
+                  <span className="font-mono truncate max-w-[260px]">{shortRef(charge.id)}</span>
                   <Copy className="w-3 h-3 opacity-50 group-hover:opacity-100" aria-hidden="true" />
                 </button>
               </div>
@@ -434,6 +696,93 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
                 />
               )}
 
+              {(activePersistedUrl || charge.settlement_status === "awaiting_settlement" || charge.settlement_status === "settled" || (charge.gateway_fee_cents ?? 0) > 0 || timeline.length > 0) && (
+                <div className="rounded-xl border border-border bg-muted/30 p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <p className="text-xs font-bold text-foreground">Pagamento Online & Conciliação</p>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {charge.is_sandbox && <Badge variant="warning">TESTE</Badge>}
+                      {hasUsableLink && <Badge variant="success">Link ativo</Badge>}
+                      {isStaleLink && <Badge variant="warning">Link desatualizado</Badge>}
+                      {!isStaleLink && isExpiredLink && <Badge variant="warning">Link expirado</Badge>}
+                      {charge.payment_link_state === "cancelling" && <Badge variant="warning">Cancelando link</Badge>}
+                      {charge.payment_link_state === "cancel_failed" && <Badge variant="critical">Falha ao cancelar link</Badge>}
+                    </div>
+                  </div>
+
+                  {activePersistedUrl && (
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <Button variant="outline" size="sm" onClick={() => void copyLinkUrl(activePersistedUrl)}>
+                        <Copy className="w-3.5 h-3.5" /> Copiar link
+                      </Button>
+                      {safePaymentHref && (
+                        <a
+                          href={safePaymentHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md border border-border bg-card text-xs font-medium text-foreground hover:bg-muted"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" /> Abrir checkout
+                        </a>
+                      )}
+                      {effectiveExpiresAt && !effectiveExpiresAt.startsWith("0001-") && (
+                        <span className="text-muted-foreground">
+                          Validade: {formatDateTime(effectiveExpiresAt)}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  {((charge.gateway_fee_cents ?? 0) > 0 ||
+                    charge.settlement_status === "awaiting_settlement" ||
+                    charge.settlement_status === "settled") && (
+                    <div className="grid grid-cols-2 gap-2 text-xs border-t border-border pt-2">
+                      <div>
+                        <span className="text-muted-foreground block">Tarifa do gateway</span>
+                        <span className="font-mono font-semibold text-foreground">
+                          {formatCentsBRL(charge.gateway_fee_cents ?? 0)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground block">Líquido recebido</span>
+                        <span className="font-mono font-semibold text-foreground">
+                          {charge.gateway_net_cents != null ? formatCentsBRL(charge.gateway_net_cents) : "—"}
+                        </span>
+                      </div>
+                      <div className="col-span-2 text-muted-foreground">
+                        Liquidação:{" "}
+                        <strong className="text-foreground">
+                          {charge.settlement_status === "settled"
+                            ? `Liquidado${charge.settled_at ? ` em ${formatDateTime(charge.settled_at)}` : ""}`
+                            : "Aguardando compensação do gateway"}
+                        </strong>
+                      </div>
+                    </div>
+                  )}
+
+                  {timeline.length > 0 && (
+                    <div className="space-y-1.5 border-t border-border pt-2">
+                      <p className="text-caption font-semibold text-muted-foreground">
+                        Notificações do provedor ({timeline.length})
+                      </p>
+                      <ul className="space-y-1">
+                        {timeline.slice(0, 5).map((ev) => (
+                          <li key={ev.id} className="flex items-center justify-between gap-2 text-xs">
+                            <span className="truncate text-foreground font-mono">
+                              {ev.event_type}
+                              {ev.is_simulated ? " (teste)" : ""}
+                            </span>
+                            <span className="shrink-0 text-muted-foreground">
+                              {TIMELINE_STATUS_LABEL[ev.status] ?? ev.status} · {formatDateTime(ev.received_at)}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div className="grid grid-cols-2 gap-4">
                 <FactCell icon={ListTree} label="Tipo" value={CHARGE_TYPE_LABEL[charge.type] || charge.type} />
                 <FactCell icon={FileText} label="Contrato" value={contract?.property_title || charge.contract_id || "Avulso"} />
@@ -448,7 +797,7 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
                   <Button variant="outline" size="sm" onClick={() => { onClose(); navigate(`/contratos/${charge.contract_id}`); }}>
                     <FileText className="w-4 h-4" /> Ver contrato
                   </Button>
-                  {charge.type !== "SALE" && (() => {
+                  {!labels.isSale && (() => {
                     const hasConsolidatedRental =
                       !contract?.status || CONSOLIDATED_RENTAL_CONTRACT_STATUSES.has(contract.status);
                     const target = hasConsolidatedRental
@@ -501,8 +850,15 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
                       <BreakdownRow label={labels.outstanding} value={breakdown.aReceber} tone="warning" />
                     )}
                   </div>
-                  <p className="col-span-2 text-micro text-muted-foreground">{labels.nature}</p>
-                  {breakdown.total - breakdown.pago <= 0 && (breakdown.imobiliaria + breakdown.corretor + breakdown.proprietario) < breakdown.pago - 0.01 && (
+                  <p className="col-span-2 text-caption text-muted-foreground">{labels.nature}</p>
+                  {breakdown.total - breakdown.pago <= 0 &&
+                    (breakdown.imobiliaria +
+                      breakdown.corretor +
+                      breakdown.proprietario +
+                      breakdown.parceiro +
+                      breakdown.tributario +
+                      breakdown.outros) <
+                      breakdown.pago - 0.01 && (
                     <p className="col-span-2 text-xs text-status-warning">
                       Parte do valor pago ainda não foi alocada a um destino econômico — verifique a composição abaixo.
                     </p>
@@ -566,27 +922,152 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
                 </Section>
               )}
 
-              {charge.payments && charge.payments.length > 0 && (
-                <Section title={`Pagamentos e composição alocada (${charge.payments.length})`}>
+              {(effectiveCharge?.payments ?? charge.payments) && (effectiveCharge?.payments ?? charge.payments)!.length > 0 && (() => {
+                const displayPayments = (effectiveCharge?.payments ?? charge.payments)!;
+                const usedAuditIds = new Set<string>();
+                const matchLegacyAudit = (payment: (typeof displayPayments)[number]) => {
+                  if (payment.proof_url || payment.source === "gateway") return undefined;
+                  const exact = recoveredEvidences.find((ev) => {
+                    if (usedAuditIds.has(ev.id)) return false;
+                    const metaAmount = Number(ev.metadata?.paid_amount);
+                    const amountMatch = Number.isFinite(metaAmount) && Math.round(metaAmount * 100) === payment.amount_cents;
+                    return amountMatch && Boolean(ev.metadata?.proof_url || ev.metadata?.note);
+                  });
+                  if (exact) {
+                    usedAuditIds.add(exact.id);
+                    return exact;
+                  }
+                  return undefined;
+                };
+                return (
+                <Section title={`Pagamentos e comprovantes (${displayPayments.length})`}>
                   <div className="col-span-2 space-y-3">
-                    {charge.payments.map((payment, paymentIndex) => {
+                    {displayPayments.map((payment, paymentIndex) => {
                       const allocations = payment.allocations ?? [];
                       const allocatedCents = allocations.reduce((sum, allocation) => sum + allocation.amount_cents, 0);
                       const allocationMismatch = allocations.length > 0 && allocatedCents !== payment.amount_cents;
+                      const isGateway =
+                        payment.source === "gateway" ||
+                        (!payment.source &&
+                          Boolean(payment.external_id || payment.psp_receipt_url));
+                      const providerName = formatGatewayProviderLabel(
+                        payment.provider || (isGateway ? effectiveCharge?.payment_provider : ""),
+                      );
+                      const legacyMatch = !isGateway ? matchLegacyAudit(payment) : undefined;
+                      const resolvedProofUrl =
+                        payment.proof_url ||
+                        (typeof legacyMatch?.metadata?.proof_url === "string" ? legacyMatch.metadata.proof_url : "");
+                      const isRecoveredProof = !payment.proof_url && Boolean(resolvedProofUrl);
+                      const resolvedNote =
+                        payment.note ||
+                        (typeof legacyMatch?.metadata?.note === "string" ? legacyMatch.metadata.note : "");
+                      const safePspReceipt = payment.psp_receipt_url
+                        ? safeExternalUrl(payment.psp_receipt_url, { allowRelative: false, httpsOnly: true }) ?? ""
+                        : "";
+                      const pspTxId =
+                        payment.external_id ||
+                        (isGateway
+                          ? effectiveCharge?.psp_charge_id ||
+                            effectiveCharge?.psp_payment_intent_id ||
+                            effectiveCharge?.psp_session_id ||
+                            effectiveCharge?.payment_external_id ||
+                            ""
+                          : "");
+                      const busyRefresh = refreshingReceiptId === (payment.id ?? "__latest__");
                       return (
-                        <div key={payment.id || `${payment.paid_at}-${paymentIndex}`} className="rounded-xl border border-border p-3">
+                        <div key={payment.id || `${payment.paid_at}-${paymentIndex}`} className="rounded-xl border border-border p-3 space-y-3">
                           <div className="flex items-start justify-between gap-3">
-                            <div>
-                              <p className="text-sm font-bold text-foreground">Pagamento {paymentIndex + 1}</p>
+                            <div className="space-y-1 min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <p className="text-sm font-bold text-foreground">Pagamento {paymentIndex + 1}</p>
+                                {isGateway ? (
+                                  <Badge variant={effectiveCharge?.is_sandbox ? "warning" : "success"}>
+                                    Gateway{providerName ? ` · ${providerName}` : ""}
+                                    {effectiveCharge?.is_sandbox ? " (TESTE)" : ""}
+                                  </Badge>
+                                ) : (
+                                  <Badge variant="neutral">Baixa manual</Badge>
+                                )}
+                              </div>
                               <p className="text-xs text-muted-foreground">
-                                {formatDateTime(payment.paid_at)} · {payment.method || "Método não informado"}
+                                {formatDateTime(payment.paid_at)} · {formatPaymentMethodLabel(payment.method) || payment.method || "Método não informado"}
                                 {payment.allocation_method && ` · ${payment.allocation_method}`}
                               </p>
+                              {isGateway && pspTxId && (
+                                <button
+                                  type="button"
+                                  title={pspTxId}
+                                  onClick={() => {
+                                    navigator.clipboard
+                                      ?.writeText(pspTxId)
+                                      .then(() => toast.success("ID da transação copiado."))
+                                      .catch(() => toast.error("Não foi possível copiar o ID."));
+                                  }}
+                                  className="inline-flex items-center gap-1 font-mono text-caption text-muted-foreground hover:text-foreground transition-colors"
+                                >
+                                  <span>PSP: {shortRef(pspTxId)}</span>
+                                  <Copy className="w-3 h-3" aria-hidden="true" />
+                                </button>
+                              )}
                             </div>
                             <span className="shrink-0 font-mono text-sm font-bold text-status-ok">
                               {formatBRL(payment.amount_cents / 100)}
                             </span>
                           </div>
+
+                          {isGateway && (
+                            <div className="flex flex-wrap items-center gap-2 text-xs">
+                              {safePspReceipt && !effectiveCharge?.is_sandbox && (
+                                <a
+                                  href={safePspReceipt}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md border border-border bg-card text-xs font-medium text-foreground hover:bg-muted transition-colors"
+                                >
+                                  <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                                  Abrir comprovante do provedor
+                                </a>
+                              )}
+                              {!safePspReceipt && !effectiveCharge?.is_sandbox && canWriteCharges && (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  disabled={Boolean(refreshingReceiptId)}
+                                  onClick={() => void handleRefreshPaymentReceipt(payment.id)}
+                                >
+                                  {busyRefresh ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Link2 className="w-3.5 h-3.5" />}
+                                  Buscar comprovante no provedor
+                                </Button>
+                              )}
+                              {!safePspReceipt && effectiveCharge?.is_sandbox && (
+                                <span className="text-muted-foreground">Pagamento simulado (sem comprovante externo real).</span>
+                              )}
+                              {(payment.gateway_fee_cents ?? 0) > 0 && (
+                                <span className="text-muted-foreground">
+                                  Tarifa: <strong className="text-foreground font-mono">{formatCentsBRL(payment.gateway_fee_cents ?? 0)}</strong>
+                                </span>
+                              )}
+                            </div>
+                          )}
+
+                          {resolvedProofUrl && (
+                            <FinancialProofCard
+                              url={resolvedProofUrl}
+                              title={isRecoveredProof ? "Comprovante recuperado do histórico" : "Comprovante da baixa manual"}
+                            />
+                          )}
+
+                          {resolvedNote && (
+                            <p className="rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+                              <strong className="text-foreground">Observação:</strong> {resolvedNote}
+                            </p>
+                          )}
+
+                          {!isGateway && !resolvedProofUrl && (
+                            <p className="rounded-lg bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+                              Baixa manual registrada sem comprovante anexado.
+                            </p>
+                          )}
 
                           {allocations.length > 0 ? (
                             <div className="mt-3 overflow-hidden rounded-lg border border-border">
@@ -635,13 +1116,23 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
                         </div>
                       );
                     })}
+                    {recoveredEvidences
+                      .filter((ev) => !usedAuditIds.has(ev.id) && typeof ev.metadata?.proof_url === "string" && ev.metadata.proof_url)
+                      .map((ev) => (
+                        <FinancialProofCard
+                          key={ev.id}
+                          url={String(ev.metadata!.proof_url)}
+                          title={`Comprovante recuperado do histórico (${formatDateTime(ev.created_at)})`}
+                        />
+                      ))}
                   </div>
                 </Section>
-              )}
+                );
+              })()}
 
               {charge.reminders_sent && charge.reminders_sent.length > 0 && (
                 <Section title={`Lembretes Enviados (${charge.reminders_sent.length})`}>
-                  <div className="space-y-2">
+                  <div className="col-span-2 space-y-2">
                     {charge.reminders_sent.map((r, i) => (
                       <div key={i} className="flex items-start gap-2 text-xs text-muted-foreground">
                         <HistoryIcon className="w-3.5 h-3.5 mt-0.5 shrink-0" />
@@ -672,6 +1163,24 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
                     <Wrench className="w-4 h-4" /> Reparar alocações
                   </Button>
                 )}
+                {canGenerateOrReissue && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={generatingLink}
+                    onClick={() => {
+                      // Sandbox runs immediately (zero real-money risk); production always confirms first.
+                      if (charge.is_sandbox) {
+                        void executeGenerateLink(hasUsableLink);
+                        return;
+                      }
+                      setConfirmLinkOpen({ force: hasUsableLink || isStaleLink });
+                    }}
+                  >
+                    {generatingLink ? <Loader2 className="w-4 h-4 animate-spin" /> : <Link2 className="w-4 h-4" />}
+                    {hasUsableLink ? "Regerar link" : "Gerar link"}
+                  </Button>
+                )}
                 {actions.length === 0 && !canRepairIntermediation ? (
                   <span className="text-xs text-muted-foreground italic">Nenhuma ação disponível para este status</span>
                 ) : (
@@ -692,6 +1201,38 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
       </SheetContent>
     </Sheet>
 
+    <ConfirmDialog
+      open={Boolean(confirmLinkOpen && effectiveCharge)}
+      variant={confirmLinkOpen?.force ? "warning" : "default"}
+      title={confirmLinkOpen?.force ? "Gerar nova via do link de pagamento?" : "Emitir link de pagamento real?"}
+      description={
+        effectiveCharge
+          ? [
+              `Valor a cobrar: ${formatBRL(remainingAmountReais)}${effectiveCharge.gateway_context?.provider_display_name ? ` via ${effectiveCharge.gateway_context.provider_display_name}` : ""}.`,
+              effectiveCharge.gateway_context?.enabled_methods?.length
+                ? `Métodos: ${effectiveCharge.gateway_context.enabled_methods.join(", ")}.`
+                : null,
+              confirmLinkOpen?.force
+                ? "O link anterior será substituído e (quando suportado pelo provedor) enfileirado para cancelamento."
+                : null,
+              effectiveCharge.gateway_context?.missing_payer_fields?.length
+                ? `Atenção: dados do pagador incompletos (${effectiveCharge.gateway_context.missing_payer_fields.join(", ")}). Complete o cadastro antes de emitir.`
+                : null,
+              "Gerar o link não registra pagamento, não lança no razão contábil e não gera repasse.",
+            ]
+              .filter(Boolean)
+              .join(" ")
+          : ""
+      }
+      confirmLabel={confirmLinkOpen?.force ? "Gerar nova via" : "Confirmar emissão"}
+      onCancel={() => setConfirmLinkOpen(null)}
+      onConfirm={async () => {
+        const force = Boolean(confirmLinkOpen?.force);
+        setConfirmLinkOpen(null);
+        await executeGenerateLink(force);
+      }}
+    />
+
     <CancelarCobrancaDialog
       open={repairOpen}
       title="Reparar alocação da intermediação"
@@ -705,7 +1246,7 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
       onConfirm={async (reason) => {
         if (!charge) return;
         try {
-          await repairMutation.mutateAsync({ chargeId: charge.id, reason });
+          await repairMutationHook.mutateAsync({ chargeId: charge.id, reason });
           setRepairOpen(false);
         } catch {
           // toast já tratado no hook; mantém o diálogo aberto para nova tentativa

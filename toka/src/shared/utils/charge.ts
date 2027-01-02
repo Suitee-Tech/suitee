@@ -24,7 +24,7 @@ export const normalizeChargeStatus = (status: string): ChargeRawStatus => {
   return "PENDING";
 };
 
-export type ChargeAction = "pay" | "edit" | "cancel" | "notify" | "receipt";
+export type ChargeAction = "pay" | "edit" | "cancel" | "notify" | "receipt" | "reverse";
 
 export const availableChargeActions = (status: string): ChargeAction[] => {
   const s = normalizeChargeStatus(status);
@@ -37,7 +37,7 @@ export const availableChargeActions = (status: string): ChargeAction[] => {
       // recibo (sem editar/cancelar a composição original).
       return ["pay", "receipt"];
     case "PAID":
-      return ["receipt"];
+      return ["receipt", "reverse"];
     case "CANCELLED":
     case "REVERSED":
       // Terminais (doc §20): sem ação de pagamento/edição/cancelamento.

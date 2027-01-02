@@ -22,10 +22,10 @@ export function SummaryCard({ transfers }: { transfers: PortalTransfer[] }) {
   }, [transfers]);
 
   return (
-    <div className="min-w-0 bg-foreground rounded-3xl p-6 shadow-md text-white">
-      <p className="text-label text-muted-foreground/70 font-medium mb-1">Total recebido (filtro atual)</p>
-      <MetricValue as="h2" value={formatCurrencyBRL(totals.processed)} size="hero" wrapperClassName="mb-1" className="text-white" />
-      <p className="text-sm text-muted-foreground/70">
+    <div className="min-w-0 bg-foreground rounded-3xl p-6 shadow-md text-background">
+      <p className="text-label text-background/80 font-medium mb-1">Total recebido (filtro atual)</p>
+      <MetricValue as="h2" value={formatCurrencyBRL(totals.processed)} size="hero" wrapperClassName="mb-1" className="text-background" />
+      <p className="text-sm text-background/80">
         {totals.processedCount} repasse{totals.processedCount === 1 ? "" : "s"} processado
         {totals.processedCount === 1 ? "" : "s"}
         {totals.pendingCount > 0 && (

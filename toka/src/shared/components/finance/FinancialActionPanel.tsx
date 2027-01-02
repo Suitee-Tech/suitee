@@ -1,6 +1,7 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { AlertCircle, Info } from "lucide-react";
 
+import { ConfirmDialog } from "../ConfirmDialog";
 import { ExpandableSidePanel } from "../ExpandableSidePanel";
 import { Button } from "../../ui/button";
 import { cn } from "../../ui/utils";
@@ -53,7 +54,7 @@ export interface FinancialActionPanelProps {
   formId?: string;
   submitLabel: string;
   submitIcon?: ReactNode;
-  submitVariant?: "default" | "success";
+  submitVariant?: "default" | "success" | "destructive";
   submitting?: boolean;
   submittingLabel?: string;
   disableSubmit?: boolean;
@@ -68,6 +69,10 @@ export interface FinancialActionPanelProps {
    * ação de fechamento.
    */
   showCancel?: boolean;
+  /** Controlled open state so Radix Dialog can complete onCloseAutoFocus before unmount. */
+  open?: boolean;
+  /** When true, closing via X, Escape, backdrop, or Cancelar asks before discarding unsaved edits. */
+  dirty?: boolean;
   ariaLabel?: string;
   children: ReactNode;
 }
@@ -91,20 +96,29 @@ export function FinancialActionPanel({
   error,
   secondaryAction,
   showCancel = true,
+  open = true,
+  dirty = false,
   ariaLabel,
   children,
 }: FinancialActionPanelProps) {
+  const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
+
   // FIN-06 em um só lugar: fechar durante o envio descartaria o comprovante já
-  // enviado e deixaria a gravação órfã. Enquanto `submitting`, X, Escape e
-  // clique fora são inertes em TODOS os fluxos — nenhum deles precisa repetir
-  // essa regra.
+  // enviado e deixaria a gravação órfã. Enquanto `submitting`, X, Escape,
+  // Cancelar e clique fora são inertes. Se houver alterações não salvas,
+  // confirma o descarte antes de fechar.
   const requestClose = () => {
-    if (!submitting) onClose();
+    if (submitting) return;
+    if (dirty) {
+      setConfirmDiscardOpen(true);
+      return;
+    }
+    onClose();
   };
 
   return (
     <ExpandableSidePanel
-      open
+      open={open}
       onClose={requestClose}
       defaultSize={size}
       expandedSize="full"
@@ -139,7 +153,7 @@ export function FinancialActionPanel({
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border bg-card px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:gap-3 sm:px-6">
           {secondaryAction}
           {showCancel && (
-            <Button type="button" variant="outline" onClick={onClose} disabled={submitting}>
+            <Button type="button" variant="outline" onClick={requestClose} disabled={submitting}>
               {cancelLabel}
             </Button>
           )}
@@ -156,6 +170,18 @@ export function FinancialActionPanel({
           </Button>
         </div>
       </div>
+      <ConfirmDialog
+        open={confirmDiscardOpen}
+        variant="warning"
+        title="Descartar alterações?"
+        description="Você tem alterações não salvas. Se sair agora, o preenchimento será perdido."
+        confirmLabel="Descartar"
+        onCancel={() => setConfirmDiscardOpen(false)}
+        onConfirm={async () => {
+          setConfirmDiscardOpen(false);
+          onClose();
+        }}
+      />
     </ExpandableSidePanel>
   );
 }

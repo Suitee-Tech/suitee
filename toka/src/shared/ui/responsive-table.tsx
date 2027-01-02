@@ -172,7 +172,10 @@ export function ResponsiveTable<T>({
               if (mobileCard) {
                 const card = mobileCard(row);
                 return (
-                  <div key={getRowKey(row)}>
+                  <div
+                    key={getRowKey(row)}
+                    className="rounded-xl border border-border bg-card p-3 space-y-2 shadow-sm"
+                  >
                     {card}
                     {action(row)}
                   </div>

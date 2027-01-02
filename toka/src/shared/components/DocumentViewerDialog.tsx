@@ -795,6 +795,13 @@ export function DocumentViewerDialog({
                 <PdfDocument
                   key={retryNonce}
                   file={pdfFile}
+                  suspense={false}
+                  onSourceError={(err: Error) => {
+                    console.error("[DocumentViewer] PDF source error:", err?.message || err);
+                    setPdfErrored(true);
+                    setPdfErrorDetail(err?.message || String(err));
+                    setPdfLoaded(false);
+                  }}
                   onLoadSuccess={(info) => {
                     setNumPages(info.numPages);
                     setPage((p) => clamp(p, 1, info.numPages));
@@ -1082,6 +1089,7 @@ function LazyPdfPage({
           pageNumber={pageNumber}
           scale={scale}
           rotate={rotate}
+          suspense={false}
           renderAnnotationLayer={false}
           renderTextLayer={false}
           onRenderError={() => setPageError(true)}

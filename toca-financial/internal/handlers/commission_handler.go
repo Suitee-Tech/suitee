@@ -522,10 +522,22 @@ func (h *CommissionHandler) AddDeduction(c *gin.Context) {
 	if !validation.BindJSON(c, &req) {
 		return
 	}
-	// M11 — dedução de comissão é ajuste de valor: acima do limiar exige a
-	// permissão dedicada de aprovação, não a mesma permissão de escrita.
+	// M11 — dedução de comissão é ajuste de valor: avaliamos tanto o valor da
+	// nova dedução quanto a soma acumulada das deduções para impedir bypass
+	// fatiando o valor abaixo do limiar.
 	threshold := adjustmentApprovalThresholdBRL()
-	requiresApproval := adjustmentRequiresApproval(req.Amount, threshold)
+	existingComm, lookupErr := h.service.GetByID(c.Request.Context(), tenantID, c.Param("id"))
+	cumulative := req.Amount
+	if lookupErr == nil && existingComm != nil {
+		for _, d := range existingComm.Deductions {
+			cumulative += d.Amount
+		}
+	}
+	magnitude := req.Amount
+	if cumulative > magnitude {
+		magnitude = cumulative
+	}
+	requiresApproval := adjustmentRequiresApproval(magnitude, threshold)
 	approved := false
 	if requiresApproval {
 		if !actorCanApproveAdjustment(c, h.permissionProvider) {
@@ -533,17 +545,17 @@ func (h *CommissionHandler) AddDeduction(c *gin.Context) {
 				Action:     "finance.commission_deduction_denied",
 				EntityType: "commission",
 				EntityID:   c.Param("id"),
-				After:      map[string]any{"deduction_amount": req.Amount, "kind": req.Kind},
+				After:      map[string]any{"deduction_amount": req.Amount, "cumulative_deductions": cumulative, "kind": req.Kind},
 				Metadata: map[string]any{
 					"tenant_id":           tenantID,
-					"magnitude_brl":       req.Amount,
+					"magnitude_brl":       magnitude,
 					"threshold_brl":       threshold,
 					"required_permission": AdjustmentApprovalPermission,
 				},
 			})
 			response.Error(c, http.StatusForbidden, fmt.Sprintf(
-				"dedução de %s excede o limiar de %s e exige a permissão %s",
-				money.BRL(req.Amount), money.BRL(threshold), AdjustmentApprovalPermission))
+				"dedução acumulada de %s excede o limiar de %s e exige a permissão %s",
+				money.BRL(magnitude), money.BRL(threshold), AdjustmentApprovalPermission))
 			return
 		}
 		approved = true
@@ -605,6 +617,31 @@ func (h *CommissionHandler) RemoveDeduction(c *gin.Context) {
 	deductionID := strings.TrimSpace(c.Param("deductionId"))
 	if deductionID == "" {
 		response.ValidationError(c, "deduction id is required")
+		return
+	}
+	threshold := adjustmentApprovalThresholdBRL()
+	var removedAmount float64
+	if existingComm, lookupErr := h.service.GetByID(c.Request.Context(), tenantID, c.Param("id")); lookupErr == nil && existingComm != nil {
+		if d, ok := existingComm.DeductionByID(deductionID); ok {
+			removedAmount = d.Amount
+		}
+	}
+	if adjustmentRequiresApproval(removedAmount, threshold) && !actorCanApproveAdjustment(c, h.permissionProvider) {
+		audit.Record(c.Request.Context(), audit.Entry{
+			Action:     "finance.commission_deduction_removal_denied",
+			EntityType: "commission",
+			EntityID:   c.Param("id"),
+			Before:     map[string]any{"deduction_id": deductionID, "deduction_amount": removedAmount},
+			Metadata: map[string]any{
+				"tenant_id":           tenantID,
+				"magnitude_brl":       removedAmount,
+				"threshold_brl":       threshold,
+				"required_permission": AdjustmentApprovalPermission,
+			},
+		})
+		response.Error(c, http.StatusForbidden, fmt.Sprintf(
+			"remoção de dedução de %s excede o limiar de %s e exige a permissão %s",
+			money.BRL(removedAmount), money.BRL(threshold), AdjustmentApprovalPermission))
 		return
 	}
 	updated, err := h.service.RemoveDeduction(c.Request.Context(), tenantID, c.Param("id"), deductionID)

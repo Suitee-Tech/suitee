@@ -23,6 +23,7 @@ import type { TransactionDTO } from "../services/transaction.service";
 import { PagadoresView, type PagadorGroup } from "../components/lancamentos/PagadoresView";
 
 import { ChargeDetailDrawer } from "../components/ChargeDetailDrawer";
+import { ChargeReceiptModal } from "../components/ChargeReceiptModal";
 import { CommissionDetailDrawer, type CommissionDrawerAction } from "../components/CommissionDetailDrawer";
 import { NovaCobrancaModal } from "../components/NovaCobrancaModal";
 import { MarkPaidModal } from "../components/MarkPaidModal";
@@ -235,8 +236,11 @@ export function LancamentosInbox() {
   const [novoKind, setNovoKind] = useState<NovoLancamentoKind | null>(null);
 
   const [editingCharge, setEditingCharge] = useState<Charge | null>(null);
+  const [editChargeModal, setEditChargeModal] = useState<Charge | null>(null);
+  const [receiptCharge, setReceiptCharge] = useState<Charge | null>(null);
   const [markPaidCharge, setMarkPaidCharge] = useState<Charge | null>(null);
   const [cancelCharge, setCancelCharge] = useState<Charge | null>(null);
+  const [reverseCharge, setReverseCharge] = useState<Charge | null>(null);
 
   const [editingCommission, setEditingCommission] = useState<Commission | null>(null);
   const [markPaidCommission, setMarkPaidCommission] = useState<Commission | null>(null);
@@ -375,15 +379,15 @@ export function LancamentosInbox() {
 
   const navigateToSpecific = (l: Lancamento) => {
     if (l.kind === "charge") {
-      navigate("/financeiro?module=cobrancas");
+      navigate("/financeiro/cobrancas");
       return;
     }
     if (l.kind === "commission") {
-      navigate("/financeiro?module=comissoes");
+      navigate("/financeiro/comissoes");
       return;
     }
     if (l.kind === "transfer") {
-      navigate("/financeiro?module=repasses");
+      navigate("/financeiro/repasses");
       return;
     }
     if (l.kind === "royalty") {
@@ -602,7 +606,7 @@ export function LancamentosInbox() {
 
   const onChargeAction = async (action: any, charge: Charge) => {
     if (action === "edit") {
-      setEditingCharge(charge);
+      setEditChargeModal(charge);
       return;
     }
     if (action === "pay") {
@@ -613,12 +617,22 @@ export function LancamentosInbox() {
       setCancelCharge(charge);
       return;
     }
+    if (action === "reverse") {
+      setReverseCharge(charge);
+      return;
+    }
     if (action === "notify") {
-      toast.info("Notificação enviada.");
+      try {
+        await chargeService.notify(charge.id);
+        toast.success("Notificação enviada.");
+      } catch (err) {
+        console.error(err);
+        notifyApiError(err, { context: "Enviar notificação da cobrança" });
+      }
       return;
     }
     if (action === "receipt") {
-      toast.info("Abrindo recibo...");
+      setReceiptCharge(charge);
       return;
     }
   };
@@ -717,7 +731,22 @@ export function LancamentosInbox() {
       refetchAll();
     } catch (err) {
       console.error(err);
-      toast.error("Não foi possível criar a cobrança.");
+      notifyApiError(err, { context: "Criar cobrança" });
+      throw err;
+    }
+  };
+
+  const handleUpdateCharge = async (data: any, id: string) => {
+    try {
+      await chargeService.update(id, data);
+      toast.success("Cobrança atualizada.");
+      setEditChargeModal(null);
+      setEditingCharge(null);
+      refetchAll();
+    } catch (err) {
+      console.error(err);
+      notifyApiError(err, { context: "Atualizar cobrança" });
+      throw err;
     }
   };
 
@@ -729,7 +758,7 @@ export function LancamentosInbox() {
       refetchAll();
     } catch (err) {
       console.error(err);
-      toast.error("Não foi possível marcar como paga.");
+      throw err;
     }
   };
 
@@ -739,10 +768,27 @@ export function LancamentosInbox() {
       await chargeService.cancel(cancelCharge.id, reason);
       toast.success("Cobrança cancelada.");
       setCancelCharge(null);
+      setEditingCharge(null);
       refetchAll();
     } catch (err) {
       console.error(err);
-      toast.error("Não foi possível cancelar a cobrança.");
+      notifyApiError(err, { context: "Cancelar cobrança" });
+      throw err;
+    }
+  };
+
+  const handleReverseCharge = async (reason: string) => {
+    if (!reverseCharge) return;
+    try {
+      await chargeService.reverse(reverseCharge.id, reason);
+      toast.success("Cobrança estornada.");
+      setReverseCharge(null);
+      setEditingCharge(null);
+      refetchAll();
+    } catch (err) {
+      console.error(err);
+      notifyApiError(err, { context: "Estornar cobrança" });
+      throw err;
     }
   };
 
@@ -807,7 +853,7 @@ export function LancamentosInbox() {
     return getOwnerTransferPresentation(selectedLancamento.source as OwnerTransfer);
   }, [selectedLancamento]);
 
-  if (partialFailures.length > 0) return <div className="mx-auto max-w-7xl p-4 sm:p-6 space-y-4"><FinanceAreaNav /><FinanceLoadError message="Operações incompletas: não foi possível carregar todas as origens. Os totais estão indisponíveis." onRetry={refetchAll} /></div>;
+  if (partialFailures.length >= 5) return <div className="mx-auto max-w-7xl p-4 sm:p-6 space-y-4"><FinanceAreaNav /><FinanceLoadError message="Não foi possível carregar os lançamentos. Verifique sua conexão e tente novamente." onRetry={refetchAll} /></div>;
   if (isLoading) return <div className="mx-auto max-w-7xl p-4 sm:p-6 space-y-4"><FinanceAreaNav /><PageState loading skeleton={<PageStateSkeleton rows={5} />}>{null}</PageState></div>;
 
   return (
@@ -954,6 +1000,15 @@ export function LancamentosInbox() {
         />
       )}
 
+      {receiptCharge && (
+        <ChargeReceiptModal
+          charge={receiptCharge}
+          contractDisplayID={contracts.find((c) => c.id === receiptCharge.contract_id)?.display_id || undefined}
+          payerName={contracts.find((c) => c.id === receiptCharge.contract_id)?.client}
+          onClose={() => setReceiptCharge(null)}
+        />
+      )}
+
       {editingCharge && (
         <ChargeDetailDrawer
           charge={editingCharge}
@@ -965,7 +1020,7 @@ export function LancamentosInbox() {
           onAction={onChargeAction}
           onResolveDivergence={() => {
             setEditingCharge(null);
-            navigate("/financeiro?module=conciliacao");
+            navigate("/financeiro/conciliacao");
           }}
         />
       )}
@@ -988,6 +1043,34 @@ export function LancamentosInbox() {
         <NovaCobrancaModal
           onClose={() => setNovoKind(null)}
           onSave={handleCreateCharge}
+          contracts={contracts}
+          properties={properties}
+          leads={leads}
+        />
+      )}
+
+      {editChargeModal && (
+        <NovaCobrancaModal
+          mode="edit"
+          initial={{
+            id: editChargeModal.id,
+            status: editChargeModal.status,
+            contract_id: editChargeModal.contract_id,
+            type: editChargeModal.type,
+            description: editChargeModal.description,
+            reference_month: editChargeModal.reference_month,
+            amount: editChargeModal.amount,
+            due_date: editChargeModal.due_date,
+            discount: editChargeModal.discount,
+            discount_scope: editChargeModal.discount_scope,
+            line_items: editChargeModal.line_items,
+            payment_url: editChargeModal.payment_url,
+            stale_payment_link: editChargeModal.stale_payment_link,
+            payment_link_state: editChargeModal.payment_link_state,
+            is_sandbox: editChargeModal.is_sandbox,
+          }}
+          onClose={() => setEditChargeModal(null)}
+          onSave={handleUpdateCharge}
           contracts={contracts}
           properties={properties}
           leads={leads}
@@ -1020,7 +1103,11 @@ export function LancamentosInbox() {
       {markPaidCharge && (
         <MarkPaidModal
           chargeId={markPaidCharge.id}
-          defaultAmount={markPaidCharge.total_amount || markPaidCharge.amount}
+          defaultAmount={(() => {
+            const total = markPaidCharge.total_amount ?? markPaidCharge.amount ?? 0;
+            const paid = markPaidCharge.paid_amount ?? 0;
+            return Math.max(0, total - paid);
+          })()}
           charge={markPaidCharge}
           onClose={() => setMarkPaidCharge(null)}
           onSave={handleMarkPaidCharge}
@@ -1040,9 +1127,25 @@ export function LancamentosInbox() {
 
       <CancelarCobrancaDialog
         open={!!cancelCharge}
+        chargeId={cancelCharge?.id}
+        hasActivePaymentLink={Boolean(cancelCharge?.payment_url && !cancelCharge?.stale_payment_link)}
+        supportsRemoteCancel={cancelCharge?.gateway_context?.supports_remote_cancel}
+        providerName={cancelCharge?.payment_provider}
+        isSandbox={cancelCharge?.is_sandbox}
         contextLine={cancelCharge ? `${cancelCharge.description || "Cobrança"} · ${formatCurrencyBRL0(cancelCharge.total_amount || cancelCharge.amount)} · ${mapChargeStatus(cancelCharge.status)}` : undefined}
         onCancel={() => setCancelCharge(null)}
         onConfirm={handleCancelCharge}
+      />
+
+      <CancelarCobrancaDialog
+        open={!!reverseCharge}
+        title="Estornar cobrança paga?"
+        description="O estorno reverte o lançamento financeiro vinculado e registra o motivo na trilha de auditoria. Esta operação não apaga o histórico."
+        contextLine={reverseCharge ? `${reverseCharge.description || "Cobrança"} · ${formatCurrencyBRL0(reverseCharge.total_amount || reverseCharge.amount)}` : undefined}
+        confirmLabel="Confirmar estorno"
+        loadingText="Estornando..."
+        onCancel={() => setReverseCharge(null)}
+        onConfirm={handleReverseCharge}
       />
 
       <CancelarCobrancaDialog
@@ -1091,7 +1194,7 @@ export function LancamentosInbox() {
       <CancelarCobrancaDialog
         open={!!cancelCommission}
         title="Cancelar Comissão"
-        description="A comissão será marcada como CANCELADA. O motivo entra no audit trail. Nenhum valor foi movimentado enquanto ela estava sem pagamento."
+        description="A comissão será marcada como CANCELADA. O motivo entra na trilha de auditoria. Nenhum valor foi movimentado enquanto ela estava sem pagamento."
         contextLine={
           cancelCommission
             ? `${cancelCommission.role || "Comissão"} · ${formatCurrencyBRL0(cancelCommission.net_amount ?? cancelCommission.amount)}`

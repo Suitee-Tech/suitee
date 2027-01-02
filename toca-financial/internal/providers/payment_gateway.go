@@ -1,48 +1,28 @@
 // Package providers — payment_gateway.go
 //
-// Gateway de Pagamento Configurável pelo Host
-// =============================================
-// Este arquivo define a interface unificada (PaymentGateway) e o factory
-// NewPaymentGatewayFromEnv que instancia o provedor correto a partir das
-// variáveis de ambiente. O host que hospeda a plataforma escolhe o gateway
-// setando PAYMENT_GATEWAY_PROVIDER.
-//
-// Provedores suportados:
-//   - asaas      — Asaas (pix/boleto BR)
-//   - stripe     — Stripe (cartão/pix internacional)
-//   - abacatepay — AbacatePay (pix BR, já usado na assinatura SaaS)
-//   - generic    — Webhook-only: espera confirmação via POST /webhooks/payment
-//   - sandbox    — Determinístico, sem rede (padrão quando vazio)
-//
-// Fluxo geral:
-//   1. Plataforma cria cobrança → ChargeService.GeneratePaymentLink
-//      → PaymentGateway.CreatePaymentLink → retorna URL ao frontend
-//   2. Pagador conclui no provedor → provedor chama POST /webhooks/payment
-//   3. PaymentWebhookHandler verifica assinatura (HMAC/IP) e chama
-//      ChargeService.MarkPaidByGateway → emite charge.paid
-//
-// Variáveis de ambiente (ver .env.example para descrição completa):
-//
-//   PAYMENT_GATEWAY_PROVIDER      asaas | stripe | abacatepay | generic | sandbox
-//   PAYMENT_GATEWAY_API_KEY       chave de API do provedor escolhido
-//   PAYMENT_GATEWAY_WEBHOOK_SECRET segredo HMAC para verificação do webhook
-//   PAYMENT_GATEWAY_WEBHOOK_ALLOWED_IPS IPs autorizados (vírgula-separados)
-//   PAYMENT_GATEWAY_BASE_URL      (opcional) override da URL base do provedor
-//   PAYMENT_GATEWAY_WEBHOOK_HEADER nome do header de assinatura (default: X-Gateway-Signature)
+// Unified PaymentGateway contracts, optional capability interfaces, shared
+// HMAC/SSRF HTTP helpers, and ProviderRegistry factory wiring for all 7
+// supported adapters (asaas, abacatepay, stripe, pagarme, mercadopago,
+// generic, sandbox).
 package providers
 
 import (
 	"context"
 	"crypto/hmac"
+	"crypto/sha1"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
+
+	"github.com/oginoino/toca/pkg/config"
 )
 
 // ── Erros canônicos ─────────────────────────────────────────────────────────
@@ -57,7 +37,6 @@ var (
 
 // ── Tipos canônicos do webhook ───────────────────────────────────────────────
 
-// GatewayEventType classifica o evento recebido no webhook.
 type GatewayEventType string
 
 const (
@@ -68,85 +47,147 @@ const (
 	GatewayEventUnknown          GatewayEventType = "unknown"
 )
 
-// GatewayWebhookEvent é o evento normalizado extraído do payload raw do provedor.
-// Cada adaptador mapeia seu formato proprietário para esta struct.
+// GatewayWebhookEvent is the normalized event parsed from any PSP payload.
 type GatewayWebhookEvent struct {
-	// EventType é o tipo canônico do evento.
-	EventType GatewayEventType `json:"event_type"`
-	// ChargeID é o ID interno da cobrança na plataforma (toca-financial).
-	// O adaptador deve extraí-lo do campo que o provedor ecoa de volta.
-	ChargeID string `json:"charge_id"`
-	// ExternalID é o ID do pagamento no provedor.
-	ExternalID string `json:"external_id"`
-	// AmountCents é o valor pago em centavos (pode ser parcial).
-	AmountCents int64 `json:"amount_cents"`
-	// PaidAt é o instante em que o provedor confirmou o pagamento.
-	PaidAt time.Time `json:"paid_at"`
-	// Provider identifica o gateway que enviou o evento.
-	Provider string `json:"provider"`
-	// RawPayload contém o body original para auditoria e reprocessamento.
-	RawPayload []byte `json:"-"`
+	EventType          GatewayEventType `json:"event_type"`
+	ExternalEventID    string           `json:"external_event_id,omitempty"`
+	ChargeID           string           `json:"charge_id"`
+	ExternalID         string           `json:"external_id"`
+	ProviderTenantID   string           `json:"provider_tenant_id,omitempty"`
+	PaymentMethodUsed  string           `json:"payment_method_used,omitempty"`
+	PaymentStatus      string           `json:"payment_status,omitempty"`
+	AmountCents        int64            `json:"amount_cents"`
+	GatewayFeeCents    int64            `json:"gateway_fee_cents,omitempty"`
+	RefundedCents      int64            `json:"refunded_cents,omitempty"`
+	FailureReason      string           `json:"failure_reason,omitempty"`
+	PaidAt             time.Time        `json:"paid_at"`
+	Provider           string           `json:"provider"`
+	PSPOrderID         string           `json:"psp_order_id,omitempty"`
+	PSPChargeID        string           `json:"psp_charge_id,omitempty"`
+	PSPSessionID       string           `json:"psp_session_id,omitempty"`
+	PSPPaymentIntentID string           `json:"psp_payment_intent_id,omitempty"`
+	ReceiptURL         string           `json:"receipt_url,omitempty"`
+	IsSimulated        bool             `json:"is_simulated,omitempty"`
+	RawPayload         []byte           `json:"-"`
 }
 
-// ── Interface principal ──────────────────────────────────────────────────────
+// ── Interface principal & interfaces opcionais ───────────────────────────────
 
-// PaymentGateway é a interface unificada que todos os adaptadores satisfazem.
-// Estende PaymentProvider (CreatePaymentLink) com suporte a webhook.
 type PaymentGateway interface {
 	PaymentProvider
-
-	// ProviderName retorna o nome do provedor (asaas, stripe, etc.).
 	ProviderName() string
-
-	// VerifyWebhookSignature valida a assinatura do payload recebido.
-	// Retorna ErrGatewaySignatureInvalid se inválida.
 	VerifyWebhookSignature(header http.Header, body []byte) error
-
-	// ParseWebhookEvent extrai o evento normalizado do payload raw.
-	// Retorna ErrGatewayEventNotRecognized se o tipo não for reconhecido.
 	ParseWebhookEvent(body []byte) (*GatewayWebhookEvent, error)
 }
 
-// ── Factory ──────────────────────────────────────────────────────────────────
-
-// GatewayConfig agrupa as configurações lidas do ambiente.
-type GatewayConfig struct {
-	Provider       string
-	APIKey         string
-	WebhookSecret  string
-	AllowedIPs     []string
-	BaseURL        string
-	WebhookHeader  string
-	SuccessURL     string
-	CancelURL      string
+// WebhookRequestVerifier receives query parameters alongside headers and raw
+// body (required for Mercado Pago x-signature manifest validation).
+type WebhookRequestVerifier interface {
+	VerifyWebhookRequest(header http.Header, query url.Values, body []byte) error
 }
 
-// GatewayConfigFromEnv lê GatewayConfig das variáveis de ambiente padrão.
+// WebhookEnricher fetches authoritative payment details from the PSP API when
+// the webhook payload only carries an identifier (e.g. Mercado Pago).
+type WebhookEnricher interface {
+	EnrichWebhookEvent(ctx context.Context, evt *GatewayWebhookEvent) (*GatewayWebhookEvent, error)
+}
+
+// GatewayPinger verifies API credentials against a lightweight read endpoint.
+type GatewayPinger interface {
+	Ping(ctx context.Context) error
+}
+
+// PaymentCanceler cancels/expires an open payment link or charge at the PSP.
+type PaymentCanceler interface {
+	CancelPaymentLink(ctx context.Context, externalID string) error
+}
+
+// PaymentRefunder issues a full or partial refund at the PSP.
+type PaymentRefunder interface {
+	RefundPayment(ctx context.Context, externalID string, amountCents int64, reason string) error
+}
+
+// PaymentLinkReconciler checks whether a payment already exists at the PSP
+// for the given charge_id before creating a duplicate.
+type PaymentLinkReconciler interface {
+	FindPaymentByExternalRef(ctx context.Context, chargeID string) (*PaymentLink, error)
+}
+
+// PaymentReceiptFetcher queries the PSP API on demand for the public
+// receipt/voucher URL of a confirmed payment.
+type PaymentReceiptFetcher interface {
+	FetchPaymentReceipt(ctx context.Context, externalID string) (string, error)
+}
+
+// SafeHTTPSReceiptURL returns raw trimmed if and only if it is a valid
+// https:// URL with a host and no embedded credentials.
+func SafeHTTPSReceiptURL(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	u, err := url.Parse(s)
+	if err != nil || !strings.EqualFold(u.Scheme, "https") || u.Host == "" || u.User != nil {
+		return ""
+	}
+	return s
+}
+
+// CustomerResolver looks up or creates the payer customer record at the PSP.
+type CustomerResolver interface {
+	EnsureCustomer(ctx context.Context, in PaymentLinkInput) (string, error)
+}
+
+// ── Configuração ─────────────────────────────────────────────────────────────
+
+type GatewayConfig struct {
+	Provider            string
+	Environment         string // sandbox | production
+	APIKey              string
+	WebhookSecret       string
+	AllowedIPs          []string
+	BaseURL             string
+	WebhookHeader       string
+	WebhookSigEncoding  string // hex | base64
+	WebhookSigAlgo      string // sha256 | sha1
+	EnabledMethods      []string
+	SuccessURL          string
+	CancelURL           string
+	AbacatePayPublicKey string
+	SandboxFrontendURL  string
+	SandboxTokenKey     []byte
+	HTTPClient          *http.Client
+}
+
 func GatewayConfigFromEnv() GatewayConfig {
 	cfg := GatewayConfig{
-		Provider:      strings.ToLower(strings.TrimSpace(os.Getenv("PAYMENT_GATEWAY_PROVIDER"))),
-		APIKey:        os.Getenv("PAYMENT_GATEWAY_API_KEY"),
-		WebhookSecret: os.Getenv("PAYMENT_GATEWAY_WEBHOOK_SECRET"),
-		BaseURL:       os.Getenv("PAYMENT_GATEWAY_BASE_URL"),
-		WebhookHeader: os.Getenv("PAYMENT_GATEWAY_WEBHOOK_HEADER"),
-		SuccessURL:    os.Getenv("PAYMENT_GATEWAY_SUCCESS_URL"),
-		CancelURL:     os.Getenv("PAYMENT_GATEWAY_CANCEL_URL"),
-	}
-	if cfg.SuccessURL == "" {
-		cfg.SuccessURL = "https://app.placeholder.com/payment/success"
-	}
-	if cfg.CancelURL == "" {
-		cfg.CancelURL = "https://app.placeholder.com/payment/cancel"
+		Provider:            strings.ToLower(strings.TrimSpace(os.Getenv("PAYMENT_GATEWAY_PROVIDER"))),
+		Environment:         strings.ToLower(strings.TrimSpace(os.Getenv("PAYMENT_GATEWAY_ENVIRONMENT"))),
+		APIKey:              os.Getenv("PAYMENT_GATEWAY_API_KEY"),
+		WebhookSecret:       os.Getenv("PAYMENT_GATEWAY_WEBHOOK_SECRET"),
+		BaseURL:             os.Getenv("PAYMENT_GATEWAY_BASE_URL"),
+		WebhookHeader:       os.Getenv("PAYMENT_GATEWAY_WEBHOOK_HEADER"),
+		WebhookSigEncoding:  strings.ToLower(strings.TrimSpace(os.Getenv("PAYMENT_GATEWAY_WEBHOOK_SIG_ENCODING"))),
+		WebhookSigAlgo:      strings.ToLower(strings.TrimSpace(os.Getenv("PAYMENT_GATEWAY_WEBHOOK_SIG_ALGO"))),
+		SuccessURL:          os.Getenv("PAYMENT_GATEWAY_SUCCESS_URL"),
+		CancelURL:           os.Getenv("PAYMENT_GATEWAY_CANCEL_URL"),
+		AbacatePayPublicKey: strings.TrimSpace(os.Getenv("ABACATEPAY_WEBHOOK_PUBLIC_KEY")),
+		SandboxFrontendURL:  strings.TrimRight(os.Getenv("PUBLIC_FRONTEND_URL"), "/"),
 	}
 	if cfg.WebhookHeader == "" {
 		cfg.WebhookHeader = "X-Gateway-Signature"
+	}
+	if cfg.WebhookSigEncoding == "" {
+		cfg.WebhookSigEncoding = "hex"
+	}
+	if cfg.WebhookSigAlgo == "" {
+		cfg.WebhookSigAlgo = "sha256"
 	}
 	for _, ip := range strings.Split(os.Getenv("PAYMENT_GATEWAY_WEBHOOK_ALLOWED_IPS"), ",") {
 		if t := strings.TrimSpace(ip); t != "" {
 			cfg.AllowedIPs = append(cfg.AllowedIPs, t)
 		}
 	}
-	// Retrocompatibilidade: PAYMENT_PROVIDER=sandbox (valor antigo)
 	if cfg.Provider == "" {
 		if old := strings.ToLower(strings.TrimSpace(os.Getenv("PAYMENT_PROVIDER"))); old != "" {
 			cfg.Provider = old
@@ -155,79 +196,159 @@ func GatewayConfigFromEnv() GatewayConfig {
 	return cfg
 }
 
-// NewPaymentGatewayFromEnv instancia o PaymentGateway correto com base nas
-// variáveis de ambiente. Retorna (nil, nil) quando nenhum provider está
-// configurado — o ChargeService responde 409 nesse caso.
-func NewPaymentGatewayFromEnv() (PaymentGateway, error) {
-	cfg := GatewayConfigFromEnv()
-	return NewPaymentGatewayFromConfig(cfg)
-}
-
-// NewPaymentGatewayFromConfig instancia o PaymentGateway a partir de uma
-// GatewayConfig explícita. Útil para testes.
-func NewPaymentGatewayFromConfig(cfg GatewayConfig) (PaymentGateway, error) {
-	switch cfg.Provider {
-	case "sandbox", "":
-		if cfg.Provider == "sandbox" {
-			return NewSandboxGateway(), nil
-		}
-		return nil, nil // sem provider — endpoint responde 409
-
-	case "asaas":
-		if cfg.APIKey == "" {
+// DefaultRegistry returns a ProviderRegistry wired with all 7 Phase 3 adapters.
+func DefaultRegistry() *ProviderRegistry {
+	reg := NewProviderRegistry()
+	catalog := make(map[string]ProviderCapabilities, len(DefaultCatalog()))
+	for _, cap := range DefaultCatalog() {
+		catalog[cap.Provider] = cap
+	}
+	reg.Register(catalog["asaas"], func(cfg GatewayConfig) (PaymentGateway, error) {
+		if strings.TrimSpace(cfg.APIKey) == "" {
 			return nil, fmt.Errorf("PAYMENT_GATEWAY_API_KEY obrigatório para asaas")
 		}
 		return NewAsaasGateway(cfg), nil
-
-	case "stripe":
-		if cfg.APIKey == "" {
-			return nil, fmt.Errorf("PAYMENT_GATEWAY_API_KEY obrigatório para stripe")
-		}
-		return NewStripeGateway(cfg), nil
-
-	case "abacatepay":
-		if cfg.APIKey == "" {
+	})
+	reg.Register(catalog["abacatepay"], func(cfg GatewayConfig) (PaymentGateway, error) {
+		if strings.TrimSpace(cfg.APIKey) == "" {
 			return nil, fmt.Errorf("PAYMENT_GATEWAY_API_KEY obrigatório para abacatepay")
 		}
 		return NewAbacatePayGateway(cfg), nil
-
-	case "generic":
+	})
+	reg.Register(catalog["stripe"], func(cfg GatewayConfig) (PaymentGateway, error) {
+		if strings.TrimSpace(cfg.APIKey) == "" {
+			return nil, fmt.Errorf("PAYMENT_GATEWAY_API_KEY obrigatório para stripe")
+		}
+		return NewStripeGateway(cfg), nil
+	})
+	reg.Register(catalog["pagarme"], func(cfg GatewayConfig) (PaymentGateway, error) {
+		if strings.TrimSpace(cfg.APIKey) == "" {
+			return nil, fmt.Errorf("PAYMENT_GATEWAY_API_KEY obrigatório para pagarme")
+		}
+		return NewPagarmeGateway(cfg), nil
+	})
+	reg.Register(catalog["mercadopago"], func(cfg GatewayConfig) (PaymentGateway, error) {
+		if strings.TrimSpace(cfg.APIKey) == "" {
+			return nil, fmt.Errorf("PAYMENT_GATEWAY_API_KEY obrigatório para mercadopago")
+		}
+		return NewMercadoPagoGateway(cfg), nil
+	})
+	reg.Register(catalog["generic"], func(cfg GatewayConfig) (PaymentGateway, error) {
 		return NewGenericGateway(cfg), nil
+	})
+	reg.Register(catalog["sandbox"], func(cfg GatewayConfig) (PaymentGateway, error) {
+		return NewSandboxGatewayWithConfig(cfg), nil
+	})
+	return reg
+}
 
-	default:
-		return nil, fmt.Errorf("%w: %q", ErrGatewayProviderUnknown, cfg.Provider)
+func NewPaymentGatewayFromEnv() (PaymentGateway, error) {
+	return NewPaymentGatewayFromConfig(GatewayConfigFromEnv())
+}
+
+func NewPaymentGatewayFromConfig(cfg GatewayConfig) (PaymentGateway, error) {
+	provider := strings.ToLower(strings.TrimSpace(cfg.Provider))
+	if provider == "" {
+		return nil, nil
+	}
+	return DefaultRegistry().Build(cfg)
+}
+
+// ── Helpers HTTP & HMAC compartilhados ───────────────────────────────────────
+
+func newGatewayHTTPClient(cfg GatewayConfig, timeout time.Duration) *http.Client {
+	if cfg.HTTPClient != nil {
+		return cfg.HTTPClient
+	}
+	if timeout <= 0 {
+		timeout = 12 * time.Second
+	}
+	// Apply SSRF-hardened dialer + no redirects whenever running in production
+	// environment OR in a release runtime (so sandbox / draft pings cannot probe
+	// private networks or IMDS in production). Local httptest runs with
+	// non-release APP_ENV and empty/sandbox Environment.
+	release := strings.EqualFold(cfg.Environment, "production") || config.IsReleaseEnv(os.Getenv("APP_ENV"), os.Getenv("APP_MODE"))
+	if release {
+		return NewSSRFProtectedHTTPClient(timeout, true, nil)
+	}
+	return &http.Client{
+		Timeout: timeout,
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
 	}
 }
 
-// ── Helpers HMAC compartilhados ──────────────────────────────────────────────
-
-// hmacSHA256Hex computa HMAC-SHA256 e devolve hex string.
 func hmacSHA256Hex(secret, payload []byte) string {
 	mac := hmac.New(sha256.New, secret)
 	mac.Write(payload)
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-// verifyHMACHeader extrai e verifica o valor do header de assinatura.
-// Aceita tanto "sha256=<hex>" quanto "<hex>" puro.
+func hmacSHA256Base64(secret, payload []byte) string {
+	mac := hmac.New(sha256.New, secret)
+	mac.Write(payload)
+	return base64.StdEncoding.EncodeToString(mac.Sum(nil))
+}
+
+func hmacSHA1Hex(secret, payload []byte) string {
+	mac := hmac.New(sha1.New, secret)
+	mac.Write(payload)
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
 func verifyHMACHeader(header http.Header, body []byte, secret, headerName string) error {
+	return verifyHMACHeaderWithOpts(header, body, secret, headerName, "hex", "sha256")
+}
+
+func verifyHMACHeaderWithOpts(header http.Header, body []byte, secret, headerName, encoding, algo string) error {
 	if strings.TrimSpace(secret) == "" {
 		return ErrGatewaySignatureInvalid
 	}
-	raw := header.Get(headerName)
+	if strings.TrimSpace(headerName) == "" {
+		headerName = "X-Gateway-Signature"
+	}
+	raw := strings.TrimSpace(header.Get(headerName))
 	if raw == "" {
 		return ErrGatewaySignatureInvalid
 	}
-	sig := strings.TrimPrefix(raw, "sha256=")
+	algo = strings.ToLower(strings.TrimSpace(algo))
+	encoding = strings.ToLower(strings.TrimSpace(encoding))
+	if algo == "" {
+		algo = "sha256"
+	}
+	if encoding == "" {
+		encoding = "hex"
+	}
+	sig := raw
+	sig = strings.TrimPrefix(sig, "sha256=")
 	sig = strings.TrimPrefix(sig, "sha256hex=")
-	expected := hmacSHA256Hex([]byte(secret), body)
+	sig = strings.TrimPrefix(sig, "sha1=")
+
+	var expected string
+	switch algo {
+	case "sha256":
+		if encoding == "base64" {
+			expected = hmacSHA256Base64([]byte(secret), body)
+		} else {
+			expected = hmacSHA256Hex([]byte(secret), body)
+			sig = strings.ToLower(sig)
+		}
+	case "sha1":
+		if encoding == "base64" {
+			return ErrGatewaySignatureInvalid
+		}
+		expected = hmacSHA1Hex([]byte(secret), body)
+		sig = strings.ToLower(sig)
+	default:
+		return ErrGatewaySignatureInvalid
+	}
 	if !hmac.Equal([]byte(sig), []byte(expected)) {
 		return ErrGatewaySignatureInvalid
 	}
 	return nil
 }
 
-// doHTTP é um helper interno mínimo para os adaptadores que fazem chamadas REST.
 func doHTTP(ctx context.Context, client *http.Client, method, url string, body io.Reader, headers map[string]string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, method, url, body)
 	if err != nil {
@@ -241,4 +362,32 @@ func doHTTP(ctx context.Context, client *http.Client, method, url string, body i
 		return nil, fmt.Errorf("%w: %v", ErrPaymentProviderUnavailable, err)
 	}
 	return res, nil
+}
+
+func onlyDigitsStr(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		if r >= '0' && r <= '9' {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+func normalizePaymentMethod(raw string) string {
+	m := strings.ToUpper(strings.TrimSpace(raw))
+	switch m {
+	case "PIX", "QR_CODE":
+		return "PIX"
+	case "BOLETO", "BANK_SLIP":
+		return "BOLETO"
+	case "CARD", "CREDIT_CARD", "DEBIT_CARD", "CARTAO":
+		return "CARD"
+	default:
+		if m == "" {
+			return "UNKNOWN"
+		}
+		return m
+	}
 }

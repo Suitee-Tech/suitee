@@ -180,17 +180,35 @@ export interface PortalCharge {
   discount?: number;
   /** Valor original + multa + juros − desconto. */
   total_amount: number;
-  /**
-   * Dias corridos de atraso (0 quando a cobrança está em dia). Opcional: a
-   * origem interna não serializa o campo, então payload antigo pode não trazer
-   * — a tela deriva do vencimento nesse caso.
-   */
+  /** Total já pago (quando houver pagamento parcial ou quitação). */
+  paid_amount?: number | null;
+  /** Saldo restante em centavos. */
+  remaining_amount_cents?: number;
+  /** Dias corridos de atraso (0 quando a cobrança está em dia). */
   days_overdue?: number;
   status: string;
   paid_at?: string | null;
+  /** Origem sanitizada da baixa ("gateway" | "manual"), sem dados internos. */
+  payment_source?: string;
+  /** Nome amigável do provedor quando pago online (nunca em sandbox). */
+  payment_provider?: string;
+  /** Link HTTPS público de comprovante do provedor (quando disponível). */
+  psp_receipt_url?: string;
   reference_month?: string;
-  /** URL de pagamento (PIX/boleto) fornecida pelo PSP quando configurada. */
+  /** URL de pagamento (PIX/boleto/cartão) sanitizada pelo backend. */
   payment_url?: string;
+  /** Validade do link de pagamento. */
+  payment_expires_at?: string | null;
+  /** Indica link invalidado por alteração financeira/encargos. */
+  stale_payment_link?: boolean;
+  /** Estado amigável do link ("active" | "updating" | "expired"). */
+  payment_link_state?: string;
+  /** Métodos aceitos pelo gateway de produção da imobiliária. */
+  enabled_methods?: string[];
+  /** Nome da imobiliária credora (anti-phishing). */
+  agency_name?: string;
+  /** Timestamp da última solicitação de novo link pelo cliente. */
+  link_reissue_requested_at?: string | null;
 }
 
 export interface PortalMaintenanceTicket {
@@ -407,7 +425,7 @@ export interface PortalRentalDTO {
   my_role: PortalMyRentalRole;
 }
 
-export type PortalTransferStatus = "PENDING" | "APPROVED" | "PROCESSED" | "FAILED" | "CANCELLED";
+export type PortalTransferStatus = "PENDING" | "APPROVED" | "PROCESSED" | "CANCELLED";
 
 export interface PortalTransfer {
   id: string;
@@ -415,13 +433,17 @@ export interface PortalTransfer {
   contract_id: string;
   owner_id: string;
   property_id: string;
+  property_title?: string;
+  agency_name?: string;
   reference_month: string;
+  settlement_type?: string;
   gross_rent: number;
   admin_fee_percent: number;
   admin_fee_amount: number;
   maintenance_deductions: number;
   other_deductions: number;
   net_amount: number;
+  delinquency_held_cents?: number;
   /** Composição econômica congelada no repasse (inclui a intermediação do mês). */
   economic_breakdown?: {
     flow: string;
@@ -441,7 +463,7 @@ export interface PortalTransfer {
 }
 
 export interface PortalTransferListParams {
-  status?: PortalTransferStatus | "";
+  status?: PortalTransferStatus | "PENDING,APPROVED" | "";
   year?: number;
   limit?: number;
   offset?: number;
@@ -767,6 +789,13 @@ export const portalService = {
   getDealCharges: async (id: string): Promise<PortalCharge[]> => {
     const response = await portalApi.get(`/client-portal/deals/${encodeURIComponent(id)}/charges`);
     return unwrapPortalData<PortalCharge[]>(response);
+  },
+
+  requestChargePaymentLink: async (
+    chargeId: string,
+  ): Promise<{ charge_id: string; link_reissue_requested_at: string; already_requested: boolean }> => {
+    const response = await portalApi.post(`/client-portal/charges/${encodeURIComponent(chargeId)}/request-link`, {});
+    return unwrapPortalData(response);
   },
 
   getMyTransfers: async (params?: PortalTransferListParams): Promise<PortalTransfer[]> => {

@@ -25,6 +25,9 @@ const PortalDealDetailPage = withSuspense(lazy(() => import("./pages/PortalDealD
 const PortalLeadDetailPage = withSuspense(lazy(() => import("./pages/PortalLeadDetail").then((m) => ({ default: m.PortalLeadDetail }))));
 const PortalMenuPage = withSuspense(lazy(() => import("./pages/PortalMenu").then((m) => ({ default: m.PortalMenu }))));
 const PortalFinancePage = withSuspense(lazy(() => import("./pages/PortalFinance").then((m) => ({ default: m.PortalFinance }))));
+const PortalRepassesViewPage = withSuspense(
+  lazy(() => import("./components/PortalRepassesView").then((m) => ({ default: m.PortalRepassesView }))),
+);
 const PortalBuscarPage = withSuspense(lazy(() => import("./pages/PortalBuscar").then((m) => ({ default: m.PortalBuscar }))));
 const PortalMessagesPage = withSuspense(lazy(() => import("./pages/PortalMessages").then((m) => ({ default: m.PortalMessages }))));
 const PortalChamadosPage = withSuspense(lazy(() => import("./pages/PortalChamados").then((m) => ({ default: m.PortalChamados }))));
@@ -62,6 +65,7 @@ export function getPortalRouteObjects(): RouteObject[] {
                 { path: "/portal/atendimentos/:id", Component: PortalLeadDetailPage },
                 { path: "/portal/menu", Component: PortalMenuPage },
                 { path: "/portal/finance", Component: PortalFinancePage },
+                { path: "/portal/repasses", Component: PortalRepassesViewPage },
                 { path: "/portal/financeiro", element: <Navigate to="/portal/finance" replace /> },
                 { path: "/portal/financas", element: <Navigate to="/portal/finance" replace /> },
                 { path: "/portal/atendimentos", element: <Navigate to="/portal/leads" replace /> },

@@ -51,6 +51,9 @@ type EmailConfig struct {
 	EmailAppointments         bool
 	EmailRecommendations      bool
 	EmailChatReminders        bool
+	EmailFinanceReceipts      bool
+	EmailFinanceBilling       bool
+	EmailFinanceOpsAlerts     bool
 	// EmailCooldownMinutes é o intervalo mínimo entre dois e-mails da MESMA
 	// categoria para o MESMO destinatário (0 = sem cooldown). Marcos críticos
 	// (ex.: lead atribuído) usam Force e ignoram o cooldown.
@@ -228,6 +231,9 @@ func LoadBaseConfig() BaseConfig {
 			EmailAppointments:             GetEnvBool("COMM_EMAIL_APPOINTMENTS", true),
 			EmailRecommendations:          GetEnvBool("COMM_EMAIL_RECOMMENDATIONS", true),
 			EmailChatReminders:            GetEnvBool("COMM_EMAIL_CHAT_REMINDERS", true),
+			EmailFinanceReceipts:          GetEnvBool("COMM_EMAIL_FINANCE_RECEIPTS", true),
+			EmailFinanceBilling:           GetEnvBool("COMM_EMAIL_FINANCE_BILLING", true),
+			EmailFinanceOpsAlerts:         GetEnvBool("COMM_EMAIL_FINANCE_OPS_ALERTS", true),
 			EmailCooldownMinutes:          GetEnvInt("COMM_EMAIL_COOLDOWN_MINUTES", 60),
 			EmailChatReminderAfterMinutes: GetEnvInt("COMM_EMAIL_CHAT_REMINDER_AFTER_MINUTES", 30),
 			EmailIgnorePresence:           GetEnvBool("COMM_EMAIL_IGNORE_PRESENCE", false),

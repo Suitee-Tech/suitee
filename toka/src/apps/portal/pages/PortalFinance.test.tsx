@@ -205,4 +205,39 @@ describe("PortalFinance — encargos discriminados (G32)", () => {
     expect(screen.getByText("Venceu há 12 dias")).toBeInTheDocument();
     expect(screen.getAllByText(brl(1535.36)).length).toBeGreaterThan(0);
   });
+
+  it("exibe origem sanitizada e comprovante HTTPS do provedor sem expor dados internos", () => {
+    mocks.charges = [
+      charge({
+        id: "charge-gw-paid",
+        description: "Aluguel pago via Asaas",
+        due_date: isoDaysFromNow(-2),
+        amount: 3200,
+        total_amount: 3200,
+        status: "PAID",
+        payment_source: "gateway",
+        payment_provider: "Asaas",
+        psp_receipt_url: "https://asaas.com/comprovantes/abc123",
+      }),
+      charge({
+        id: "charge-gw-unsafe",
+        description: "Aluguel link inseguro",
+        due_date: isoDaysFromNow(-3),
+        amount: 2000,
+        total_amount: 2000,
+        status: "PAID",
+        payment_source: "manual",
+        psp_receipt_url: "http://insecure.example/receipt",
+      }),
+    ];
+
+    renderPage();
+
+    expect(screen.getByText("Confirmado online · Asaas")).toBeInTheDocument();
+    expect(screen.getByText("Registrado pela imobiliária")).toBeInTheDocument();
+    const receiptLinks = screen.getAllByRole("link", { name: /Comprovante do provedor/i });
+    expect(receiptLinks).toHaveLength(1);
+    expect(receiptLinks[0]).toHaveAttribute("href", "https://asaas.com/comprovantes/abc123");
+    expect(receiptLinks[0]).toHaveAttribute("rel", "noopener noreferrer");
+  });
 });

@@ -87,9 +87,7 @@ func (s *InvoiceService) WithDB(db *database.PostgresDB) *InvoiceService {
 		return s
 	}
 	runner := invoiceTxRunner(func(ctx context.Context, work func(context.Context) error) error {
-		return db.RunInTx(ctx, func(tx *sqlx.Tx) error {
-			return work(database.WithTx(ctx, tx))
-		})
+		return runInServiceOrFallbackTx(ctx, db, work)
 	})
 	s.creationTx = runner
 	s.paymentTx = runner
