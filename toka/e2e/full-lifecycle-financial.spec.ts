@@ -221,6 +221,46 @@ test.describe.serial('Full lifecycle E2E: Usuário -> Empresa -> Equipe -> Negó
     await brokerPage.locator('input[name="firstName"]').fill('Carlos');
     await brokerPage.locator('input[name="lastName"]').fill('Corretor');
     await brokerPage.locator('input[name="password"]').fill(PASSWORD);
+    await brokerPage.locator('input[name="confirmPassword"]').fill(PASSWORD);
+
+    const mailpitBase = (process.env.E2E_MAILPIT_URL || 'http://localhost:54324').replace(/\/$/, '');
+    const sentAtMs = Date.now() - 2_000;
+    const sendCodePromise = brokerPage.waitForResponse(
+      (res) => res.url().includes(`/auth/invitations/${invite.token}/send-code`) && res.request().method() === 'POST',
+    );
+    await brokerPage.getByRole('button', { name: /Enviar código/i }).click();
+    const sendCodeRes = await sendCodePromise;
+    expect(sendCodeRes.ok()).toBeTruthy();
+
+    const inviteCode = await poll(
+      async () => {
+        const listRes = await request.get(`${mailpitBase}/api/v1/messages`, { timeout: 10_000 });
+        if (!listRes.ok()) return '';
+        const listBody = (await listRes.json()) as {
+          messages?: Array<{ ID: string; Created?: string; To?: Array<{ Address?: string }>; Subject?: string }>;
+        };
+        const candidate = (listBody.messages ?? []).find((msg) => {
+          const toMatch = (msg.To ?? []).some((t) => (t.Address || '').toLowerCase() === brokerEmail.toLowerCase());
+          const createdMs = msg.Created ? Date.parse(msg.Created) : 0;
+          return toMatch && createdMs >= sentAtMs;
+        });
+        if (!candidate) return '';
+        const detailRes = await request.get(`${mailpitBase}/api/v1/message/${candidate.ID}`, { timeout: 10_000 });
+        if (!detailRes.ok()) return '';
+        const detail = (await detailRes.json()) as { Text?: string; HTML?: string };
+        const strippedHtml = (detail.HTML ?? '')
+          .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+          .replace(/<[^>]+>/g, ' ');
+        const text = `${detail.Text ?? ''}\n${strippedHtml}`;
+        const match = /(?<![#0-9])\b(\d{6})\b/.exec(text);
+        return match?.[1] ?? '';
+      },
+      (code) => /^\d{6}$/.test(code),
+      `Mailpit verification code for ${brokerEmail}`,
+      30_000,
+    );
+    await brokerPage.locator('input[data-slot="input-otp"]').fill(inviteCode);
+
     const acceptResponsePromise = brokerPage.waitForResponse(
       (res) => res.url().includes(`/auth/invitations/${invite.token}/accept`) && res.request().method() === 'POST',
     );
