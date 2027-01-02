@@ -208,12 +208,17 @@ export async function switchCompanyContext(
   const refreshToken =
     explicitRefreshToken || (typeof sessionOrToken === 'string' ? '' : sessionOrToken.refreshToken);
 
-  const payload: Record<string, unknown> = { company_id: companyId };
+  const headers: Record<string, string> = { Authorization: `Bearer ${accessToken}` };
   if (refreshToken) {
-    payload.refresh_token = refreshToken;
+    // toca-auth reads refresh_token strictly from the HttpOnly cookie; Playwright
+    // creates a fresh APIRequestContext cookie jar per test, so forward it explicitly.
+    headers.Cookie = `refresh_token=${encodeURIComponent(refreshToken)}`;
   }
 
-  const res = await apiRequest(request, 'POST', '/auth/switch-context', accessToken, payload);
+  const res = await request.post(`${FULLSTACK_API_URL}/auth/switch-context`, {
+    headers,
+    data: { company_id: companyId },
+  });
   await expectOk(res, `switch-context ${companyId}`);
   const body = await responseData<{ access_token?: string }>(res);
   if (!body?.access_token) {
