@@ -23,9 +23,11 @@ export function PDFDownloadButton({
   className,
 }: PDFDownloadButtonProps) {
   const [loading, setLoading] = useState(false);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
 
   const handleClick = async () => {
     setLoading(true);
+    setDownloadError(null);
     try {
       const absoluteUrl = url.startsWith("http") ? url : `${API_URL}${url}`;
       const { blob } = await fetchPortalContent(absoluteUrl);
@@ -43,6 +45,7 @@ export function PDFDownloadButton({
         status === 401
           ? "Sua sessão expirou. Faça login novamente para baixar o PDF."
           : "Não foi possível baixar o PDF.";
+      setDownloadError(message);
       toast.error(message);
     } finally {
       setLoading(false);
@@ -50,10 +53,24 @@ export function PDFDownloadButton({
   };
 
   return (
-    <Button variant={variant} size={size} onClick={handleClick} disabled={loading} className={className}>
-      {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
-      <span className="ml-2">{label}</span>
-    </Button>
+    <div className={className?.includes("w-full") ? "flex w-full flex-col items-stretch gap-1" : "inline-flex flex-col items-start gap-1"}>
+      <Button
+        variant={variant}
+        size={size}
+        onClick={handleClick}
+        disabled={loading}
+        aria-busy={loading}
+        className={className}
+      >
+        {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+        <span className="ml-2">{downloadError ? "Tentar novamente" : label}</span>
+      </Button>
+      {downloadError && (
+        <span role="alert" className="text-caption text-status-critical">
+          {downloadError}
+        </span>
+      )}
+    </div>
   );
 }
 

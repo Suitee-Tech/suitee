@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import {
   FileText,
   Receipt,
@@ -107,6 +107,7 @@ function formatDate(iso: string): string {
     day: "2-digit",
     month: "long",
     year: "numeric",
+    timeZone: "UTC",
   });
 }
 
@@ -118,6 +119,7 @@ function formatDateTime(iso?: string): string {
     year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
+    timeZone: "America/Sao_Paulo",
   });
 }
 
@@ -196,7 +198,10 @@ export function FiscalReports() {
   const [submitReceiptInput, setSubmitReceiptInput] = useState("");
   const [submittingDimob, setSubmittingDimob] = useState(false);
 
+  const requestIdRef = useRef(0);
+
   const fetchData = useCallback(async (targetYear: number, type: string, offset = 0, append = false) => {
+    const reqId = ++requestIdRef.current;
     if (!append) {
       setLoading(true);
       setLoadingReadiness(true);
@@ -214,6 +219,7 @@ export function FiscalReports() {
         fiscalService.listInformes(targetYear),
         fiscalService.getReadiness2027(targetYear),
       ]);
+      if (reqId !== requestIdRef.current) return;
 
       if (calendarRes.status === "fulfilled") setDeadlines(calendarRes.value.data);
       if (historyRes.status === "fulfilled") {
@@ -234,11 +240,14 @@ export function FiscalReports() {
         toast.warning("Alguns dados fiscais não puderam ser carregados.");
       }
     } catch {
+      if (reqId !== requestIdRef.current) return;
       toast.error("Erro ao carregar dados fiscais.");
     } finally {
-      setLoading(false);
-      setLoadingReadiness(false);
-      setLoadingMoreReports(false);
+      if (reqId === requestIdRef.current) {
+        setLoading(false);
+        setLoadingReadiness(false);
+        setLoadingMoreReports(false);
+      }
     }
   }, []);
 
@@ -377,7 +386,13 @@ export function FiscalReports() {
       toast.error("O arquivo deste relatório ainda não foi gerado.");
       return;
     }
-    const normalizePath = (url: string) => (url.startsWith("/api/v1") ? url.slice("/api/v1".length) : url);
+    const normalizePath = (url: string) => {
+      const raw = url.startsWith("/api/v1") ? url.slice("/api/v1".length) : url;
+      if (!raw.startsWith("/fiscal/") || raw.startsWith("//") || raw.includes("..")) {
+        throw new Error("Caminho de relatório inválido.");
+      }
+      return raw;
+    };
     try {
       // Para DIMOB no histórico, prioriza o snapshot imutável armazenado na geração.
       let response;
@@ -412,9 +427,10 @@ export function FiscalReports() {
       await fiscalService.archiveReport(target.id);
       setReportHistory((prev) => prev.filter((item) => item.id !== target.id));
       setReportTotal((prev) => Math.max(0, prev - 1));
+      setReportToArchive(null);
       toast.success("Relatório arquivado: sai da listagem e o registro fica para auditoria.");
-    } catch {
-      toast.error("Erro ao arquivar o relatório.");
+    } catch (error) {
+      toast.error(await extractApiErrorMessage(error, "Erro ao arquivar o relatório."));
     }
   };
 

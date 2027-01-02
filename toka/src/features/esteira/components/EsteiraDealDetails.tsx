@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { getMediaUrl } from "../../../shared/media";
 import { motion, AnimatePresence } from "motion/react";
-import { Building, DollarSign, FileCheck, Loader2, PenTool, ShieldCheck, SlidersHorizontal, UploadCloud, UserPlus, Settings2, ExternalLink, Award, CalendarDays } from "lucide-react";
+import { Building, Copy, DollarSign, FileCheck, Loader2, PenTool, ShieldCheck, SlidersHorizontal, UploadCloud, UserPlus, Settings2, ExternalLink, Award, CalendarDays } from "lucide-react";
 import { clsx } from "clsx";
 import type { EsteiraDeal } from "../../../shared/deals/types";
 import { useDealChecklistsContext } from "../../../shared/context/DealChecklistsContext";
@@ -40,6 +40,7 @@ import { dealQueryKey, fetchDeal } from "../../../shared/deals/queries";
 import { contractsKeys, fetchContractsByDeal } from "../../../shared/contracts/queries";
 import { selectPrimaryEsteiraContract } from "../../../shared/contracts/contractSelection";
 import { getStageMeta } from "../../../shared/deals/dealStages";
+import { shortIdentifier } from "../../../shared/documents/references";
 import { LAYER } from "../../../shared/ui/layers";
 
 interface EsteiraDealDetailsProps {
@@ -295,12 +296,21 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
                   ) : (
                     <h2 className="text-xl font-bold text-foreground">{contract.client}</h2>
                   )}
-                  <span
+                  <button
+                    type="button"
                     title={contract.id}
-                    className="inline-block max-w-[8rem] truncate align-middle text-caption font-mono font-medium text-muted-foreground bg-muted px-2 py-0.5 rounded border border-border sm:max-w-[12rem] xl:max-w-none"
+                    aria-label={`Copiar ID do negócio ${contract.id}`}
+                    onClick={() => {
+                      navigator.clipboard
+                        ?.writeText(contract.id)
+                        .then(() => toast.success("ID do negócio copiado."))
+                        .catch(() => toast.error("Não foi possível copiar o ID."));
+                    }}
+                    className="inline-flex items-center gap-1 max-w-[10rem] align-middle text-caption font-mono font-medium text-muted-foreground hover:text-foreground bg-muted px-2 py-0.5 rounded border border-border transition-colors group"
                   >
-                    {contract.id}
-                  </span>
+                    <span className="truncate">{dealDetails?.display_id || `#${shortIdentifier(contract.id)}`}</span>
+                    <Copy className="w-3 h-3 shrink-0 opacity-50 group-hover:opacity-100" aria-hidden="true" />
+                  </button>
                   <span className={clsx(
                     "text-micro font-bold px-2 py-0.5 rounded",
                     contract.type === 'Venda'

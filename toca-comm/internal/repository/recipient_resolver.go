@@ -41,8 +41,8 @@ func NewRecipientPhonePostgresResolver(db *database.PostgresDB) RecipientPhoneRe
 }
 
 func (r *emailRecipientPostgresResolver) ParticipantEmailByID(ctx context.Context, tenantID, participantID string) (string, error) {
-	if participantID == "" {
-		return "", fmt.Errorf("participant_id is required")
+	if tenantID == "" || participantID == "" {
+		return "", fmt.Errorf("tenant_id and participant_id are required")
 	}
 	if r.db == nil || r.db.ServicePool == nil {
 		// Sem DB wired (testes) não há como resolver — devolve vazio.
@@ -58,7 +58,13 @@ func (r *emailRecipientPostgresResolver) ParticipantEmailByID(ctx context.Contex
 			(SELECT COALESCE(NULLIF(a.metadata->'Individual'->>'Email', ''),
 			                 NULLIF(a.metadata->>'Email', ''), '')
 			   FROM toca_auth.accounts a
+			   JOIN toca_auth.accounts comp ON comp.id::text = $1
 			  WHERE a.id::text = $2
+			    AND EXISTS (
+			      SELECT 1 FROM jsonb_array_elements(COALESCE(comp.metadata->'Company'->'Members', '[]'::jsonb)) m
+			       WHERE COALESCE(NULLIF(m->>'account_id', ''), m->>'AccountID') = $2
+			         AND COALESCE(m->>'is_active', 'true') <> 'false'
+			    )
 			  LIMIT 1),
 			''
 		)
@@ -121,4 +127,26 @@ func (r *emailRecipientPostgresResolver) LeadEmailByID(ctx context.Context, tena
 		return "", fmt.Errorf("resolve lead email: %w", err)
 	}
 	return email, nil
+}
+
+// LeadAccountIDByID resolves the portal AccountID linked to a CRM lead so
+// financial event consumers never pass raw lead UUIDs as account_id targets.
+func (r *emailRecipientPostgresResolver) LeadAccountIDByID(ctx context.Context, tenantID, leadID string) (string, error) {
+	if tenantID == "" || leadID == "" {
+		return "", nil
+	}
+	if r.db == nil || r.db.ServicePool == nil {
+		return "", nil
+	}
+	var accountID string
+	err := r.db.ServicePool.QueryRow(ctx, `
+		SELECT COALESCE(NULLIF(metadata->>'AccountID', ''), NULLIF(metadata->>'account_id', ''), '')
+		FROM crm.leads
+		WHERE tenant_id = $1 AND id::text = $2 AND deleted_at IS NULL
+		LIMIT 1
+	`, tenantID, leadID).Scan(&accountID)
+	if err != nil {
+		return "", fmt.Errorf("resolve lead account_id: %w", err)
+	}
+	return accountID, nil
 }

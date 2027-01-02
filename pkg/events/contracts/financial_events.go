@@ -42,14 +42,24 @@ func (e FinancialProofUploadedEvent) Payload() interface{} { return e.Data }
 // receivable. It deliberately has no invoice_id: a Charge may be settled by
 // several invoices, a manual reconciliation, or a future PSP webhook.
 type ChargePaidEventPayload struct {
-	ChargeID   string  `json:"charge_id"`
-	TenantID   string  `json:"tenant_id"`
-	ContractID string  `json:"contract_id"`
-	DealID     string  `json:"deal_id,omitempty"`
-	Type       string  `json:"type"`
-	Amount     float64 `json:"amount"`
-	Currency   string  `json:"currency"`
-	PaidAt     string  `json:"paid_at"`
+	ChargeID         string  `json:"charge_id"`
+	TenantID         string  `json:"tenant_id"`
+	ContractID       string  `json:"contract_id"`
+	DealID           string  `json:"deal_id,omitempty"`
+	TenantLeadID     string  `json:"tenant_lead_id,omitempty"`
+	TenantAccountID  string  `json:"tenant_account_id,omitempty"`
+	OwnerLeadID      string  `json:"owner_lead_id,omitempty"`
+	OwnerAccountID   string  `json:"owner_account_id,omitempty"`
+	Description      string  `json:"description,omitempty"`
+	ReferenceMonth   string  `json:"reference_month,omitempty"`
+	PaymentMethod    string  `json:"payment_method,omitempty"`
+	SettlementStatus string  `json:"settlement_status,omitempty"`
+	IsSandbox        bool    `json:"is_sandbox,omitempty"`
+	Environment      string  `json:"environment,omitempty"`
+	Type             string  `json:"type"`
+	Amount           float64 `json:"amount"`
+	Currency         string  `json:"currency"`
+	PaidAt           string  `json:"paid_at"`
 }
 
 type ChargePaidEvent struct {
@@ -73,15 +83,19 @@ func (e ChargePaidEvent) Payload() interface{} { return e.Data }
 // surface the timeline event and dispatch the late-payment notification
 // flow respectively.
 type ChargeOverdueEventPayload struct {
-	ChargeID    string    `json:"charge_id"`
-	ContractID  string    `json:"contract_id"`
-	TenantID    string    `json:"tenant_id"`
-	DebtorID    string    `json:"debtor_id"`
-	Amount      float64   `json:"amount"`
-	TotalAmount float64   `json:"total_amount"`
-	DaysOverdue int       `json:"days_overdue"`
-	DueDate     time.Time `json:"due_date"`
-	Timestamp   string    `json:"timestamp"`
+	ChargeID        string    `json:"charge_id"`
+	ContractID      string    `json:"contract_id"`
+	TenantID        string    `json:"tenant_id"`
+	DebtorID        string    `json:"debtor_id"`
+	DebtorAccountID string    `json:"debtor_account_id,omitempty"`
+	Description     string    `json:"description,omitempty"`
+	IsSandbox       bool      `json:"is_sandbox,omitempty"`
+	Environment     string    `json:"environment,omitempty"`
+	Amount          float64   `json:"amount"`
+	TotalAmount     float64   `json:"total_amount"`
+	DaysOverdue     int       `json:"days_overdue"`
+	DueDate         time.Time `json:"due_date"`
+	Timestamp       string    `json:"timestamp"`
 }
 
 type ChargeOverdueEvent struct {

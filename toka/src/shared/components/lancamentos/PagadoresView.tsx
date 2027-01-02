@@ -17,6 +17,7 @@ function flowOf(l: Lancamento): Flow {
 }
 
 const SETTLED = new Set(["pago", "processado", "cancelado", "revertido"]);
+const CLOSED = new Set(["cancelado", "revertido"]);
 
 export interface PagadorGroup {
   key: string;
@@ -32,6 +33,7 @@ export interface PagadorGroup {
 export function aggregatePagadores(lancamentos: Lancamento[]): PagadorGroup[] {
   const map = new Map<string, PagadorGroup>();
   for (const l of lancamentos) {
+    if (CLOSED.has(l.status)) continue;
     const idOrLabel = l.counterparty.id ?? l.counterparty.label;
     const key = `${l.counterparty.kind}:${idOrLabel}`;
     let g = map.get(key);
@@ -40,9 +42,11 @@ export function aggregatePagadores(lancamentos: Lancamento[]): PagadorGroup[] {
       map.set(key, g);
     }
     const amount = l.amount || 0;
+    const openAmount =
+      l.kind === "charge" ? Math.max(0, amount - (l.kind_data.paid_amount ?? 0)) : amount;
     if (flowOf(l) === "receber") g.receber += amount;
     else g.pagar += amount;
-    if (!SETTLED.has(l.status)) g.pendente += amount;
+    if (!SETTLED.has(l.status)) g.pendente += openAmount;
     g.count += 1;
   }
   return Array.from(map.values()).sort((a, b) => b.receber + b.pagar - (a.receber + a.pagar));
@@ -50,6 +54,7 @@ export function aggregatePagadores(lancamentos: Lancamento[]): PagadorGroup[] {
 
 const KIND_LABEL: Record<string, string> = {
   tenant: "Inquilino",
+  buyer: "Comprador",
   owner: "Proprietário",
   broker: "Corretor",
   partner: "Parceiro",

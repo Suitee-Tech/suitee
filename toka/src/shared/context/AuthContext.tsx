@@ -282,7 +282,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         let restored = false;
         for (let attempt = 0; attempt < 3 && !restored; attempt += 1) {
           try {
-            const { access_token } = await refreshTokenRequest();
+            const { access_token } = await refreshTokenRequest({
+              ignoreTransientDiagnostics: attempt < 2,
+            });
             if (access_token) {
               setAccessToken(access_token);
               restored = true;

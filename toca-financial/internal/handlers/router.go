@@ -23,6 +23,7 @@ import (
 	"github.com/oginoino/toca/pkg/tracing"
 	"github.com/oginoino/toca/pkg/validation"
 	_ "github.com/oginoino/toca/toca-financial/docs"
+	gc "github.com/oginoino/toca/toca-financial/internal/domain/gatewayconfig"
 	"github.com/oginoino/toca/toca-financial/internal/providers"
 	repository "github.com/oginoino/toca/toca-financial/internal/repositories"
 	service "github.com/oginoino/toca/toca-financial/internal/services"
@@ -36,6 +37,7 @@ func SetupRouter(
 	eventBus events.EventBus,
 	delinquencyService *service.DelinquencyService,
 	planMaterializer *service.SalePlanMaterializationService,
+	sharedGatewayResolver ...*providers.GatewayResolver,
 ) *gin.Engine {
 	isRelease := config.IsReleaseEnv(os.Getenv("APP_ENV"), cfg.AppMode)
 	if isRelease {
@@ -216,13 +218,17 @@ func SetupRouter(
 	// Portal-scoped variant — valida account_id antes de devolver transfer
 	// ou renderizar receipt PDF (#455/#465 — LGPD guard). Compartilha o
 	// mesmo service + clients do handler admin.
-	portalTransferHandler := NewPortalTransferHandler(transferService, crossRepo)
+	portalTransferHandler := NewPortalTransferHandler(transferService, crossRepo).
+		WithTenantCompanyLookup(tenantIdentityRepo)
 	portalTransferHandler.SetDealClient(clients.NewDealClient())
 	portalTransferHandler.SetCrmClient(clients.NewCrmClient())
 
 	// Portal-scoped charges (#460) — gate por account_id via crossRepo.
 	// Compartilha o chargeService usado pelo handler admin.
-	portalChargeHandler := NewPortalChargeHandler(chargeService, crossRepo)
+	portalChargeHandler := NewPortalChargeHandler(chargeService, crossRepo).
+		WithTenantCompanyLookup(tenantIdentityRepo)
+	portalChargeHandler.SetDealClient(clients.NewDealClient())
+	portalChargeHandler.SetCrmClient(clients.NewCrmClient())
 
 	// Portal-scoped informes (#419/#459) — owner consulta e baixa o
 	// próprio Informe de Rendimentos. Mesmo guard LGPD por account_id.
@@ -404,13 +410,11 @@ func SetupRouter(
 	proofUploadHandler.WithEventBus(eventBus)
 
 	permissionProvider := auth.NewCorePermissionProvider(clients.NewCoreClient())
-	// SaaS billing is independent of real-estate charge settlement.
+	// SaaS billing is strictly independent of real-estate charge settlement.
+	// Do NOT fall back to PAYMENT_GATEWAY_API_KEY (operational tenant gateway).
 	subscriptionEnabled := os.Getenv("PLATFORM_SUBSCRIPTIONS_ENABLED") == "true"
 	subscriptionDev := os.Getenv("ABACATEPAY_DEV_MODE") == "true"
 	abacateAPIKey := os.Getenv("ABACATEPAY_API_KEY")
-	if abacateAPIKey == "" {
-		abacateAPIKey = os.Getenv("PAYMENT_GATEWAY_API_KEY")
-	}
 	frontendURL := strings.TrimRight(os.Getenv("PUBLIC_FRONTEND_URL"), "/")
 	parsedURL, urlErr := url.Parse(frontendURL)
 	if subscriptionEnabled && (abacateAPIKey == "" || os.Getenv("ABACATEPAY_WEBHOOK_SECRET") == "" || urlErr != nil || parsedURL.Host == "" || parsedURL.Scheme != "https" || parsedURL.RawQuery != "" || parsedURL.Fragment != "" || parsedURL.User != nil || (cfg.AppEnv == "beta" && !subscriptionDev) || (cfg.AppEnv == "production" && subscriptionDev)) {
@@ -436,13 +440,70 @@ func SetupRouter(
 	}
 	r.POST("/webhooks/abacatepay", platformSubscriptionHandler.Webhook)
 
-	// Gateway de pagamento configurável: webhook unificado de confirmação.
-	// A rota aceita eventos de qualquer provedor (asaas, stripe, abacatepay,
-	// generic) com verificação de assinatura HMAC e allowlist de IP.
-	// paymentGateway pode ser nil — o handler responde 503 nesse caso.
+	// Multi-tenant payment gateway resolver (fail-closed by default in release).
+	allowEnvFallback := strings.EqualFold(strings.TrimSpace(os.Getenv("PAYMENT_GATEWAY_ALLOW_ENV_FALLBACK")), "true")
+	paymentGatewayRepo := repository.NewPaymentGatewayRepository(pgDB)
+	paymentWebhookEventRepo := repository.NewPaymentWebhookEventRepository(pgDB)
+	chargeHandler.WithWebhookEventRepo(paymentWebhookEventRepo).WithGatewayRepo(paymentGatewayRepo)
+	portalChargeHandler.WithGatewayRepo(paymentGatewayRepo)
+	var gatewayCipher *gc.Cipher
+	if c, cErr := gc.NewCipherFromEnv(); cErr == nil {
+		gatewayCipher = c
+	} else {
+		logger.Warn("payment gateway credentials cipher disabled", "error", cErr.Error())
+	}
+	var resolverSource providers.GatewayConfigSource
+	if gatewayCipher != nil {
+		resolverSource = service.NewPaymentGatewayResolverSource(paymentGatewayRepo, gatewayCipher)
+	}
+	var gatewayResolver *providers.GatewayResolver
+	if len(sharedGatewayResolver) > 0 && sharedGatewayResolver[0] != nil {
+		gatewayResolver = sharedGatewayResolver[0]
+	} else {
+		gatewayResolver = providers.NewGatewayResolver(resolverSource, providers.ResolverOptions{
+			AllowEnvFallback: allowEnvFallback,
+			EnvFallback:      paymentGateway,
+		})
+	}
+	publicWebhookBase := strings.TrimSpace(os.Getenv("PUBLIC_GATEWAY_URL"))
+	if isRelease && publicWebhookBase != "" {
+		if validated, vErr := providers.ValidatePublicWebhookBaseURL(publicWebhookBase, true); vErr == nil {
+			publicWebhookBase = validated
+		} else {
+			logger.Warn("PUBLIC_GATEWAY_URL rejected by URL policy in release", "error", vErr.Error())
+			publicWebhookBase = ""
+		}
+	}
+	pendingActionsRepo := repository.NewPaymentGatewayPendingActionsRepository(pgDB)
+	chargeService.
+		WithGatewayResolver(gatewayResolver).
+		WithPendingActions(pendingActionsRepo).
+		WithWebhookPublicBaseURL(publicWebhookBase)
+
+	// Webhook unificado de confirmação:
+	//   - POST /webhooks/payment/:webhook_key (multi-tenant via SHA-256 lookup)
+	//   - POST /webhooks/payment (legado quando PAYMENT_GATEWAY_* está ativo)
 	paymentWebhookAllowedIPs := providers.GatewayConfigFromEnv().AllowedIPs
-	paymentWebhookHandler := NewPaymentWebhookHandler(paymentGateway, chargeService, paymentWebhookAllowedIPs)
+	paymentWebhookHandler := NewPaymentWebhookHandler(paymentGateway, chargeService, paymentWebhookAllowedIPs).
+		WithMultiTenant(gatewayResolver, paymentWebhookEventRepo, eventBus, pgDB)
 	r.POST("/webhooks/payment", paymentWebhookHandler.Handle)
+	r.POST("/webhooks/payment/:webhook_key", paymentWebhookHandler.Handle)
+
+	paymentSimulator := NewPaymentGatewaySimulator(paymentWebhookHandler)
+	sandboxCheckoutHandler := NewSandboxCheckoutHandler(chargeService, paymentGatewayRepo, gatewayCipher, paymentSimulator, pgDB)
+	paymentGatewaysHandler := NewPaymentGatewaysHandler(
+		paymentGatewayRepo,
+		paymentWebhookEventRepo,
+		gatewayCipher,
+		gatewayResolver,
+		chargeService,
+		paymentSimulator,
+		clients.NewAuthClient(),
+		permissionProvider,
+		eventBus,
+		isRelease,
+	)
+	paymentGatewaysHandler.PendingActions = pendingActionsRepo
 
 	// P2/M11 — gate de aprovação por valor em ajustes financeiros: os handlers
 	// de cobrança e comissão avaliam `finance:approve_adjustment` in-handler
@@ -457,6 +518,15 @@ func SetupRouter(
 
 	// API V1
 	v1 := r.Group("/api/v1")
+
+	// Public isolated sandbox checkout (Authorization: Sandbox <token>, never query param).
+	publicSandbox := v1.Group("/public/sandbox-checkout")
+	publicSandbox.Use(pkgmw.RequestTimeout(15 * time.Second))
+	{
+		publicSandbox.GET("/:chargeId", sandboxCheckoutHandler.Get)
+		publicSandbox.POST("/:chargeId", sandboxCheckoutHandler.Simulate)
+		publicSandbox.POST("/:chargeId/simulate", sandboxCheckoutHandler.Simulate)
+	}
 
 	// Swagger — P2/M16: só fora de release (pkg/apidocs); quando montado, não
 	// exige JWT porque o middleware bloqueia a própria página HTML antes de
@@ -513,6 +583,7 @@ func SetupRouter(
 		// locações. Filtragem por leads do account_id evita vazamento.
 		clientPortalFast.GET("/charges", portalChargeHandler.ListMine)
 		clientPortalFast.GET("/charges/:id", portalChargeHandler.GetMine)
+		clientPortalFast.POST("/charges/:id/request-link", portalChargeHandler.RequestLink)
 
 		// Portal informes (#419/#459) — owner consulta e baixa o próprio
 		// Informe de Rendimentos (declaração para IR).
@@ -593,17 +664,49 @@ func SetupRouter(
 
 		// Gateway de pagamento: status, teste de conexão, auditoria e simulação.
 		// Requer finance:write (admin do tenant hospedeiro).
+		// Multi-tenant payment gateways (v3.0).
+		gws := financialSettings.Group("/payment-gateways")
+		{
+			gws.GET("", auth.RequirePermission(permissionProvider, "finance:read"), paymentGatewaysHandler.List)
+			gws.GET("/health", auth.RequirePermission(permissionProvider, "finance:read"), paymentGatewaysHandler.Health)
+			gws.POST("/health/ping", auth.RequirePermission(permissionProvider, "finance:manage_gateway"), paymentGatewaysHandler.HealthPing)
+			gws.GET("/audit", auth.RequirePermission(permissionProvider, "finance:manage_gateway"), paymentGatewaysHandler.Audit)
+			gws.POST("/pending-actions/:id/retry", auth.RequirePermission(permissionProvider, "finance:manage_gateway"), paymentGatewaysHandler.RetryPendingAction)
+			gws.POST("/pending-actions/:id/resolve-manual", auth.RequirePermission(permissionProvider, "finance:manage_gateway"), paymentGatewaysHandler.ResolvePendingActionManual)
+			gws.PUT("/:provider/:environment", auth.RequirePermission(permissionProvider, "finance:manage_gateway"), paymentGatewaysHandler.Upsert)
+			gws.POST("/test", auth.RequirePermission(permissionProvider, "finance:manage_gateway"), paymentGatewaysHandler.Test)
+			gws.POST("/:id/activate", auth.RequirePermission(permissionProvider, "finance:manage_gateway"), paymentGatewaysHandler.Activate)
+			gws.POST("/:id/disable", auth.RequirePermission(permissionProvider, "finance:manage_gateway"), paymentGatewaysHandler.Disable)
+			gws.POST("/:id/rotate-webhook-key", auth.RequirePermission(permissionProvider, "finance:manage_gateway"), paymentGatewaysHandler.RotateWebhookKey)
+			gws.DELETE("/:id", auth.RequirePermission(permissionProvider, "finance:manage_gateway"), paymentGatewaysHandler.Delete)
+			gws.POST("/:id/sandbox-charge", auth.RequirePermission(permissionProvider, "finance:manage_gateway"), paymentGatewaysHandler.CreateSandboxCharge)
+			gws.POST("/simulate", auth.RequirePermission(permissionProvider, "finance:manage_gateway"), paymentGatewaysHandler.Simulate)
+		}
+
+		// Legacy read/status aliases kept during UI transition.
 		gatewayStatusHandler := &PaymentGatewayStatusHandler{
 			Gateway:          paymentGateway,
 			WebhookPublicURL: os.Getenv("PUBLIC_GATEWAY_URL"),
 		}
 		gw := financialSettings.Group("/payment-gateway")
-		gw.Use(auth.RequirePermission(permissionProvider, "finance:write"))
+		gw.Use(auth.RequirePermission(permissionProvider, "finance:manage_gateway"))
 		{
 			gw.GET("/status", gatewayStatusHandler.Status)
-			gw.POST("/test", gatewayStatusHandler.Test)
+			if isRelease {
+				gone := func(c *gin.Context) {
+					c.JSON(http.StatusGone, gin.H{
+						"success": false,
+						"code":    "endpoint_deprecated",
+						"message": "use /api/v1/financial-settings/payment-gateways",
+					})
+				}
+				gw.POST("/test", gone)
+				gw.POST("/simulate", gone)
+			} else {
+				gw.POST("/test", gatewayStatusHandler.Test)
+				gw.POST("/simulate", gatewayStatusHandler.Simulate)
+			}
 			gw.GET("/audit", gatewayStatusHandler.Audit)
-			gw.POST("/simulate", gatewayStatusHandler.Simulate)
 		}
 	}
 
@@ -689,6 +792,8 @@ func SetupRouter(
 		// P1-05: link de cobrança via provedor de pagamentos (sandbox por
 		// PAYMENT_PROVIDER; 409 enquanto o gateway real não for escolhido).
 		charges.POST("/:id/payment-link", auth.RequirePermission(permissionProvider, "charges:write"), chargeHandler.GeneratePaymentLink)
+		charges.GET("/:id/payment-timeline", auth.RequirePermission(permissionProvider, "charges:read"), chargeHandler.GetPaymentTimeline)
+		charges.POST("/:id/refresh-receipt", auth.RequirePermission(permissionProvider, "charges:write"), chargeHandler.RefreshPaymentReceipt)
 		// Read-only: o painel só oferece o botão de reparo quando há o que
 		// reparar (plano congelado com saldo + pagamento sem a intermediação).
 		charges.GET("/:id/repair-rental-allocations/eligibility", auth.RequirePermission(permissionProvider, "charges:read"), chargeHandler.CheckRepairRentalAllocations)

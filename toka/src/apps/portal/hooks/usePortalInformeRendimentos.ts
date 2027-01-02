@@ -7,6 +7,8 @@ export interface UsePortalInformeRendimentosReturn {
   informes: PortalInforme[];
   loading: boolean;
   error: string | null;
+  downloadError: string | null;
+  clearDownloadError: () => void;
   yearFilter: number | "";
   setYearFilter: React.Dispatch<React.SetStateAction<number | "">>;
   availableYears: number[];
@@ -19,6 +21,7 @@ export function usePortalInformeRendimentos(): UsePortalInformeRendimentosReturn
   const [informes, setInformes] = useState<PortalInforme[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
   const [yearFilter, setYearFilter] = useState<number | "">("");
   const [reloadTick, setReloadTick] = useState(0);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
@@ -58,6 +61,7 @@ export function usePortalInformeRendimentos(): UsePortalInformeRendimentosReturn
 
   const handleDownload = async (informe: PortalInforme): Promise<void> => {
     setDownloadingId(informe.id);
+    setDownloadError(null);
     try {
       const url = toGatewayUrl(portalService.getMyInformePdfUrl(informe.id));
       const { blob } = await fetchPortalContent(url);
@@ -68,11 +72,9 @@ export function usePortalInformeRendimentos(): UsePortalInformeRendimentosReturn
       document.body.appendChild(a);
       a.click();
       a.remove();
-      URL.revokeObjectURL(blobUrl);
-    } catch (error: unknown) {
-      setError(
-        error instanceof Error ? error.message : "Erro ao baixar o informe.",
-      );
+      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+    } catch {
+      setDownloadError("Não foi possível baixar o informe em PDF agora. Tente novamente em instantes.");
     } finally {
       setDownloadingId(null);
     }
@@ -88,6 +90,8 @@ export function usePortalInformeRendimentos(): UsePortalInformeRendimentosReturn
     informes,
     loading,
     error,
+    downloadError,
+    clearDownloadError: () => setDownloadError(null),
     yearFilter,
     setYearFilter,
     availableYears,

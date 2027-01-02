@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Button } from "../../ui/button";
 import { DocumentViewerDialog } from "../DocumentViewerDialog";
 import { getProofBrowserURL, getProofContentPath, proofService } from "../../services/proof.service";
+import { safeExternalUrl } from "../../utils/sanitizeHtmlUrl";
 
 interface FinancialProofCardProps {
   url: string;
@@ -39,6 +40,10 @@ export function FinancialProofCard({ url, title = "Comprovante de pagamento", fi
   const Icon = meta.isImage ? FileImage : FileText;
   const displayFilename = filename?.trim() || meta.filename;
   const contentPath = useMemo(() => getProofContentPath(url), [url]);
+  const safeExternalHref = useMemo(
+    () => (contentPath ? undefined : safeExternalUrl(url, { allowRelative: false })),
+    [contentPath, url],
+  );
   const [opening, setOpening] = useState(false);
   const [viewer, setViewer] = useState<{
     url: string;
@@ -105,9 +110,21 @@ export function FinancialProofCard({ url, title = "Comprovante de pagamento", fi
         </div>
       </div>
       <div className="mt-4 flex flex-wrap gap-2 border-t border-status-ok/15 pt-3">
-        <Button type="button" size="sm" variant="default" onClick={openProof} loading={opening} loadingText="Carregando..." aria-label={`Abrir ${title}`}>
-          <ExternalLink className="h-4 w-4" /> Visualizar comprovante
-        </Button>
+        {contentPath ? (
+          <Button type="button" size="sm" variant="default" onClick={openProof} loading={opening} loadingText="Carregando..." aria-label={`Abrir ${title}`}>
+            <ExternalLink className="h-4 w-4" /> Visualizar comprovante
+          </Button>
+        ) : safeExternalHref ? (
+          <Button size="sm" variant="default" asChild>
+            <a href={safeExternalHref} target="_blank" rel="noopener noreferrer" aria-label={`Abrir ${title}`}>
+              <ExternalLink className="h-4 w-4" /> Abrir comprovante
+            </a>
+          </Button>
+        ) : (
+          <Button type="button" size="sm" variant="outline" disabled aria-label={`Link indisponível para ${title}`}>
+            <ExternalLink className="h-4 w-4" /> Link inválido
+          </Button>
+        )}
         <Button type="button" size="sm" variant="outline" onClick={copyLink} aria-label="Copiar link do comprovante">
           <Copy className="h-4 w-4" /> Copiar link
         </Button>

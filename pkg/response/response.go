@@ -18,6 +18,7 @@ type PaginationMeta struct {
 // Response defines the standard API response structure
 type Response struct {
 	Success    bool            `json:"success"`
+	Code       string          `json:"code,omitempty"`
 	Message    string          `json:"message"`
 	StatusCode int             `json:"statusCode"`
 	Data       interface{}     `json:"data"`
@@ -90,6 +91,18 @@ func Error(c *gin.Context, statusCode int, message string) {
 		Message:    message,
 		StatusCode: statusCode,
 		Data:       nil,
+	})
+}
+
+// ErrorWithCode sends an error response preserving the canonical envelope while
+// attaching a machine-readable `code` for structured frontend recovery.
+func ErrorWithCode(c *gin.Context, statusCode int, code, message string, data interface{}) {
+	c.JSON(statusCode, Response{
+		Success:    false,
+		Code:       code,
+		Message:    message,
+		StatusCode: statusCode,
+		Data:       data,
 	})
 }
 

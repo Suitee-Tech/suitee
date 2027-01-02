@@ -45,6 +45,8 @@ export function usePortalDealCharges(dealId: string | undefined) {
     queryKey: dealId ? portalKeys.dealCharges(dealId) : ["portal", "deal", "", "charges"],
     queryFn: () => portalService.getDealCharges(dealId!),
     enabled: enabled(dealId),
+    refetchOnWindowFocus: "always",
+    refetchOnReconnect: "always",
   });
 }
 

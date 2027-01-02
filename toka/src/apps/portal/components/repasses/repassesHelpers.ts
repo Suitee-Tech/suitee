@@ -17,7 +17,6 @@ export const STATUS_LABEL: Record<PortalTransferStatus, { label: string; tone: "
   PENDING: { label: "Pendente", tone: "warn" },
   APPROVED: { label: "Aprovado", tone: "warn" },
   PROCESSED: { label: "Recebido", tone: "ok" },
-  FAILED: { label: "Falhou", tone: "fail" },
   CANCELLED: { label: "Cancelado", tone: "fail" },
 };
 

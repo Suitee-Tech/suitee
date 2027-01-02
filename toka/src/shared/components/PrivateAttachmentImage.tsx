@@ -1,5 +1,5 @@
 import { useEffect, useState, type ImgHTMLAttributes } from "react";
-import { fetchPrivateContent } from "../services/api";
+import { fetchPrivateContent, isPrivateApiUrl, toGatewayUrl } from "../services/api";
 
 export interface PrivateAttachmentImageProps
   extends Omit<ImgHTMLAttributes<HTMLImageElement>, "src"> {
@@ -9,13 +9,7 @@ export interface PrivateAttachmentImageProps
 
 function needsAuthenticatedFetch(url: string): boolean {
   if (!url || url.startsWith("blob:") || url.startsWith("data:")) return false;
-  try {
-    const base = typeof window !== "undefined" ? window.location.origin : "http://localhost";
-    const parsed = new URL(url, base);
-    return parsed.pathname.includes("/api/v1/");
-  } catch {
-    return url.includes("/api/v1/");
-  }
+  return isPrivateApiUrl(toGatewayUrl(url));
 }
 
 export function PrivateAttachmentImage({

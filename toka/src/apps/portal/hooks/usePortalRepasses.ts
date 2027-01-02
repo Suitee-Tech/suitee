@@ -7,8 +7,8 @@ export interface UsePortalRepassesReturn {
   transfers: PortalTransfer[];
   loading: boolean;
   error: string | null;
-  statusFilter: "" | PortalTransferStatus;
-  setStatusFilter: React.Dispatch<React.SetStateAction<"" | PortalTransferStatus>>;
+  statusFilter: "" | PortalTransferStatus | "PENDING,APPROVED";
+  setStatusFilter: React.Dispatch<React.SetStateAction<"" | PortalTransferStatus | "PENDING,APPROVED">>;
   yearFilter: number | "";
   setYearFilter: React.Dispatch<React.SetStateAction<number | "">>;
   downloadingId: string | null;
@@ -21,20 +21,21 @@ export function usePortalRepasses(): UsePortalRepassesReturn {
   const [transfers, setTransfers] = useState<PortalTransfer[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [statusFilter, setStatusFilter] = useState<"" | PortalTransferStatus>("");
+  const [statusFilter, setStatusFilter] = useState<"" | PortalTransferStatus | "PENDING,APPROVED">("");
   const [yearFilter, setYearFilter] = useState<number | "">("");
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [seenYears, setSeenYears] = useState<number[]>(() => [new Date().getFullYear()]);
 
   const availableYears = useMemo(() => {
-    const set = new Set<number>();
+    const set = new Set<number>(seenYears);
     set.add(new Date().getFullYear());
     for (const t of transfers) {
       const y = parseInt((t.reference_month || "").slice(0, 4), 10);
       if (Number.isFinite(y)) set.add(y);
     }
     return Array.from(set).sort((a, b) => b - a);
-  }, [transfers]);
+  }, [seenYears, transfers]);
 
   useEffect(() => {
     let cancelled = false;
@@ -48,7 +49,20 @@ export function usePortalRepasses(): UsePortalRepassesReturn {
       })
       .then((data) => {
         if (cancelled) return;
-        setTransfers(Array.isArray(data) ? data : []);
+        const rows = Array.isArray(data) ? data : [];
+        setTransfers(rows);
+        setSeenYears((prev) => {
+          const next = new Set(prev);
+          let changed = false;
+          for (const t of rows) {
+            const y = parseInt((t.reference_month || "").slice(0, 4), 10);
+            if (Number.isFinite(y) && !next.has(y)) {
+              next.add(y);
+              changed = true;
+            }
+          }
+          return changed ? Array.from(next) : prev;
+        });
       })
       .catch((err: unknown) => {
         if (cancelled) return;

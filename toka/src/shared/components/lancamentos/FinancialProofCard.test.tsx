@@ -97,4 +97,22 @@ describe("FinancialProofCard", () => {
       expect(screen.getByRole("dialog")).toHaveTextContent("comprovante-pix.pdf");
     });
   });
+
+  it("opens external proof URLs in a new tab instead of fetching them in the in-page PDF viewer", () => {
+    const url = "https://example.com/comprovante-externo.pdf";
+    render(<FinancialProofCard url={url} filename="comprovante-externo.pdf" />);
+
+    const link = screen.getByRole("link", { name: /abrir comprovante de pagamento/i });
+    expect(link).toHaveAttribute("href", url);
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("disables unsafe external URLs instead of rendering a dangerous link", () => {
+    render(<FinancialProofCard url="javascript:alert(1)" />);
+
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /link indisponível/i })).toBeDisabled();
+  });
 });

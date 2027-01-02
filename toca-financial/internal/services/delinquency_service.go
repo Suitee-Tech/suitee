@@ -518,7 +518,13 @@ func (s *DelinquencyService) ProcessOverdueCharges(ctx context.Context) (*Proces
 			continue
 		}
 
-		c.CalculateLateFees(lateFee, interest)
+		beforeTotal := c.TotalAmount.Cents()
+		c.CalculateLateFeesWithLocation(time.Now(), timeutil.LocationForTenant(chargeCtx, c.TenantID), lateFee, interest)
+		if c.TotalAmount.Cents() != beforeTotal && !c.IsSandbox && (c.PaymentURL != "" || c.PaymentExternalID != "") {
+			// Invalidate pre-overdue payment link when late fee/interest changed the payable total.
+			c.StalePaymentLink = true
+			c.PaymentLinkState = "stale"
+		}
 
 		// Update charge with new status and fees
 		persisted, err := updateChargeIfCurrent(chargeCtx, s.chargeRepo, c, expectedVersion)
@@ -678,6 +684,10 @@ func (s *DelinquencyService) recordChargeOverdue(ctx context.Context, c *charge.
 		return
 	}
 
+	envLabel := "production"
+	if c.IsSandbox {
+		envLabel = "sandbox"
+	}
 	event := contracts.ChargeOverdueEvent{
 		EventIDVal: events.DeriveNotificationID(c.ID, "charge.overdue"),
 		Data: contracts.ChargeOverdueEventPayload{
@@ -685,6 +695,9 @@ func (s *DelinquencyService) recordChargeOverdue(ctx context.Context, c *charge.
 			ContractID:  c.ContractID,
 			TenantID:    c.TenantID,
 			DebtorID:    c.TenantPartyID,
+			Description: c.Description,
+			IsSandbox:   c.IsSandbox,
+			Environment: envLabel,
 			Amount:      c.Amount.Float(),
 			TotalAmount: c.TotalAmount.Float(),
 			DaysOverdue: daysOverdue,
@@ -1174,7 +1187,12 @@ func (s *DelinquencyService) processTenantOverdueCharges(ctx context.Context, te
 			markedOverdue = true
 		}
 
-		c.CalculateLateFees(lateFee, interest)
+		beforeTotal := c.TotalAmount.Cents()
+		c.CalculateLateFeesWithLocation(time.Now(), timeutil.LocationForTenant(ctx, c.TenantID), lateFee, interest)
+		if c.TotalAmount.Cents() != beforeTotal && !c.IsSandbox && (c.PaymentURL != "" || c.PaymentExternalID != "") {
+			c.StalePaymentLink = true
+			c.PaymentLinkState = "stale"
+		}
 
 		persisted, err := updateChargeIfCurrent(ctx, s.chargeRepo, c, expectedVersion)
 		if err != nil {

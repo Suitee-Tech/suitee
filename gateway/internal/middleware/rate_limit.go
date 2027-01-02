@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"net/http"
 	"os"
+	stdpath "path"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,6 +20,8 @@ import (
 const (
 	defaultGeneralRateLimit = 3000
 	authRateLimit           = 20
+	webhookRateLimit        = 300
+	webhook404RateLimit     = 60
 	// authSessionRateLimit isolates cookie refresh and tenant context switches
 	// from credential/OTP/brute-force routes so reloads and multi-tab sessions
 	// cannot lock users out of /auth/login (or burn the 20/min bucket in pairs).
@@ -92,6 +95,10 @@ func NewIPRateLimiterWithRedis(rdb *redis.Client) *IPRateLimiter {
 	return &IPRateLimiter{visitors: make(map[string]*visitorEntry), rdb: rdb}
 }
 
+func isPaymentWebhookPath(path string) bool {
+	return path == "/webhooks/payment" || strings.HasPrefix(path, "/webhooks/payment/")
+}
+
 func isAuthSessionRateLimitPath(method, path string) bool {
 	if method != http.MethodPost {
 		return false
@@ -157,6 +164,103 @@ func (l *IPRateLimiter) allowRedis(ctx context.Context, redisKey string, limit i
 	return limit - int(count), 0, true, true
 }
 
+func (l *IPRateLimiter) allowInMem(key string, limit int, interval time.Duration) (remaining int, retryAfterSec int, allowed bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	v, exists := l.visitors[key]
+	if !exists {
+		l.visitors[key] = &visitorEntry{tokens: limit - 1, lastSeen: time.Now()}
+		return limit - 1, 0, true
+	}
+	now := time.Now()
+	step := interval / time.Duration(limit)
+	if step <= 0 {
+		step = time.Millisecond
+	}
+	elapsed := now.Sub(v.lastSeen)
+	refill := int(elapsed / step)
+	if refill > 0 {
+		v.tokens += refill
+		if v.tokens >= limit {
+			v.tokens = limit
+			v.lastSeen = now
+		} else {
+			v.lastSeen = v.lastSeen.Add(time.Duration(refill) * step)
+		}
+	}
+	if v.tokens <= 0 {
+		espera := int((interval / time.Duration(limit)).Seconds())
+		if espera < 1 {
+			espera = 1
+		}
+		return 0, espera, false
+	}
+	v.tokens--
+	return v.tokens, 0, true
+}
+
+func (l *IPRateLimiter) isWebhook404Blocked(ctx context.Context, ip string) (bool, int) {
+	fp := identityFingerprint(ip)
+	if l.rdb != nil {
+		rctx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+		defer cancel()
+		redisKey := "gw:rl:webhook_404:" + fp
+		val, err := l.rdb.Get(rctx, redisKey).Int64()
+		if err == nil && int(val) >= webhook404RateLimit {
+			pttl, _ := l.rdb.PTTL(rctx, redisKey).Result()
+			espera := int((pttl.Milliseconds() + 999) / 1000)
+			if espera < 1 {
+				espera = 1
+			}
+			return true, espera
+		}
+		if err == nil || err == redis.Nil {
+			return false, 0
+		}
+	}
+	key := ip + ":webhook_404_check"
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	v, exists := l.visitors[key]
+	if !exists {
+		return false, 0
+	}
+	if time.Since(v.lastSeen) >= refillInterval {
+		delete(l.visitors, key)
+		return false, 0
+	}
+	if v.tokens >= webhook404RateLimit {
+		espera := int((refillInterval - time.Since(v.lastSeen)).Seconds())
+		if espera < 1 {
+			espera = 1
+		}
+		return true, espera
+	}
+	return false, 0
+}
+
+func (l *IPRateLimiter) recordWebhook404(ctx context.Context, ip string) {
+	fp := identityFingerprint(ip)
+	if l.rdb != nil {
+		rctx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+		defer cancel()
+		redisKey := "gw:rl:webhook_404:" + fp
+		if _, err := rateLimitIncrScript.Run(rctx, l.rdb, []string{redisKey}, refillInterval.Milliseconds()).Result(); err == nil {
+			return
+		}
+	}
+	key := ip + ":webhook_404_check"
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := time.Now()
+	v, exists := l.visitors[key]
+	if !exists || now.Sub(v.lastSeen) >= refillInterval {
+		l.visitors[key] = &visitorEntry{tokens: 1, lastSeen: now}
+		return
+	}
+	v.tokens++
+}
+
 func (l *IPRateLimiter) Middleware() gin.HandlerFunc {
 	l.cleanupOnce.Do(func() {
 		go func() {
@@ -181,24 +285,36 @@ func (l *IPRateLimiter) Middleware() gin.HandlerFunc {
 		// cliente: bastava rotacionar o tenant para ganhar um bucket novo por
 		// requisição e derrubar o limite de 20/min de /auth/login.
 		ip := c.ClientIP()
-		path := c.Request.URL.Path
+		path := stdpath.Clean(c.Request.URL.Path)
+		isWebhook := isPaymentWebhookPath(path)
 
-		if !strings.HasPrefix(path, "/api/") {
+		if !strings.HasPrefix(path, "/api/") && !isWebhook {
 			c.Next()
 			return
+		}
+
+		// Anti-enumeration limiter for /webhooks/payment/*: only 404 responses
+		// consume this bucket, so scanners cannot starve valid webhook keys.
+		if isWebhook {
+			if blocked, retrySec := l.isWebhook404Blocked(c.Request.Context(), ip); blocked {
+				c.Header("Retry-After", strconv.Itoa(retrySec))
+				metrics.IncRateLimitRejected("ip:"+identityFingerprint(ip), "payment_webhook_404")
+				c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{
+					"error":          "rate limit exceeded, please try again later",
+					"endpoint_group": "payment_webhook_404",
+					"retry_after_s":  retrySec,
+				})
+				return
+			}
 		}
 
 		limit := generalRateLimit
 		interval := refillInterval
 		endpointGroup := "general"
-		// P2/M14: além das rotas de credencial, entram no bucket estrito as
-		// consultas de disponibilidade e o pedido de OTP — são as que permitem
-		// enumerar contato e gerar custo de envio. O limite por CONTATO vive no
-		// toca-auth (OTP_RATE_LIMIT_PER_CONTACT); aqui é a borda por IP.
-		// Check session lifecycle paths before the strict auth prefix check so
-		// /api/v1/auth/portal/refresh lands in auth_session instead of matching
-		// the /api/v1/auth/portal/ credential prefix.
-		if isAuthSessionRateLimitPath(c.Request.Method, path) {
+		if isWebhook {
+			limit = webhookRateLimit
+			endpointGroup = "payment_webhook"
+		} else if isAuthSessionRateLimitPath(c.Request.Method, path) {
 			limit = authSessionRateLimit
 			endpointGroup = "auth_session"
 		} else if isStrictAuthRateLimitPath(c.Request.Method, path) {
@@ -220,6 +336,18 @@ func (l *IPRateLimiter) Middleware() gin.HandlerFunc {
 			endpointGroup = "diagnostics"
 		}
 
+		// Rate-limit client portal payment-link reissue requests to prevent operator spam.
+		if c.Request.Method == http.MethodPost &&
+			strings.HasPrefix(path, "/api/v1/client-portal/charges/") &&
+			strings.HasSuffix(path, "/request-link") {
+			limit = 10
+			endpointGroup = "portal_link_request"
+		}
+		if strings.HasPrefix(path, "/api/v1/public/sandbox-checkout/") {
+			limit = 30
+			endpointGroup = "sandbox_checkout"
+		}
+
 		// Em múltiplas réplicas ECS, limita endpoints sensíveis de autenticação/IA via Redis compartilhado.
 		if l.rdb != nil && endpointGroup != "general" {
 			redisKey := "gw:rl:" + endpointGroup + ":" + identityFingerprint(ip)
@@ -237,74 +365,33 @@ func (l *IPRateLimiter) Middleware() gin.HandlerFunc {
 					return
 				}
 				c.Next()
+				if isWebhook && c.Writer.Status() == http.StatusNotFound {
+					l.recordWebhook404(c.Request.Context(), ip)
+				}
 				return
 			}
 		}
 
 		// Chave do bucket: identidade (IP confiável) + grupo do endpoint. Nunca
-		// um cabeçalho do cliente.
+		// um cabeçalho do cliente nem webhook_key cru.
 		key := ip + ":" + endpointGroup
-
-		l.mu.Lock()
-		v, exists := l.visitors[key]
-		if !exists {
-			l.visitors[key] = &visitorEntry{tokens: limit, lastSeen: time.Now()}
-			c.Header("X-RateLimit-Limit", strconv.Itoa(limit))
-			c.Header("X-RateLimit-Remaining", strconv.Itoa(limit-1))
-			l.visitors[key].tokens-- // consume one token for this request
-			l.mu.Unlock()
-			c.Next()
-			return
-		}
-
-		// Refill before consuming so newly added tokens are available
-		// immediately. This is especially important for concurrent requests
-		// arriving within the same sub-interval (e.g. dashboard page load).
-		now := time.Now()
-		step := interval / time.Duration(limit)
-		if step <= 0 {
-			step = time.Millisecond
-		}
-		elapsed := now.Sub(v.lastSeen)
-		refill := int(elapsed / step)
-		if refill > 0 {
-			v.tokens += refill
-			if v.tokens >= limit {
-				v.tokens = limit
-				v.lastSeen = now
-			} else {
-				v.lastSeen = v.lastSeen.Add(time.Duration(refill) * step)
-			}
-		}
-
-		if v.tokens <= 0 {
-			// `Retry-After` é o tempo até o PRÓXIMO token (interval/limit), não
-			// um 60 fixo: com janela de uma hora o valor mentia por até ~59min.
-			espera := int((interval / time.Duration(limit)).Seconds())
-			if espera < 1 {
-				espera = 1
-			}
-			c.Header("X-RateLimit-Limit", strconv.Itoa(limit))
-			c.Header("X-RateLimit-Remaining", "0")
-			c.Header("Retry-After", strconv.Itoa(espera))
-			l.mu.Unlock()
-			// A métrica recebe um identificador derivado (não o IP cru e nunca
-			// um valor escolhido pelo cliente): cardinalidade alta em label de
-			// métrica é vetor de exaustão de memória no Prometheus.
+		rem, retrySec, allowed := l.allowInMem(key, limit, interval)
+		c.Header("X-RateLimit-Limit", strconv.Itoa(limit))
+		c.Header("X-RateLimit-Remaining", strconv.Itoa(rem))
+		if !allowed {
+			c.Header("Retry-After", strconv.Itoa(retrySec))
 			metrics.IncRateLimitRejected("ip:"+identityFingerprint(ip), endpointGroup)
 			c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{
 				"error":          "rate limit exceeded, please try again later",
 				"endpoint_group": endpointGroup,
-				"retry_after_s":  espera,
+				"retry_after_s":  retrySec,
 			})
 			return
 		}
-
-		c.Header("X-RateLimit-Limit", strconv.Itoa(limit))
-		c.Header("X-RateLimit-Remaining", strconv.Itoa(v.tokens-1))
-		v.tokens--
-		l.mu.Unlock()
 		c.Next()
+		if isWebhook && c.Writer.Status() == http.StatusNotFound {
+			l.recordWebhook404(c.Request.Context(), ip)
+		}
 	}
 }
 
@@ -316,5 +403,5 @@ func identityFingerprint(ip string) string {
 		return "unknown"
 	}
 	sum := sha256.Sum256([]byte(ip))
-	return hex.EncodeToString(sum[:4])
+	return hex.EncodeToString(sum[:16])
 }

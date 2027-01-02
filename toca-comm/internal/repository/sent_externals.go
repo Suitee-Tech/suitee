@@ -87,3 +87,19 @@ func (r *sentExternalsPostgresRepository) HasRecentDispatch(ctx context.Context,
 	}
 	return exists, nil
 }
+
+// Release removes a pre-registered external dispatch mark when a transient
+// send failure happens so a subsequent RabbitMQ retry can re-attempt delivery.
+func (r *sentExternalsPostgresRepository) Release(ctx context.Context, eventID, channel, recipientID, tenantID string) error {
+	if eventID == "" || channel == "" || recipientID == "" || tenantID == "" {
+		return nil
+	}
+	if r.db == nil || r.db.ServicePool == nil {
+		return nil
+	}
+	_, err := r.db.ServicePool.Exec(ctx, `
+		DELETE FROM comm.sent_externals
+		 WHERE event_id = $1 AND channel = $2 AND recipient_id = $3 AND tenant_id = $4
+	`, eventID, channel, recipientID, tenantID)
+	return err
+}

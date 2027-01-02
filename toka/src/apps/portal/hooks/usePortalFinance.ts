@@ -121,29 +121,54 @@ export function usePortalFinance(): UsePortalFinanceReturn {
     const match = charges.find((c) => c.id === chargeIdFromUrl);
     if (!match) return;
     appliedChargeIdRef.current = chargeIdFromUrl;
-    if (match.status === "PAID" || match.status === "PARTIALLY_PAID") {
+    if (match.status === "PAID") {
       setFilter("PAID");
-    } else if (match.status === "PENDING" || match.status === "OVERDUE") {
+    } else if (match.status === "PENDING" || match.status === "OVERDUE" || match.status === "PARTIALLY_PAID") {
       setFilter("OPEN");
     } else {
       setFilter("ALL");
     }
   }, [chargeIdFromUrl, charges]);
 
+  // Proprietários sem negócio ativo em /client-portal/deals ainda podem possuir repasses.
+  const [hasTransfersWithoutDeal, setHasTransfersWithoutDeal] = useState(false);
+  useEffect(() => {
+    if (isLoading || activeDeal?.id) {
+      setHasTransfersWithoutDeal(false);
+      return;
+    }
+    let cancelled = false;
+    portalService
+      .getMyTransfers()
+      .then((list) => {
+        if (!cancelled) setHasTransfersWithoutDeal(Array.isArray(list) && list.length > 0);
+      })
+      .catch(() => {
+        if (!cancelled) setHasTransfersWithoutDeal(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isLoading, activeDeal?.id]);
+
   // ── Derivações de charges ─────────────────────────────────────────────
   const isChargesLoading = chargesQuery.isPending && Boolean(activeDeal?.id);
   const chargesError = chargesQuery.error;
 
-  const isOwnerView = Boolean(activeDeal) && persona.isOwnerSide;
+  const isOwnerView = (Boolean(activeDeal) && persona.isOwnerSide) || (!activeDeal && hasTransfersWithoutDeal);
 
   const filteredBills = charges.filter((bill) => {
-    if (filter === "OPEN") return bill.status === "PENDING" || bill.status === "OVERDUE";
+    if (filter === "OPEN") {
+      return bill.status === "PENDING" || bill.status === "OVERDUE" || bill.status === "PARTIALLY_PAID";
+    }
     if (filter === "PAID") return bill.status === "PAID" || bill.status === "PARTIALLY_PAID";
     return true;
   });
 
   const nextDue = useMemo(() => {
-    const open = charges.filter((c) => c.status === "PENDING" || c.status === "OVERDUE");
+    const open = charges.filter(
+      (c) => c.status === "PENDING" || c.status === "OVERDUE" || c.status === "PARTIALLY_PAID",
+    );
     if (open.length === 0) return null;
     return open.reduce((prev, curr) =>
       new Date(prev.due_date) < new Date(curr.due_date) ? prev : curr,

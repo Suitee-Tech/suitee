@@ -195,12 +195,12 @@ describe("Lote 2 Step 9 regressions", () => {
       </MemoryRouter>,
     );
 
-    await user.click(screen.getByRole("button", { name: /Pagar via PIX/i }));
+    await user.click(screen.getByRole("button", { name: /Pagar agora/i }));
     expect(openSpy).not.toHaveBeenCalled();
 
     rerender(
       <MemoryRouter>
-        <BillCard bill={{ ...baseBill, payment_url: "https://pay.suitee.com.br/pix/123" }} />
+        <BillCard bill={{ ...baseBill, payment_url: "https://pay.suitee.com.br/pix/123", enabled_methods: ["PIX"] }} />
       </MemoryRouter>,
     );
 

@@ -228,31 +228,44 @@ func TestAbacatePayGateway_ParseWebhookEvent_unknown_event(t *testing.T) {
 
 func TestAbacatePayGateway_VerifyWebhookSignature_valid(t *testing.T) {
 	secret := "abacate-webhook-secret"
+	pubKey := "abacate-fixed-public-key"
 	gw := NewAbacatePayGateway(GatewayConfig{
-		Provider:      "abacatepay",
-		APIKey:        "k",
-		WebhookSecret: secret,
+		Provider:            "abacatepay",
+		APIKey:              "k",
+		WebhookSecret:       secret,
+		AbacatePayPublicKey: pubKey,
 	})
-	body := []byte(`{"event":"BILLING_PAID"}`)
-	sig := hmacSHA256HexTest([]byte(secret), body)
+	body := []byte(`{"id":"log_1","event":"billing.paid"}`)
+	sig := hmacSHA256Base64([]byte(pubKey), body)
 
 	hdr := http.Header{}
+	hdr.Set("X-Webhook-Secret", secret)
 	hdr.Set("X-Webhook-Signature", sig)
 
 	if err := gw.VerifyWebhookSignature(hdr, body); err != nil {
-		t.Fatalf("valid HMAC should return nil, got: %v", err)
+		t.Fatalf("valid secret + Base64 signature should return nil, got: %v", err)
+	}
+
+	// Hex signature must be rejected when AbacatePayPublicKey is configured.
+	hdrHex := http.Header{}
+	hdrHex.Set("X-Webhook-Secret", secret)
+	hdrHex.Set("X-Webhook-Signature", hmacSHA256HexTest([]byte(pubKey), body))
+	if err := gw.VerifyWebhookSignature(hdrHex, body); !errors.Is(err, ErrGatewaySignatureInvalid) {
+		t.Fatalf("hex X-Webhook-Signature must be rejected, got: %v", err)
 	}
 }
 
 func TestAbacatePayGateway_VerifyWebhookSignature_invalid(t *testing.T) {
 	gw := NewAbacatePayGateway(GatewayConfig{
-		Provider:      "abacatepay",
-		APIKey:        "k",
-		WebhookSecret: "correct-secret",
+		Provider:            "abacatepay",
+		APIKey:              "k",
+		WebhookSecret:       "correct-secret",
+		AbacatePayPublicKey: "pub-key",
 	})
-	body := []byte(`{"event":"BILLING_PAID"}`)
+	body := []byte(`{"event":"billing.paid"}`)
 
 	hdr := http.Header{}
+	hdr.Set("X-Webhook-Secret", "wrong-secret")
 	hdr.Set("X-Webhook-Signature", "deadbeef")
 
 	err := gw.VerifyWebhookSignature(hdr, body)

@@ -83,8 +83,9 @@ export function ParticipantRow({
           variant="ghost"
           size="icon"
           onClick={() => handleRemoveParticipant(id)}
-          className="size-7 text-muted-foreground/60 hover:text-status-critical hover:bg-status-critical-soft opacity-0 group-hover:opacity-100"
+          className="size-7 text-muted-foreground/60 hover:text-status-critical hover:bg-status-critical-soft focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
           title="Remover parte"
+          aria-label="Remover parte"
         >
           <X className="w-3.5 h-3.5" />
         </Button>

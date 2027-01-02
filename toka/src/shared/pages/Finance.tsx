@@ -89,6 +89,7 @@ export function Finance() {
     markChargePaid,
     updateCharge,
     cancelCharge,
+    reverseCharge,
     notifyCharge,
     transfers,
     approveTransfer,
@@ -309,7 +310,7 @@ export function Finance() {
   // actions, drawer e atalhos de tecla — fonte única evita divergência (e.g.
   // um lugar mostrar "Cancelar" para PAID e outro não). availableChargeActions
   // já filtra por status; este handler aqui é só roteamento.
-  const handleChargeAction = useCallback(async (action: 'pay' | 'edit' | 'cancel' | 'notify' | 'receipt', charge: Charge) => {
+  const handleChargeAction = useCallback(async (action: 'pay' | 'edit' | 'cancel' | 'notify' | 'receipt' | 'reverse', charge: Charge) => {
     switch (action) {
       case 'pay':
         // Estado renomeado num refactor anterior (markingPaidChargeId/markPaidForm
@@ -337,8 +338,26 @@ export function Finance() {
       case 'receipt':
         setReceiptChargeId(charge.id);
         break;
+      case 'reverse':
+        openConfirm({
+          title: "Estornar cobrança paga?",
+          description: `O estorno de "${charge.description || "Cobrança"}" reverte o recebimento na contabilidade e registra o motivo na trilha de auditoria. Esta ação não pode ser desfeita.`,
+          variant: "danger",
+          confirmLabel: "Confirmar estorno",
+          input: {
+            label: "Motivo do estorno",
+            placeholder: "Ex.: pagamento duplicado ou devolvido pelo banco",
+            required: true,
+            minLength: 5,
+          },
+          onConfirm: async (reason) => {
+            await reverseCharge(charge.id, (reason ?? "").trim());
+            closeConfirm();
+          },
+        });
+        break;
     }
-  }, [notifyCharge]);
+  }, [closeConfirm, notifyCharge, openConfirm, reverseCharge]);
 
   const draftStorageKey = activeTenantID
     ? `${LANCAMENTO_STORAGE_KEY}:${activeTenantID}`
@@ -911,9 +930,14 @@ export function Finance() {
               amount: live.amount,
               due_date: live.due_date,
               discount: live.discount,
-              // Preserva a composição econômica (titular/modo/versão de regra)
-              // na edição — §8/F1.1: a interface deve preservar e exibir os campos.
+              discount_scope: live.discount_scope,
+              // Preserva a composição econômica e os metadados de link ativo na
+              // edição — evita suprimir o aviso de invalidação do link.
               line_items: live.line_items,
+              payment_url: live.payment_url,
+              stale_payment_link: live.stale_payment_link,
+              payment_link_state: live.payment_link_state,
+              is_sandbox: live.is_sandbox,
             }}
             contracts={contracts}
             properties={properties}
@@ -935,6 +959,11 @@ export function Finance() {
         return (
           <CancelarCobrancaDialog
             open={!!cancellingChargeId}
+            chargeId={live.id}
+            hasActivePaymentLink={Boolean(live.payment_url && !live.stale_payment_link)}
+            supportsRemoteCancel={live.gateway_context?.supports_remote_cancel}
+            providerName={live.payment_provider}
+            isSandbox={live.is_sandbox}
             contextLine={live.description}
             onCancel={() => setCancellingChargeId(null)}
             onConfirm={async (reason) => {
@@ -977,6 +1006,7 @@ export function Finance() {
         variant={confirmDialog?.variant}
         doubleConfirm={confirmDialog?.doubleConfirm}
         doubleConfirmLabel={confirmDialog?.doubleConfirmLabel}
+        input={confirmDialog?.input}
         onConfirm={confirmDialog?.onConfirm ?? (() => {})}
         onCancel={closeConfirm}
       />

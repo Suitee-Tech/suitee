@@ -22,5 +22,5 @@ const EXACT_PUBLIC_ROUTES = new Set([
 export function isPublicAuthRedirectExemptPath(pathname: string | undefined | null): boolean {
   const normalized = String(pathname ?? "").trim().replace(/\/+$/, "") || "/";
   if (EXACT_PUBLIC_ROUTES.has(normalized)) return true;
-  return normalized.startsWith("/verify/");
+  return normalized.startsWith("/verify/") || normalized.startsWith("/pagamentos/sandbox/");
 }

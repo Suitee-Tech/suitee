@@ -47,6 +47,7 @@ export interface LancamentosFilters {
 export interface UseLancamentosListResult {
   data: Lancamento[];
   isLoading: boolean;
+  isRefreshing: boolean;
   isError: boolean;
   errors: Array<unknown>;
   partialFailures: LancamentoKind[];
@@ -110,7 +111,8 @@ export function useLancamentosList(filters: LancamentosFilters = {}): UseLancame
 
   return {
     data: lancamentos,
-    isLoading: queries.some((q) => q.isLoading || q.isFetching),
+    isLoading: queries.some((q) => q.isLoading && !q.data),
+    isRefreshing: queries.some((q) => q.isFetching),
     isError: queries.every((q) => q.isError),
     errors: queries.map((q) => q.error).filter(Boolean),
     partialFailures,

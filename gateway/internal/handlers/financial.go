@@ -33,9 +33,22 @@ func RegisterFinancial(r *gin.Engine, cfg gwconfig.Config, pxy *proxy.Service) {
 	// ── Webhooks (sem autenticação — verificação de assinatura no serviço) ──
 	// Mantido para retrocompatibilidade (assinatura SaaS AbacatePay).
 	r.POST("/webhooks/abacatepay", pxy.ReverseProxy(cfg.FinancialServiceURL))
-	// Gateway de pagamento configurável pelo host (asaas, stripe, abacatepay, generic).
-	// A rota é pública — a verificação de assinatura HMAC acontece no toca-financial.
+	// Register public payment webhook (per-tenant opaque key) and legacy host webhook.
 	r.POST("/webhooks/payment", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.POST("/webhooks/payment/:webhook_key", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	// Public isolated sandbox checkout simulator (token passed in URL #fragment, never query/path).
+	// Strip gateway default security headers before proxying so upstream's stricter
+	// no-referrer / frame-ancestors 'none' headers are not duplicated as comma-joined values.
+	stripDefaultSandboxHeaders := func(c *gin.Context) {
+		h := c.Writer.Header()
+		h.Del("Referrer-Policy")
+		h.Del("X-Frame-Options")
+		h.Del("Content-Security-Policy")
+		c.Next()
+	}
+	r.GET("/api/v1/public/sandbox-checkout/:chargeId", stripDefaultSandboxHeaders, pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.POST("/api/v1/public/sandbox-checkout/:chargeId", stripDefaultSandboxHeaders, pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.POST("/api/v1/public/sandbox-checkout/:chargeId/*path", stripDefaultSandboxHeaders, pxy.ReverseProxy(cfg.FinancialServiceURL))
 
 	r.Any("/api/v1/commissions", pxy.ReverseProxy(cfg.FinancialServiceURL))
 	r.Any("/api/v1/commissions/*path", pxy.ReverseProxy(cfg.FinancialServiceURL))

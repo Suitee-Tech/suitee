@@ -10,6 +10,7 @@ import (
 
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/logger"
+	"github.com/oginoino/toca/pkg/timeutil"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/fiscal"
 	"github.com/oginoino/toca/toca-financial/internal/domain/sale_billing_plan"
@@ -289,7 +290,7 @@ func (s *FiscalService) IssueNfseWithOptions(ctx context.Context, tenantID strin
 			if saveErr := s.repo.SaveNfse(ctx, nfse); saveErr != nil {
 				return nil, fmt.Errorf("nfse provider failed (%v) and error state could not be saved: %w", err, saveErr)
 			}
-			history := fiscal.NewReportHistory(tenantID, "NFSE", fmt.Sprintf("NFS-e %s/%s — falha de emissão no provedor", opts.ReferenceMonth, opts.RecipientID), err.Error())
+			history := fiscal.NewReportHistory(tenantID, "NFSE", fmt.Sprintf("NFS-e %s/%s — falha de emissão no provedor", opts.ReferenceMonth, opts.RecipientID), "")
 			_ = s.repo.SaveReport(ctx, history)
 			return nfse, fmt.Errorf("nfse provider rejected/unavailable for %s/%s: %w", opts.ReferenceMonth, opts.RecipientID, err)
 		}
@@ -348,66 +349,72 @@ func (s *FiscalService) GetInformeByID(ctx context.Context, tenantID, id string)
 }
 
 // GenerateInformes monta os Informes de Rendimentos do ano — um por
-// proprietário (#419). Para cada owner, agrega os repasses (OwnerTransfer)
-// dos 12 meses: aluguel bruto, taxa de administração e valor líquido
-// repassado. Repasses cancelados são ignorados.
+// proprietário (#419) — estritamente em REGIME DE CAIXA: inclui apenas
+// repasses efetivamente pagos (PROCESSED) cuja data de liquidação
+// (processed_at) cai no ano-calendário no fuso do tenant. Repasses
+// PENDING, APPROVED ou CANCELLED nunca entram no informe anual de IRPF.
 //
-// Regerar é idempotente: se o owner já tem informe no ano, o registro é
-// atualizado no lugar; senão, um novo é criado. Exige WithTransferLister.
+// Todos os acumulados são somados em centavos (int64) para evitar deriva de
+// ponto flutuante. Regerar é idempotente: atualiza o registro existente no lugar.
 func (s *FiscalService) GenerateInformes(ctx context.Context, tenantID string, year int) ([]*fiscal.Informe, error) {
 	if s.transfers == nil {
 		return nil, fmt.Errorf("fonte de repasses indisponível para gerar informes")
 	}
 
-	byOwner := map[string]*informeOwnerAgg{}
-	for month := 1; month <= 12; month++ {
-		referenceMonth := fmt.Sprintf("%d-%02d", year, month)
-		monthTransfers, err := s.listTransfersForMonth(ctx, tenantID, referenceMonth)
-		if err != nil {
-			return nil, err
-		}
-		for _, tr := range monthTransfers {
-			if tr.Status == transfer.StatusCancelled || tr.OwnerID == "" {
-				continue
-			}
-			agg := byOwner[tr.OwnerID]
-			if agg == nil {
-				agg = &informeOwnerAgg{}
-				byOwner[tr.OwnerID] = agg
-			}
-			agg.gross += tr.GrossRent
-			agg.adminFee += tr.AdminFeeAmount
-			agg.net += tr.NetAmount
-			// T-05: a intermediação imobiliária retida no repasse (comissão
-			// já descontada da base do proprietário) entra como linha própria
-			// do informe anual — a mesma leitura do demonstrativo mensal.
-			intermediation := 0.0
-			saleRevenue := 0.0
-			if tr.EconomicBreakdown != nil {
-				intermediation = float64(tr.EconomicBreakdown.IntermediationRevenueCents) / 100
-				// Em venda o campo de intermediação vem zerado: a comissão da
-				// imobiliária é a receita da agência no negócio.
-				saleRevenue = float64(tr.EconomicBreakdown.AgencyRevenueCents) / 100
-			}
-			agg.intermediation += intermediation
+	loc := timeutil.LocationForTenant(ctx, tenantID)
+	allProcessed, err := s.listProcessedTransfers(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
 
-			if transferFlow(tr) == "sale" {
-				agg.saleGross += tr.GrossRent
-				agg.saleNet += tr.NetAmount
-				if intermediation > 0 {
-					agg.saleIntermed += intermediation
-				} else {
-					agg.saleIntermed += saleRevenue
-				}
-				agg.saleCount++
-				continue
-			}
-			agg.rentalGross += tr.GrossRent
-			agg.rentalAdminFee += tr.AdminFeeAmount
-			agg.rentalIntermed += intermediation
-			agg.rentalNet += tr.NetAmount
-			agg.rentalCount++
+	byOwner := map[string]*informeOwnerAgg{}
+	for _, tr := range allProcessed {
+		if tr == nil || tr.Status != transfer.StatusProcessed || tr.OwnerID == "" {
+			continue
 		}
+		if tr.ProcessedAt == nil || tr.ProcessedAt.IsZero() {
+			continue
+		}
+		if tr.ProcessedAt.In(loc).Year() != year {
+			continue
+		}
+		agg := byOwner[tr.OwnerID]
+		if agg == nil {
+			agg = &informeOwnerAgg{}
+			byOwner[tr.OwnerID] = agg
+		}
+		grossCents := int64(math.Round(tr.GrossRent * 100))
+		adminFeeCents := int64(math.Round(tr.AdminFeeAmount * 100))
+		netCents := int64(math.Round(tr.NetAmount * 100))
+
+		agg.grossCents += grossCents
+		agg.adminFeeCents += adminFeeCents
+		agg.netCents += netCents
+
+		var intermedCents, saleRevenueCents int64
+		if tr.EconomicBreakdown != nil {
+			intermedCents = tr.EconomicBreakdown.IntermediationRevenueCents
+			saleRevenueCents = tr.EconomicBreakdown.AgencyRevenueCents
+		}
+		agg.intermedCents += intermedCents
+
+		if transferFlow(tr) == "sale" {
+			agg.saleGrossCents += grossCents
+			agg.saleNetCents += netCents
+			if intermedCents > 0 {
+				agg.saleIntermedCents += intermedCents
+			} else {
+				agg.saleIntermedCents += saleRevenueCents
+				agg.intermedCents += saleRevenueCents
+			}
+			agg.saleCount++
+			continue
+		}
+		agg.rentalGrossCents += grossCents
+		agg.rentalAdminFeeCents += adminFeeCents
+		agg.rentalIntermedCents += intermedCents
+		agg.rentalNetCents += netCents
+		agg.rentalCount++
 	}
 
 	// Indexa os informes já existentes do ano por owner — regerar
@@ -440,10 +447,10 @@ func (s *FiscalService) GenerateInformes(ctx context.Context, tenantID string, y
 			if ownerName != "" {
 				inf.OwnerName = ownerName
 			}
-			inf.TotalGross = agg.gross
-			inf.TotalAdminFee = agg.adminFee
-			inf.TotalIntermediation = agg.intermediation
-			inf.TotalNet = agg.net
+			inf.TotalGross = float64(agg.grossCents) / 100
+			inf.TotalAdminFee = float64(agg.adminFeeCents) / 100
+			inf.TotalIntermediation = float64(agg.intermedCents) / 100
+			inf.TotalNet = float64(agg.netCents) / 100
 			applyFlowBreakdown(inf, agg)
 			inf.Status = fiscal.InformeStatusReady
 			inf.GeneratedAt = &now
@@ -454,7 +461,13 @@ func (s *FiscalService) GenerateInformes(ctx context.Context, tenantID string, y
 			continue
 		}
 
-		inf := fiscal.NewInforme(tenantID, year, ownerID, ownerName, agg.gross, agg.adminFee, agg.intermediation, agg.net)
+		inf := fiscal.NewInforme(
+			tenantID, year, ownerID, ownerName,
+			float64(agg.grossCents)/100,
+			float64(agg.adminFeeCents)/100,
+			float64(agg.intermedCents)/100,
+			float64(agg.netCents)/100,
+		)
 		applyFlowBreakdown(inf, agg)
 		inf.Status = fiscal.InformeStatusReady
 		inf.GeneratedAt = &now
@@ -462,6 +475,24 @@ func (s *FiscalService) GenerateInformes(ctx context.Context, tenantID string, y
 			return nil, err
 		}
 		out = append(out, inf)
+	}
+
+	// Owners who previously had an informe in this year but now have zero
+	// processed transfers must not stay READY with stale non-zero totals.
+	for ownerID, inf := range existingByOwner {
+		if _, active := byOwner[ownerID]; active || inf == nil {
+			continue
+		}
+		inf.TotalGross = 0
+		inf.TotalAdminFee = 0
+		inf.TotalIntermediation = 0
+		inf.TotalNet = 0
+		applyFlowBreakdown(inf, &informeOwnerAgg{})
+		inf.Status = fiscal.InformeStatusPending
+		inf.GeneratedAt = &now
+		if err := s.repo.UpdateInforme(ctx, inf); err != nil {
+			return nil, err
+		}
 	}
 
 	// Registra a geração no histórico de relatórios fiscais.
@@ -475,19 +506,19 @@ func (s *FiscalService) GenerateInformes(ctx context.Context, tenantID string, y
 // locação (renda tributável do proprietário) de venda (ganho de capital, com a
 // comissão de intermediação retida pela imobiliária).
 type informeOwnerAgg struct {
-	gross          float64
-	adminFee       float64
-	intermediation float64
-	net            float64
-	rentalGross    float64
-	rentalAdminFee float64
-	rentalIntermed float64
-	rentalNet      float64
-	rentalCount    int
-	saleGross      float64
-	saleIntermed   float64
-	saleNet        float64
-	saleCount      int
+	grossCents          int64
+	adminFeeCents       int64
+	intermedCents       int64
+	netCents            int64
+	rentalGrossCents    int64
+	rentalAdminFeeCents int64
+	rentalIntermedCents int64
+	rentalNetCents      int64
+	rentalCount         int
+	saleGrossCents      int64
+	saleIntermedCents   int64
+	saleNetCents        int64
+	saleCount           int
 }
 
 // applyFlowBreakdown copia os totais por fluxo para o informe.
@@ -495,14 +526,14 @@ func applyFlowBreakdown(inf *fiscal.Informe, agg *informeOwnerAgg) {
 	if inf == nil || agg == nil {
 		return
 	}
-	inf.RentalGross = agg.rentalGross
-	inf.RentalAdminFee = agg.rentalAdminFee
-	inf.RentalIntermediation = agg.rentalIntermed
-	inf.RentalNet = agg.rentalNet
+	inf.RentalGross = float64(agg.rentalGrossCents) / 100
+	inf.RentalAdminFee = float64(agg.rentalAdminFeeCents) / 100
+	inf.RentalIntermediation = float64(agg.rentalIntermedCents) / 100
+	inf.RentalNet = float64(agg.rentalNetCents) / 100
 	inf.RentalCount = agg.rentalCount
-	inf.SaleGross = agg.saleGross
-	inf.SaleIntermediation = agg.saleIntermed
-	inf.SaleNet = agg.saleNet
+	inf.SaleGross = float64(agg.saleGrossCents) / 100
+	inf.SaleIntermediation = float64(agg.saleIntermedCents) / 100
+	inf.SaleNet = float64(agg.saleNetCents) / 100
 	inf.SaleCount = agg.saleCount
 }
 
@@ -572,6 +603,26 @@ func (s *FiscalService) ArchiveReport(ctx context.Context, tenantID, id string) 
 
 func (s *FiscalService) GetReportByID(ctx context.Context, tenantID, id string) (*fiscal.ReportHistory, error) {
 	return s.repo.GetReportByID(ctx, tenantID, id)
+}
+
+// listProcessedTransfers devolve todos os repasses efetivamente pagos
+// (PROCESSED) do tenant, paginando internamente.
+func (s *FiscalService) listProcessedTransfers(ctx context.Context, tenantID string) ([]*transfer.OwnerTransfer, error) {
+	const pageSize = 200
+	var all []*transfer.OwnerTransfer
+	var offset int64
+	for {
+		page, total, err := s.transfers.List(ctx, tenantID, "", "", string(transfer.StatusProcessed), "", pageSize, offset)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, page...)
+		offset += int64(len(page))
+		if len(page) < pageSize || offset >= total {
+			break
+		}
+	}
+	return all, nil
 }
 
 // listTransfersForMonth devolve todos os repasses de um mês de

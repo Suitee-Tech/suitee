@@ -21,20 +21,37 @@ var (
 
 // PaymentLinkInput é o contrato de entrada da criação de link de pagamento.
 type PaymentLinkInput struct {
-	TenantID      string
-	ChargeID      string
-	AmountCents   int64
-	DueDate       time.Time
-	CustomerName  string
-	CustomerEmail string
+	TenantID        string
+	ChargeID        string
+	AmountCents     int64
+	DueDate         time.Time
+	Description     string
+	CustomerID      string // cached external customer_id (ex.: cus_...)
+	CustomerName    string
+	CustomerEmail   string
+	CustomerPhone   string
+	CustomerDoc     string // CPF/CNPJ somente dígitos
+	EnabledMethods  []string
+	IdempotencyKey  string
+	SuccessURL      string
+	CancelURL       string
+	NotificationURL string
 }
 
 // PaymentLink é o link de cobrança devolvido pelo provedor.
 type PaymentLink struct {
-	URL        string
-	ExternalID string
-	Provider   string
-	ExpiresAt  time.Time
+	URL                 string
+	ExternalID          string
+	Provider            string
+	ExpiresAt           time.Time
+	PSPOrderID          string
+	PSPChargeID         string
+	PSPSessionID        string
+	PSPPaymentIntentID  string
+	PixQRCode           string
+	BoletoURL           string
+	BoletoDigitableLine string
+	CustomerExternalID  string
 }
 
 // PaymentProvider cria links de cobrança (Pix/boleto) em provedor externo.

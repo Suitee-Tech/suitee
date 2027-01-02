@@ -4,6 +4,7 @@ import { KeyRound, Mail, RefreshCw, ShieldAlert, ShieldCheck, ShieldOff } from "
 import { toast } from "sonner";
 import api from "../../services/api";
 import {
+  authorize2FAReconfigure,
   disable2FA,
   getMFAStatus,
   regenerateRecoveryCodes,
@@ -23,7 +24,7 @@ interface TwoFactorSettingsCardProps {
   onStatusChange?: (status: MFAStatus) => void;
 }
 
-type ActionModalMode = "setup" | "regenerate" | "disable" | null;
+type ActionModalMode = "setup" | "reconfigure" | "regenerate" | "disable" | null;
 
 export function TwoFactorSettingsCard({ apiClient = api, className, onStatusChange }: TwoFactorSettingsCardProps) {
   const [status, setStatus] = useState<MFAStatus | null>(null);
@@ -109,6 +110,11 @@ export function TwoFactorSettingsCard({ apiClient = api, className, onStatusChan
         setRegeneratedCodes(res.recovery_codes);
         toast.success("Novos códigos de recuperação gerados.");
         await loadStatus();
+      } else if (mode === "reconfigure") {
+        await authorize2FAReconfigure(payload, apiClient);
+        setCurrentPassword("");
+        setSecurityCode("");
+        setMode("setup");
       }
     } catch (err: any) {
       toast.error(err?.response?.data?.message || "Não foi possível validar sua solicitação.");
@@ -173,7 +179,15 @@ export function TwoFactorSettingsCard({ apiClient = api, className, onStatusChan
             </span>
 
             <div className="flex flex-wrap gap-2">
-              <Button type="button" size="sm" variant={status.enabled ? "outline" : "default"} onClick={() => setMode(mode === "setup" ? null : "setup")}>
+              <Button
+                type="button"
+                size="sm"
+                variant={status.enabled ? "outline" : "default"}
+                onClick={() => {
+                  const target: ActionModalMode = status.enabled ? "reconfigure" : "setup";
+                  setMode(mode === target || (status.enabled && mode === "setup") ? null : target);
+                }}
+              >
                 {status.enabled ? "Alterar método" : "Ativar 2FA"}
               </Button>
               {status.enabled && (
@@ -220,7 +234,7 @@ export function TwoFactorSettingsCard({ apiClient = api, className, onStatusChan
           </div>
         )}
 
-        {(mode === "regenerate" || mode === "disable") && (
+        {(mode === "reconfigure" || mode === "regenerate" || mode === "disable") && (
           <div className="rounded-2xl border border-border bg-muted/20 p-4 sm:p-5 space-y-4">
             {regeneratedCodes ? (
               <div className="space-y-4">
@@ -238,10 +252,14 @@ export function TwoFactorSettingsCard({ apiClient = api, className, onStatusChan
                   {status?.has_password === false
                     ? mode === "disable"
                       ? "Para desativar a autenticação em duas etapas, informe um código de segurança."
-                      : "Para gerar novos códigos de recuperação, informe um código de segurança."
+                      : mode === "reconfigure"
+                        ? "Para alterar o método de autenticação em duas etapas, informe um código de segurança."
+                        : "Para gerar novos códigos de recuperação, informe um código de segurança."
                     : mode === "disable"
                       ? "Para desativar a autenticação em duas etapas, confirme sua senha atual ou um código de segurança."
-                      : "Para gerar novos códigos de recuperação, confirme sua senha atual ou um código de segurança."}
+                      : mode === "reconfigure"
+                        ? "Para alterar o método de autenticação em duas etapas, confirme sua senha atual ou um código de segurança."
+                        : "Para gerar novos códigos de recuperação, confirme sua senha atual ou um código de segurança."}
                 </p>
                 <div className={status?.has_password === false ? "grid grid-cols-1 gap-4" : "grid grid-cols-1 sm:grid-cols-2 gap-4"}>
                   {status?.has_password !== false && (
@@ -292,7 +310,11 @@ export function TwoFactorSettingsCard({ apiClient = api, className, onStatusChan
                       Cancelar
                     </Button>
                     <Button type="submit" size="sm" variant={mode === "disable" ? "destructive" : "default"} loading={busy}>
-                      {mode === "disable" ? "Confirmar desativação" : "Gerar códigos"}
+                      {mode === "disable"
+                        ? "Confirmar desativação"
+                        : mode === "reconfigure"
+                          ? "Continuar"
+                          : "Gerar códigos"}
                     </Button>
                   </div>
                 </div>

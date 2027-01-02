@@ -106,12 +106,7 @@ func (s *TransferService) WithJournalService(service *JournalService) *TransferS
 }
 
 func (s *TransferService) runTransferTx(ctx context.Context, work func(context.Context) error) error {
-	if s.db != nil && database.TxFromCtx(ctx) == nil {
-		return s.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
-			return work(database.WithTx(ctx, tx))
-		})
-	}
-	return work(ctx)
+	return runInServiceOrFallbackTx(ctx, s.db, work)
 }
 
 // TransferProcessedEvent é emitido quando o repasse é marcado como
@@ -340,6 +335,7 @@ func derivePaidChargeTransferComposition(c *charge.Charge, legacyAdminFeePct flo
 		}
 	}
 
+	var hasRentalBaseItem bool
 	var baseRentCents int64
 	var baseRevenueCents int64
 	var includedAdminFeeCents int64
@@ -351,11 +347,27 @@ func derivePaidChargeTransferComposition(c *charge.Charge, legacyAdminFeePct flo
 	var agencyRevenueCents int64
 	var commissionPayableCents int64
 	var partnerPayableCents int64
+	for _, item := range c.LineItems {
+		if isRentBaseItem(c, item) {
+			hasRentalBaseItem = true
+			break
+		}
+	}
 	for _, payment := range c.Payments {
 		for _, allocation := range payment.Allocations {
 			item, ok := lineItems[strings.TrimSpace(allocation.ChargeItemID)]
 			if !ok {
 				return paidChargeTransferComposition{}, fmt.Errorf("allocation %s references unknown charge item %s", allocation.ID, allocation.ChargeItemID)
+			}
+			// Keep late-fee/interest surplus out of rent base, admin_fee, and reserved ManagedBill buckets.
+			if allocation.Purpose == charge.AllocationPurposeLateFeeInterest {
+				if allocation.AllocationType == charge.AllocationTypeRevenue {
+					agencyRevenueCents += allocation.AmountCents
+				} else if allocation.AllocationType == charge.AllocationTypeOwnerPayable &&
+					strings.TrimSpace(allocation.BeneficiaryPartyID) == strings.TrimSpace(c.OwnerID) {
+					availableOwnerPayableCents += allocation.AmountCents
+				}
+				continue
 			}
 			if _, includedAdmin := includedAdminItemIDs[item.ID]; includedAdmin {
 				if allocation.AllocationType != charge.AllocationTypeRevenue || allocation.BeneficiaryPartyID != c.TenantID {
@@ -364,7 +376,7 @@ func derivePaidChargeTransferComposition(c *charge.Charge, legacyAdminFeePct flo
 				includedAdminFeeCents += allocation.AmountCents
 			}
 
-			isRentalBase := strings.EqualFold(strings.TrimSpace(item.SourceType), "rental_base")
+			isRentalBase := isRentBaseItem(c, item)
 			if isRentalBase {
 				baseRentCents += allocation.AmountCents
 				if allocation.AllocationType == charge.AllocationTypeRevenue {
@@ -409,11 +421,37 @@ func derivePaidChargeTransferComposition(c *charge.Charge, legacyAdminFeePct flo
 		}
 	}
 
-	if c.Type != charge.TypeSale && baseRentCents <= 0 {
+	isAutomatedRental := strings.HasPrefix(c.SourceEventID, "rental.")
+	isManualItemizedRent := c.Type != charge.TypeSale && !isAutomatedRental && !hasRentalBaseItem && baseRentCents <= 0
+	if c.Type != charge.TypeSale && !isManualItemizedRent && baseRentCents <= 0 {
 		return paidChargeTransferComposition{}, fmt.Errorf("allocation-aware RENT charge has no rental_base allocation")
 	}
 	if hasExplicitTenantAdminFee && baseRevenueCents > 0 {
 		return paidChargeTransferComposition{}, fmt.Errorf("explicit tenant admin-fee item conflicts with a second revenue retention on rental_base")
+	}
+	// When gateway fee is borne by the owner, the payment journal debits
+	// AccountOwnerPayable for the fee. Reduce availableOwnerPayableCents by the
+	// exact same amount so OwnerTransfer.NetAmount matches the ledger liability.
+	for _, payment := range c.Payments {
+		if payment.Source == "gateway" && payment.GatewayFeeCents > 0 &&
+			strings.EqualFold(strings.TrimSpace(payment.FeeBearer), "owner") &&
+			strings.TrimSpace(c.OwnerID) != "" {
+			feeDebit := payment.GatewayFeeCents
+			if feeDebit > payment.AmountCents {
+				feeDebit = payment.AmountCents
+			}
+			if availableOwnerPayableCents >= feeDebit {
+				availableOwnerPayableCents -= feeDebit
+			} else {
+				rem := feeDebit - availableOwnerPayableCents
+				availableOwnerPayableCents = 0
+				if reservedOwnerPayableCents >= rem {
+					reservedOwnerPayableCents -= rem
+				} else {
+					reservedOwnerPayableCents = 0
+				}
+			}
+		}
 	}
 	ownerPayableCents := availableOwnerPayableCents + reservedOwnerPayableCents
 	if ownerPayableCents < 0 || (ownerPayableCents == 0 && c.Type == charge.TypeSale) {
@@ -429,13 +467,22 @@ func derivePaidChargeTransferComposition(c *charge.Charge, legacyAdminFeePct flo
 	adminFeeCents := int64(0)
 	if c.Type != charge.TypeSale {
 		flow = "rent"
-		grossCents = baseRentCents + includedAdminFeeCents
-		adminFeeCents = baseRevenueCents + includedAdminFeeCents
+		if isManualItemizedRent {
+			// Manual itemized RENT charges (e.g. operator launched Aluguel + Condomínio + IPTU
+			// with source_type=manual) may have no rental_base item. Use gross collected + discount
+			// so transfer cards read cleanly (base - discount = net) and never fail with HTTP 500.
+			discountCents = c.Discount.Cents()
+			grossCents = allocatedCents + discountCents
+			adminFeeCents = agencyRevenueCents
+		} else {
+			grossCents = baseRentCents + includedAdminFeeCents
+			adminFeeCents = baseRevenueCents + includedAdminFeeCents
+		}
 	} else {
 		grossCents = c.Amount.Cents()
 		discountCents = c.Discount.Cents()
 	}
-	if c.Type != charge.TypeSale && adminFeeCents > 0 {
+	if c.Type != charge.TypeSale && adminFeeCents > 0 && grossCents > 0 {
 		adminFeePercent = float64(adminFeeCents) * 100 / float64(grossCents)
 	}
 	agencyRetainedCents := adminFeeCents + intermediationAgencyCents

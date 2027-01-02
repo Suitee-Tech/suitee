@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net/url"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -16,6 +18,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/clients"
+	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/domain"
 	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/pkg/logger"
@@ -587,7 +590,7 @@ func (s *DealService) GetMyDealCharges(ctx context.Context, accountID, email, de
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrPortalUpstreamUnavailable, err)
 	}
-	return mapPortalCharges(charges, time.Now()), nil
+	return mapPortalChargesInLocation(charges, time.Now(), timeutil.LocationForTenant(ctx, foundDeal.TenantID)), nil
 }
 
 // mapPortalCharges converte a cobrança da rota interna do toca-financial no que
@@ -605,36 +608,106 @@ func (s *DealService) GetMyDealCharges(ctx context.Context, accountID, email, de
 // Campos que o portal não deve ver (payments, reminders_sent, applied_event_ids,
 // tenant_id, …) não são copiados: o DTO é a allowlist do que vai para o cliente.
 func mapPortalCharges(charges []*clients.Charge, now time.Time) []*portal.Charge {
+	return mapPortalChargesInLocation(charges, now, timeutil.Location())
+}
+
+func mapPortalChargesInLocation(charges []*clients.Charge, now time.Time, loc *time.Location) []*portal.Charge {
+	if loc == nil {
+		loc = timeutil.Location()
+	}
 	out := make([]*portal.Charge, 0, len(charges))
 	for _, c := range charges {
 		if c == nil {
 			continue
 		}
+		paymentURL := sanitizePortalPaymentURL(c.PaymentURL)
+		expired := c.PaymentExpiresAt != nil && !c.PaymentExpiresAt.IsZero() && c.PaymentExpiresAt.Before(now)
+		switch c.Status {
+		case "PAID", "CANCELLED", "REVERSED":
+			paymentURL = ""
+		}
+		if c.StalePaymentLink || c.PaymentLinkState == "stale" || c.PaymentLinkState == "updating" || expired {
+			paymentURL = ""
+		}
+		remCents := c.RemainingAmountCents
+		if c.Status == "PAID" || c.Status == "CANCELLED" || c.Status == "REVERSED" {
+			remCents = 0
+		} else if remCents == 0 && (c.Status == "PENDING" || c.Status == "OVERDUE" || c.Status == "PARTIALLY_PAID") {
+			total := c.TotalAmount
+			if total <= 0 {
+				total = c.Amount
+			}
+			paid := 0.0
+			if c.PaidAmount != nil {
+				paid = *c.PaidAmount
+			}
+			if diff := total - paid; diff > 0 {
+				remCents = int64(diff*100 + 0.5)
+			}
+		}
+		receiptURL := strings.TrimSpace(c.PSPReceiptURL)
+		if receiptURL != "" && !strings.HasPrefix(strings.ToLower(receiptURL), "https://") {
+			receiptURL = ""
+		}
 		out = append(out, &portal.Charge{
-			ID:             c.ID,
-			Description:    c.Description,
-			DueDate:        c.DueDate,
-			Amount:         c.Amount,
-			LateFee:        c.LateFee,
-			Interest:       c.Interest,
-			Discount:       c.Discount,
-			TotalAmount:    c.TotalAmount,
-			DaysOverdue:    portalChargeDaysOverdue(c, now),
-			Status:         c.Status,
-			PaymentURL:     c.PaymentURL,
-			PaidAt:         c.PaidAt,
-			ReferenceMonth: c.ReferenceMonth,
+			ID:                     c.ID,
+			Description:            c.Description,
+			DueDate:                c.DueDate,
+			Amount:                 c.Amount,
+			LateFee:                c.LateFee,
+			Interest:               c.Interest,
+			Discount:               c.Discount,
+			TotalAmount:            c.TotalAmount,
+			PaidAmount:             c.PaidAmount,
+			RemainingAmountCents:   remCents,
+			PaymentSource:          c.PaymentSource,
+			PaymentProvider:        c.PaymentProvider,
+			PSPReceiptURL:          receiptURL,
+			DaysOverdue:            portalChargeDaysOverdueInLocation(c, now, loc),
+			Status:                 c.Status,
+			PaymentURL:             paymentURL,
+			PaymentExpiresAt:       c.PaymentExpiresAt,
+			StalePaymentLink:       c.StalePaymentLink,
+			PaymentLinkState:       c.PaymentLinkState,
+			EnabledMethods:         c.EnabledMethods,
+			AgencyName:             c.AgencyName,
+			LinkReissueRequestedAt: c.LinkReissueRequestedAt,
+			PaidAt:                 c.PaidAt,
+			ReferenceMonth:         c.ReferenceMonth,
 		})
 	}
 	return out
 }
 
-// portalChargeDaysOverdue espelha `charge.Charge.DaysOverdue()` do
-// toca-financial: zero fora dos estados em aberto (PENDING, OVERDUE,
-// PARTIALLY_PAID), zero antes do vencimento e dias corridos depois. Manter a
-// mesma régua garante que o "vencida há N dias" do portal bata com o número que
-// a régua de cobrança usa.
+func sanitizePortalPaymentURL(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	parsed, err := url.Parse(trimmed)
+	if err != nil || parsed.Host == "" || parsed.User != nil {
+		return ""
+	}
+	scheme := strings.ToLower(parsed.Scheme)
+	if scheme == "https" {
+		return trimmed
+	}
+	if scheme == "http" && !config.IsReleaseEnv(os.Getenv("APP_ENV"), os.Getenv("APP_MODE")) {
+		host := strings.ToLower(parsed.Hostname())
+		if host == "localhost" || host == "127.0.0.1" {
+			return trimmed
+		}
+	}
+	return ""
+}
+
+// portalChargeDaysOverdue espelha `charge.Charge.DaysOverdue()` usando dias civis
+// no fuso do tenant (evita virar atrasado entre 21h e 23h59 BRT).
 func portalChargeDaysOverdue(c *clients.Charge, now time.Time) int {
+	return portalChargeDaysOverdueInLocation(c, now, timeutil.Location())
+}
+
+func portalChargeDaysOverdueInLocation(c *clients.Charge, now time.Time, loc *time.Location) int {
 	if c.DaysOverdue > 0 {
 		return c.DaysOverdue
 	}
@@ -643,10 +716,20 @@ func portalChargeDaysOverdue(c *clients.Charge, now time.Time) int {
 	default:
 		return 0
 	}
-	if c.DueDate.IsZero() || now.Before(c.DueDate) {
+	if c.DueDate.IsZero() {
 		return 0
 	}
-	return int(now.Sub(c.DueDate).Hours() / 24)
+	if loc == nil {
+		loc = timeutil.Location()
+	}
+	dueLocal := c.DueDate.In(loc)
+	nowLocal := now.In(loc)
+	dueDay := time.Date(dueLocal.Year(), dueLocal.Month(), dueLocal.Day(), 0, 0, 0, 0, time.UTC)
+	today := time.Date(nowLocal.Year(), nowLocal.Month(), nowLocal.Day(), 0, 0, 0, 0, time.UTC)
+	if !today.After(dueDay) {
+		return 0
+	}
+	return int(today.Sub(dueDay).Hours() / 24)
 }
 
 func (s *DealService) ListMyDealFavorites(ctx context.Context, accountID, email, dealID string) ([]string, error) {

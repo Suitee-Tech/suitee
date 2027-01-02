@@ -4,7 +4,7 @@ import { MemoryRouter } from "react-router";
 import { IntegrationsTab } from "./IntegrationsTab";
 
 const mockCan = vi.fn();
-const mockGatewayStatus = vi.fn();
+const mockListGateways = vi.fn();
 const mockSigConfig = vi.fn();
 const mockListPortals = vi.fn();
 const mockDeletePortal = vi.fn();
@@ -22,7 +22,7 @@ vi.mock("../../context/SubscriptionAccessContext", () => ({
 
 vi.mock("../../services/paymentGateway.service", () => ({
   paymentGatewayService: {
-    getStatus: () => mockGatewayStatus(),
+    listGateways: () => mockListGateways(),
   },
 }));
 
@@ -66,7 +66,12 @@ describe("IntegrationsTab", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockCan.mockReturnValue(true);
-    mockGatewayStatus.mockResolvedValue({ configured: false, provider: "none", webhook_url: "" });
+    mockListGateways.mockResolvedValue({
+      configs: [],
+      trusted_proxies_configured: true,
+      sandbox_enabled_in_env: true,
+      catalog: [],
+    });
     mockSigConfig.mockResolvedValue({
       provider: "documenso",
       environment: "self-hosted",
@@ -97,16 +102,24 @@ describe("IntegrationsTab", () => {
     expect(screen.getByRole("button", { name: /Endpoint/i })).toBeDisabled();
   });
 
-  it("exibe gateway quando configurado e com permissão finance:write", async () => {
-    mockGatewayStatus.mockResolvedValue({
-      configured: true,
-      provider: "asaas",
-      webhook_url: "https://api.suitee.com.br/webhooks/payment",
-      signature_verification: true,
-      ip_allowlist_enabled: false,
-      allowed_ips: [],
-      sandbox_mode: false,
-      docs_url: "",
+  it("exibe gateway quando configurado e com permissão finance:read/manage_gateway", async () => {
+    mockListGateways.mockResolvedValue({
+      configs: [
+        {
+          id: "gw-1",
+          provider: "asaas",
+          environment: "production",
+          status: "active",
+          is_default: true,
+          webhook_url: "https://api.suitee.com.br/webhooks/payment/whk_123456",
+          has_webhook_secret: true,
+          allowed_ips: [],
+          enabled_methods: ["PIX"],
+        },
+      ],
+      trusted_proxies_configured: true,
+      sandbox_enabled_in_env: true,
+      catalog: [{ provider: "asaas", display_name: "Asaas" }],
     });
 
     render(
@@ -116,10 +129,12 @@ describe("IntegrationsTab", () => {
     );
 
     expect(await screen.findByText("Gateway de Pagamento")).toBeInTheDocument();
+    expect(screen.getByText("Asaas")).toBeInTheDocument();
+    expect(screen.getByText("PRODUÇÃO")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Gerenciar/i })).toBeInTheDocument();
   });
 
-  it("não consulta gateway quando usuário não tem finance:write", async () => {
+  it("não consulta gateway quando usuário não tem permissão financeira", async () => {
     mockCan.mockReturnValue(false);
 
     render(
@@ -129,7 +144,7 @@ describe("IntegrationsTab", () => {
     );
 
     await screen.findByText(/gerenciado internamente/i);
-    expect(mockGatewayStatus).not.toHaveBeenCalled();
+    expect(mockListGateways).not.toHaveBeenCalled();
     expect(screen.queryByText("Gateway de Pagamento")).not.toBeInTheDocument();
   });
 

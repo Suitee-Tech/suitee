@@ -125,12 +125,12 @@ export function PortalChargeBreakdown({
       aria-label="Detalhamento da cobrança"
       className={clsx(
         "rounded-2xl border px-4 py-3",
-        dark ? "border-white/15 bg-white/10" : "border-border bg-muted/50",
+        dark ? "border-background/15 bg-background/10" : "border-border bg-muted/50",
         className,
       )}
     >
       {showDaysOverdue && days > 0 && (
-        <p className={clsx("text-caption font-semibold", dark ? "text-white" : "text-status-warning")}>
+        <p className={clsx("text-caption font-semibold", dark ? "text-background" : "text-status-warning")}>
           {formatChargeDaysOverdue(days)}
         </p>
       )}
@@ -138,13 +138,13 @@ export function PortalChargeBreakdown({
       <dl className={clsx("space-y-1", showDaysOverdue && days > 0 && "mt-2")}>
         {rows.map((row) => (
           <div key={row.label} className="flex items-baseline justify-between gap-4">
-            <dt className={clsx("text-label", dark ? "text-white/70" : "text-muted-foreground")}>{row.label}</dt>
-            <dd className={clsx("text-label tabular-nums", dark ? "text-white/80" : "text-foreground")}>{row.value}</dd>
+            <dt className={clsx("text-label", dark ? "text-background/80" : "text-muted-foreground")}>{row.label}</dt>
+            <dd className={clsx("text-label tabular-nums", dark ? "text-background/90" : "text-foreground")}>{row.value}</dd>
           </div>
         ))}
-        <div className={clsx("mt-2 flex items-baseline justify-between gap-4 border-t pt-2", dark ? "border-white/15" : "border-border")}>
-          <dt className={clsx("text-label font-semibold", dark ? "text-white" : "text-foreground")}>Total</dt>
-          <dd className={clsx("text-title font-bold tabular-nums", dark ? "text-white" : "text-foreground")}>
+        <div className={clsx("mt-2 flex items-baseline justify-between gap-4 border-t pt-2", dark ? "border-background/20" : "border-border")}>
+          <dt className={clsx("text-label font-semibold", dark ? "text-background" : "text-foreground")}>Total</dt>
+          <dd className={clsx("text-title font-bold tabular-nums", dark ? "text-background" : "text-foreground")}>
             {formatCurrencyBRL(total)}
           </dd>
         </div>

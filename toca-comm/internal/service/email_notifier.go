@@ -23,6 +23,9 @@ const (
 	CategoryAppointments    EmailCategory = "appointments"
 	CategoryRecommendations EmailCategory = "recommendations"
 	CategoryChatReminders   EmailCategory = "chat_reminders"
+	CategoryFinanceReceipts EmailCategory = "finance_receipts"
+	CategoryFinanceBilling  EmailCategory = "finance_billing"
+	CategoryFinanceOpsAlert EmailCategory = "finance_ops_alerts"
 )
 
 // NotifyOptions carrega tudo que um e-mail transacional precisa para passar
@@ -89,6 +92,12 @@ func (n *EmailNotifier) categoryEnabled(category EmailCategory) bool {
 		return n.cfg.EmailRecommendations
 	case CategoryChatReminders:
 		return n.cfg.EmailChatReminders
+	case CategoryFinanceReceipts:
+		return n.cfg.EmailFinanceReceipts
+	case CategoryFinanceBilling:
+		return n.cfg.EmailFinanceBilling
+	case CategoryFinanceOpsAlert:
+		return n.cfg.EmailFinanceOpsAlerts
 	default:
 		return false
 	}

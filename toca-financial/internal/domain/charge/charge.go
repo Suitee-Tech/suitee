@@ -152,12 +152,14 @@ const (
 	AllocationPurposeRentalIntermediationAgency AllocationPurpose = "rental_intermediation_agency"
 	AllocationPurposeGuaranteeCommission        AllocationPurpose = "guarantee_commission"
 	AllocationPurposeOwnerRent                  AllocationPurpose = "owner_rent"
+	AllocationPurposeLateFeeInterest            AllocationPurpose = "late_fee_interest"
 )
 
 func IsValidAllocationPurpose(p AllocationPurpose) bool {
 	switch p {
 	case "", AllocationPurposeSaleCommissionBroker, AllocationPurposeAdminFee, AllocationPurposeRentalIntermediationBroker,
-		AllocationPurposeRentalIntermediationAgency, AllocationPurposeGuaranteeCommission, AllocationPurposeOwnerRent:
+		AllocationPurposeRentalIntermediationAgency, AllocationPurposeGuaranteeCommission, AllocationPurposeOwnerRent,
+		AllocationPurposeLateFeeInterest:
 		return true
 	default:
 		return false
@@ -173,6 +175,20 @@ type AllocationMethod string
 const (
 	AllocationMethodProportionalV1 AllocationMethod = "proportional_v1"
 )
+
+const (
+	DiscountScopeRentOnly     = "rent_only"
+	DiscountScopeProportional = "proportional"
+)
+
+func IsValidDiscountScope(scope string) bool {
+	switch strings.TrimSpace(scope) {
+	case "", DiscountScopeRentOnly, DiscountScopeProportional:
+		return true
+	default:
+		return false
+	}
+}
 
 func IsValidAllocationMethod(method AllocationMethod) bool {
 	return method == AllocationMethodProportionalV1
@@ -197,6 +213,28 @@ type Charge struct {
 	PaymentExternalID string     `json:"payment_external_id,omitempty"`
 	PaymentProvider   string     `json:"payment_provider,omitempty"`
 	PaymentExpiresAt  *time.Time `json:"payment_expires_at,omitempty"`
+	// Multi-tenant payment gateway metadata (v3.0). Physical columns mirror these
+	// fields in financial.charges so reports and workers filter without scanning JSONB.
+	IsSandbox              bool       `json:"is_sandbox"`
+	GatewayConfigID        string     `json:"gateway_config_id,omitempty"`
+	SettlementStatus       string     `json:"settlement_status"`
+	ExpectedSettlementDate *time.Time `json:"expected_settlement_date,omitempty"`
+	SettledAt              *time.Time `json:"settled_at,omitempty"`
+	GatewayFeeCents        int64      `json:"gateway_fee_cents"`
+	AnticipationFeeCents   int64      `json:"anticipation_fee_cents"`
+	ChargebackFeeCents     int64      `json:"chargeback_fee_cents"`
+	GatewayNetCents        *int64     `json:"gateway_net_cents"`
+	StalePaymentLink       bool       `json:"stale_payment_link"`
+	Version                int64      `json:"version,omitempty"`
+	PaymentLinkState       string     `json:"payment_link_state"`
+	PaymentLinkAttemptID   string     `json:"payment_link_attempt_id,omitempty"`
+	PaymentLinkLeaseUntil  *time.Time `json:"payment_link_lease_until,omitempty"`
+	PaymentLinkRevision    int        `json:"payment_link_revision"`
+	LinkReissueRequestedAt *time.Time `json:"link_reissue_requested_at,omitempty"`
+	PSPSessionID           string     `json:"psp_session_id,omitempty"`
+	PSPPaymentIntentID     string     `json:"psp_payment_intent_id,omitempty"`
+	PSPOrderID             string     `json:"psp_order_id,omitempty"`
+	PSPChargeID            string     `json:"psp_charge_id,omitempty"`
 	// LeadID denormalizes the customer lead id for the same reason — we want
 	// to answer "everything this lead owes" without going through deal+contract.
 	LeadID         string              `json:"lead_id,omitempty"`
@@ -240,8 +278,9 @@ type Charge struct {
 	// Amount.Cents(); enforced by ValidateLineItems. The frontend renders
 	// the breakdown so the customer sees "Aluguel R$ 2.500 + Condomínio
 	// R$ 800" on a single charge. Empty for charges that are not bundles.
-	LineItems []LineItem `json:"line_items,omitempty"`
-	CreatedAt time.Time  `json:"created_at"`
+	LineItems     []LineItem `json:"line_items,omitempty"`
+	DiscountScope string     `json:"discount_scope,omitempty"`
+	CreatedAt     time.Time  `json:"created_at"`
 	UpdatedAt time.Time  `json:"updated_at"`
 }
 
@@ -326,6 +365,22 @@ type PaymentEntry struct {
 	AmountCents int64     `json:"amount_cents"`
 	Method      string    `json:"method"`
 	PaidAt      time.Time `json:"paid_at"`
+	// Source distinguishes gateway webhook confirmations ("gateway") from
+	// operator manual settlements ("manual").
+	Source          string `json:"source,omitempty"`
+	Provider        string `json:"provider,omitempty"`
+	ExternalID      string `json:"external_id,omitempty"`
+	ExternalEventID string `json:"external_event_id,omitempty"`
+	GatewayFeeCents int64  `json:"gateway_fee_cents,omitempty"`
+	FeeBearer       string `json:"fee_bearer,omitempty"`
+	// PSPReceiptURL is the validated HTTPS public receipt/voucher URL returned
+	// by the payment provider (safe to share in the client portal).
+	PSPReceiptURL string `json:"psp_receipt_url,omitempty"`
+	// ProofURL, Note, and RecordedBy are internal operator evidence fields for
+	// manual settlements. They must NEVER be serialized into client portal DTOs.
+	ProofURL   string `json:"proof_url,omitempty"`
+	Note       string `json:"note,omitempty"`
+	RecordedBy string `json:"recorded_by,omitempty"`
 	// AllocationMethod makes the payment-partial appropriation rule explicit.
 	AllocationMethod AllocationMethod `json:"allocation_method,omitempty"`
 	// Allocations split this payment into destination slices (owner_payable,
@@ -588,20 +643,60 @@ func (c *Charge) CalculateTotal() {
 //   - os juros são pro rata die por dia civil de atraso no fuso do produto,
 //     alinhados a DaysOverdue() (sem depender de fração wall-clock).
 func (c *Charge) CalculateLateFees(lateFeePercent, monthlyInterestPercent float64) {
+	c.CalculateLateFeesWithLocation(time.Now(), timeutil.Location(), lateFeePercent, monthlyInterestPercent)
+}
+
+// CalculateLateFeesWithLocation calculates late fee and pro rata die interest
+// on the net unpaid principal (Amount - Discount - paid principal) using the
+// tenant's civil timezone.
+func (c *Charge) CalculateLateFeesWithLocation(now time.Time, loc *time.Location, lateFeePercent, monthlyInterestPercent float64) {
 	if !IsOutstandingStatus(c.Status) {
 		return
 	}
-	overdueDays := c.DaysOverdue()
+	overdueDays := c.OverdueDays(now, loc)
 	if overdueDays <= 0 {
 		// Ainda não venceu: nada a aplicar (e o total volta ao valor original,
 		// caso uma cobrança tenha sido antecipada no cadastro).
 		return
 	}
 
-	c.LateFee = c.Amount.Percentage(lateFeePercent)
+	var paidLateFeesCents int64
+	for _, p := range c.Payments {
+		for _, a := range p.Allocations {
+			if a.Purpose == AllocationPurposeLateFeeInterest {
+				paidLateFeesCents += a.AmountCents
+			}
+		}
+	}
+
+	netBaseCents := c.Amount.Cents() - c.Discount.Cents()
+	if netBaseCents < 0 {
+		netBaseCents = 0
+	}
+	if c.PaidAmount != nil && c.PaidAmount.Cents() > 0 {
+		paidPrincipalCents := c.PaidAmount.Cents() - paidLateFeesCents
+		if paidPrincipalCents < 0 {
+			paidPrincipalCents = 0
+		}
+		netBaseCents -= paidPrincipalCents
+		if netBaseCents < 0 {
+			netBaseCents = 0
+		}
+	}
+	prevLateFee := c.LateFee
+	prevInterest := c.Interest
+	principal := valueobjects.NewMoney(netBaseCents)
+	c.LateFee = principal.Percentage(lateFeePercent)
 
 	dailyInterestRate := (monthlyInterestPercent / 100) / 30
-	c.Interest = valueobjects.NewMoneyFromFloat(c.Amount.Float() * dailyInterestRate * float64(overdueDays))
+	c.Interest = valueobjects.NewMoneyFromFloat(principal.Float() * dailyInterestRate * float64(overdueDays))
+
+	// Never shrink accrued late fee + interest below already-collected fee
+	// allocations (prevents PARTIALLY_PAID charges from ending with PaidAmount > TotalAmount).
+	if paidLateFeesCents > 0 && c.LateFee.Cents()+c.Interest.Cents() < paidLateFeesCents {
+		c.LateFee = prevLateFee
+		c.Interest = prevInterest
+	}
 
 	c.CalculateTotal()
 }
@@ -728,8 +823,14 @@ func (c *Charge) validateAllocationCoverage(paymentID string, allocations []Allo
 		capacity[item.ID] = item.AmountCents
 	}
 	used := make(map[string]int64, len(capacity))
+	surplusUsed := int64(0)
+	maxSurplus := c.LateFee.Cents() + c.Interest.Cents()
 	for _, payment := range c.Payments {
 		for _, allocation := range payment.Allocations {
+			if allocation.Purpose == AllocationPurposeLateFeeInterest {
+				surplusUsed += allocation.AmountCents
+				continue
+			}
 			used[allocation.ChargeItemID] += allocation.AmountCents
 		}
 	}
@@ -740,6 +841,13 @@ func (c *Charge) validateAllocationCoverage(paymentID string, allocations []Allo
 		limit, ok := capacity[allocation.ChargeItemID]
 		if !ok {
 			return fmt.Errorf("allocations[%d]: unknown charge_item_id %q", i, allocation.ChargeItemID)
+		}
+		if allocation.Purpose == AllocationPurposeLateFeeInterest {
+			surplusUsed += allocation.AmountCents
+			if surplusUsed > maxSurplus {
+				return fmt.Errorf("allocations[%d]: late fee/interest surplus exceeds %d cents", i, maxSurplus)
+			}
+			continue
 		}
 		used[allocation.ChargeItemID] += allocation.AmountCents
 		if used[allocation.ChargeItemID] > limit {

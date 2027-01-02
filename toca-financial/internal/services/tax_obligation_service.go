@@ -186,10 +186,11 @@ func (s *TaxObligationService) RemoveCommission(ctx context.Context, c *commissi
 					}
 					continue
 				}
+				expected := obligation.UpdatedAt
 				if _, err := obligation.RemoveCommissionItems(c.ID, s.now()); err != nil {
 					return err
 				}
-				if err := s.persist(ctx, obligation); err != nil {
+				if err := s.persist(ctx, obligation, expected); err != nil {
 					return err
 				}
 			}
@@ -285,14 +286,19 @@ func (s *TaxObligationService) buildSettlementEntry(o *tax_obligation.Obligation
 	if o.PaidAt != nil && !o.PaidAt.IsZero() {
 		paidAt = *o.PaidAt
 	}
+	debitAccount := journal.AccountTaxWithheld
+	if o.Kind == tax_obligation.KindOutros {
+		debitAccount = journal.AccountOtherPayable
+	}
 	entry, err := journal.New(o.TenantID, "", fmt.Sprintf("Recolhimento de %s — competência %s", o.Kind, o.Competence), paidAt, []journal.Leg{
-		{Account: journal.AccountTaxWithheld, Direction: journal.Debit, AmountCents: o.AmountCents},
+		{Account: debitAccount, Direction: journal.Debit, AmountCents: o.AmountCents},
 		{Account: journal.AccountCash, Direction: journal.Credit, AmountCents: o.AmountCents},
 	})
 	if err != nil {
 		return nil, err
 	}
 	entry.OperationID = o.ID
+	entry.CashFlowSource = "tax_obligation"
 	return entry, nil
 }
 
@@ -330,6 +336,7 @@ func (s *TaxObligationService) applyItems(ctx context.Context, c *commission.Com
 			}
 			continue
 		}
+		expected := obligation.UpdatedAt
 		changed, err := obligation.ApplyItem(itemFor(c, deduction, competence), s.now())
 		if err != nil {
 			return err
@@ -337,7 +344,7 @@ func (s *TaxObligationService) applyItems(ctx context.Context, c *commission.Com
 		if !changed {
 			continue
 		}
-		if err := s.persist(ctx, obligation); err != nil {
+		if err := s.persist(ctx, obligation, expected); err != nil {
 			return err
 		}
 	}
@@ -360,6 +367,7 @@ func (s *TaxObligationService) syncCommissionObligations(ctx context.Context, c 
 			break
 		}
 		for _, obligation := range obligations {
+			expected := obligation.UpdatedAt
 			removed, err := obligation.RemoveCommissionItems(c.ID, s.now())
 			if err != nil {
 				return err
@@ -367,7 +375,7 @@ func (s *TaxObligationService) syncCommissionObligations(ctx context.Context, c 
 			if removed == 0 {
 				continue
 			}
-			if err := s.persist(ctx, obligation); err != nil {
+			if err := s.persist(ctx, obligation, expected); err != nil {
 				return err
 			}
 		}
@@ -383,8 +391,7 @@ func (s *TaxObligationService) syncCommissionObligations(ctx context.Context, c 
 	return nil
 }
 
-func (s *TaxObligationService) persist(ctx context.Context, obligation *tax_obligation.Obligation) error {
-	expected := obligation.UpdatedAt
+func (s *TaxObligationService) persist(ctx context.Context, obligation *tax_obligation.Obligation, expected time.Time) error {
 	if err := s.repo.Update(ctx, obligation, expected); err != nil {
 		// A revisão pode ter mudado: relê uma vez, mas NEVER sobrescreve uma
 		// obrigação que já transitou para PAID/CANCELLED concorrentemente.

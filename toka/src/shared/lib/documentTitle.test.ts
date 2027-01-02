@@ -15,6 +15,7 @@ describe("título do documento por rota", () => {
 
   it("cobre o portal e mantém o sufixo da marca", () => {
     expect(titleForPath("/portal")).toBe("Portal do Cliente");
+    expect(titleForPath("/portal/repasses")).toBe("Repasses recebidos");
     expect(titleForPath("/portal/imoveis/abc")).toBe("Detalhes do imóvel");
     expect(titleForPath("/portal/atendimentos/abc-123")).toBe("Detalhes do atendimento");
     expect(titleForPath("/portal/deals/abc-123")).toBe("Detalhes do negócio");
@@ -24,5 +25,6 @@ describe("título do documento por rota", () => {
 
   it("não deixa rota desconhecida sem título", () => {
     expect(titleForPath("/rota-que-nao-existe")).toBe("Página não encontrada");
+    expect(titleForPath("/financeiro/rota-que-nao-existe")).toBe("Página não encontrada");
   });
 });

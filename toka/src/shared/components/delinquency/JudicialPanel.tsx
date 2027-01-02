@@ -462,6 +462,7 @@ export function JudicialPanel({
                       size="icon"
                       onClick={() => removeCost(index)}
                       title="Remover custa"
+                      aria-label="Remover custa"
                       className="size-9 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft"
                     >
                       <Trash2 className="w-4 h-4" />

@@ -463,13 +463,13 @@ func (r *fiscalPostgresRepository) CountChargesByYear(ctx context.Context, tenan
 				c.id,
 				COALESCE(
 					(
-						SELECT SUM((p->>'amount_cents')::numeric) / 100.0
-						FROM jsonb_array_elements(COALESCE(c.metadata->'payments', '[]'::jsonb)) p
+						SELECT SUM(NULLIF(p->>'amount_cents', '')::numeric) / 100.0
+						FROM jsonb_array_elements(CASE WHEN jsonb_typeof(c.metadata->'payments') = 'array' THEN c.metadata->'payments' ELSE '[]'::jsonb END) p
 						WHERE NULLIF(p->>'paid_at', '') IS NOT NULL
 						  AND EXTRACT(YEAR FROM ((p->>'paid_at')::timestamptz AT TIME ZONE 'America/Sao_Paulo'))::int = $2
 					),
 					CASE
-						WHEN jsonb_array_length(COALESCE(c.metadata->'payments', '[]'::jsonb)) = 0
+						WHEN jsonb_array_length(CASE WHEN jsonb_typeof(c.metadata->'payments') = 'array' THEN c.metadata->'payments' ELSE '[]'::jsonb END) = 0
 						 AND NULLIF(c.metadata->>'paid_at', '') IS NOT NULL
 						 AND EXTRACT(YEAR FROM ((c.metadata->>'paid_at')::timestamptz AT TIME ZONE 'America/Sao_Paulo'))::int = $2
 						THEN COALESCE(NULLIF(c.metadata->>'paid_amount', '')::numeric, NULLIF(c.metadata->>'total_amount', '')::numeric, 0)
@@ -479,6 +479,7 @@ func (r *fiscalPostgresRepository) CountChargesByYear(ctx context.Context, tenan
 			FROM financial.charges c
 			WHERE c.tenant_id = $1
 			  AND c.deleted_at IS NULL
+			  AND c.is_sandbox = false
 			  AND (c.metadata->>'status') IN ('PAID', 'PARTIALLY_PAID')
 			  AND ($3 = '' OR (c.metadata->>'type') = $3)
 		)

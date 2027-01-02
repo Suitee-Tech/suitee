@@ -9,6 +9,7 @@ import { useAuditLogContext } from "./AuditLogContext";
 import { retry } from "../lib/retry";
 import { serverMessage } from "../lib/serverMessage";
 import { unwrapApiData } from "../services/api";
+import { notifyApiError } from "../services/errorToast";
 import { chargeService, type Charge, type CreateChargeDTO, type MarkPaidDTO, type UpdateChargeDTO } from "../services/charge.service";
 import { transferService, type OwnerTransfer, type CreateTransferDTO } from "../services/transfer.service";
 import { collectionService, type Collection, type CreateCollectionDTO, type UpdateCollectionDTO, type AddActionDTO } from "../services/collection.service";
@@ -45,6 +46,7 @@ type FinanceContextValue = {
   markChargePaid: (id: string, data: MarkPaidDTO) => Promise<void>;
   updateCharge: (id: string, data: UpdateChargeDTO) => Promise<void>;
   cancelCharge: (id: string, reason: string) => Promise<void>;
+  reverseCharge: (id: string, reason: string) => Promise<void>;
   notifyCharge: (id: string) => Promise<void>;
 
   transfers: OwnerTransfer[];
@@ -713,7 +715,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     } catch (error) {
       if (!isCurrent()) return;
       console.error("Erro ao criar cobrança:", error);
-      toast.error("Erro ao criar cobrança.");
+      notifyApiError(error, { context: "Criar cobrança" });
       throw error;
     }
   }, [beginFinanceMutation]);
@@ -731,7 +733,6 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     } catch (error) {
       if (!isCurrent()) return;
       console.error("Erro ao registrar pagamento:", error);
-      toast.error("Erro ao registrar pagamento.");
       throw error;
     }
   }, [beginFinanceMutation]);
@@ -754,7 +755,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     } catch (error) {
       if (!isCurrent()) return;
       console.error("Erro ao atualizar cobrança:", error);
-      toast.error("Erro ao atualizar cobrança.");
+      notifyApiError(error, { context: "Atualizar cobrança" });
       throw error;
     }
   }, [beginFinanceMutation]);
@@ -778,6 +779,24 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       } else {
         toast.error(message);
       }
+      throw error;
+    }
+  }, [beginFinanceMutation]);
+
+  const reverseCharge = useCallback(async (id: string, reason: string) => {
+    const isCurrent = beginFinanceMutation(`charge:${id}`);
+    try {
+      const response = await chargeService.reverse(id, reason);
+      if (!isCurrent()) return;
+      const updated = unwrapApiData<Charge>(response);
+      setCharges((prev) => prev.map((c) => (c.id === id ? updated : c)));
+      setOverdueCharges((prev) => prev.filter((c) => c.id !== id));
+      toast.success("Cobrança estornada.");
+    } catch (error: any) {
+      if (!isCurrent()) return;
+      console.error("Erro ao estornar cobrança:", error);
+      const message = error?.response?.data?.message || "Erro ao estornar cobrança.";
+      toast.error(message);
       throw error;
     }
   }, [beginFinanceMutation]);
@@ -960,6 +979,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       markChargePaid,
       updateCharge,
       cancelCharge,
+      reverseCharge,
       notifyCharge,
       transfers,
       addTransfer,
@@ -993,6 +1013,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       markChargePaid,
       notifyCharge,
       overdueCharges,
+      reverseCharge,
       errors,
       loading,
       processDelinquency,

@@ -90,7 +90,10 @@ export function summarizeOperation(operation: EconomicOperation): OperationSumma
 
     if (!OPEN_STATUSES.has(item.status)) continue;
     openLines += 1;
-    const value = Math.abs(item.net_amount ?? item.amount ?? 0);
+    const value =
+      item.kind === "charge"
+        ? Math.max(0, (item.amount || 0) - (item.kind_data.paid_amount ?? 0))
+        : Math.abs(item.net_amount ?? item.amount ?? 0);
     if (isSaida(item)) payable += value;
     else receivable += value;
 

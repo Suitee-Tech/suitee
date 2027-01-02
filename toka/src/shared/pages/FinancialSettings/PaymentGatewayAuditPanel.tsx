@@ -1,260 +1,360 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { RefreshCw, ChevronDown, ChevronRight } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { AlertCircle, Copy, RefreshCw } from "lucide-react";
 import { clsx } from "clsx";
-import { paymentGatewayService, type AuditResponse, type WebhookAuditEntry } from "../../services/paymentGateway.service";
+import { toast } from "sonner";
+import { shortIdentifier } from "../../documents/references";
+import {
+  paymentGatewayService,
+  type WebhookAuditEntry,
+} from "../../services/paymentGateway.service";
+import { Alert, AlertDescription } from "../../ui/alert";
+import { Badge } from "../../ui/badge";
+import { Button } from "../../ui/button";
 import { NativeSelect } from "../../ui/native-select";
+import { ResponsiveTable, type ResponsiveTableColumn } from "../../ui/responsive-table";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "../../ui/sheet";
+import { formatBRLCents } from "./gatewayValidation";
 
-// ── helpers ────────────────────────────────────────────────────────────────
-
-const STATUS_COLORS: Record<string, string> = {
-  processed: "bg-status-success/15 text-status-success",
-  ignored: "bg-muted text-muted-foreground",
-  error: "bg-status-critical/15 text-status-critical",
-  signature_invalid: "bg-status-critical/15 text-status-critical",
-  ip_blocked: "bg-status-warning/15 text-status-warning",
-};
-
-const STATUS_LABELS: Record<string, string> = {
-  processed: "Processado",
-  ignored: "Ignorado",
-  error: "Erro",
-  signature_invalid: "Assinatura inválida",
-  ip_blocked: "IP bloqueado",
+const STATUS_META: Record<
+  string,
+  { label: string; variant: "success" | "info" | "neutral" | "critical" | "warning" }
+> = {
+  processed: { label: "Processado", variant: "success" },
+  duplicate: { label: "Duplicado", variant: "info" },
+  ignored: { label: "Ignorado", variant: "neutral" },
+  error: { label: "Erro", variant: "critical" },
+  signature_invalid: { label: "Assinatura inválida", variant: "critical" },
+  ip_blocked: { label: "IP bloqueado", variant: "warning" },
+  tenant_mismatch: { label: "Empresa divergente", variant: "critical" },
+  environment_mismatch: { label: "Ambiente divergente", variant: "warning" },
+  amount_mismatch: { label: "Valor divergente", variant: "warning" },
 };
 
 function fmtDate(iso: string) {
   return new Date(iso).toLocaleString("pt-BR", {
-    day: "2-digit", month: "2-digit", year: "numeric",
-    hour: "2-digit", minute: "2-digit", second: "2-digit",
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
   });
 }
 
-function fmtBRL(cents: number) {
-  return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(cents / 100);
+function formatPayload(raw: unknown): string {
+  if (typeof raw === "string") {
+    try {
+      return JSON.stringify(JSON.parse(raw), null, 2);
+    } catch {
+      return raw;
+    }
+  }
+  return JSON.stringify(raw, null, 2);
 }
-
-// ── sub-componentes ────────────────────────────────────────────────────────
-
-function StatusBadge({ status }: { status: string }) {
-  return (
-    <span className={clsx("inline-flex items-center px-2 py-0.5 rounded text-xs font-medium", STATUS_COLORS[status] ?? "bg-muted text-muted-foreground")}>
-      {STATUS_LABELS[status] ?? status}
-    </span>
-  );
-}
-
-function AuditRow({ entry }: { entry: WebhookAuditEntry }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <tr
-        className={clsx(
-          "border-b border-border text-xs cursor-pointer hover:bg-muted/40 transition-colors",
-          open && "bg-muted/30"
-        )}
-        onClick={() => setOpen((v) => !v)}
-      >
-        <td className="p-2 font-mono text-muted-foreground whitespace-nowrap">
-          {fmtDate(entry.received_at)}
-        </td>
-        <td className="p-2">
-          <span className="px-2 py-0.5 rounded bg-primary-100 text-primary-700 text-xs font-medium">
-            {entry.provider}
-          </span>
-        </td>
-        <td className="p-2 font-mono">{entry.event_type}</td>
-        <td className="p-2 font-mono text-muted-foreground">{entry.charge_id ?? "—"}</td>
-        <td className="p-2 text-right font-mono">
-          {entry.amount_cents != null ? fmtBRL(entry.amount_cents) : "—"}
-        </td>
-        <td className="p-2">
-          <StatusBadge status={entry.status} />
-        </td>
-        <td className="p-2 text-muted-foreground font-mono">{entry.source_ip}</td>
-        <td className="p-2 text-right">
-          {open ? (
-            <ChevronDown className="size-3.5 text-muted-foreground" />
-          ) : (
-            <ChevronRight className="size-3.5 text-muted-foreground" />
-          )}
-        </td>
-      </tr>
-      {open && (
-        <tr className="bg-muted/20">
-          <td colSpan={8} className="px-4 py-3">
-            {entry.error_msg && (
-              <p className="text-xs text-status-critical mb-2">
-                <strong>Erro:</strong> {entry.error_msg}
-              </p>
-            )}
-            {entry.external_id && (
-              <p className="text-xs text-muted-foreground mb-1">
-                <strong>ID externo:</strong>{" "}
-                <span className="font-mono">{entry.external_id}</span>
-              </p>
-            )}
-            <p className="text-xs text-muted-foreground mb-1">
-              <strong>HTTP:</strong> {entry.http_status}
-            </p>
-            {entry.raw_payload && (
-              <div className="mt-2">
-                <p className="text-xs font-medium mb-1">Payload raw (truncado a 512 B):</p>
-                <pre className="text-xs font-mono bg-card border border-border rounded p-2 overflow-x-auto whitespace-pre-wrap break-all max-h-48">
-                  {(() => {
-                    try {
-                      return JSON.stringify(JSON.parse(entry.raw_payload!), null, 2);
-                    } catch {
-                      return entry.raw_payload;
-                    }
-                  })()}
-                </pre>
-              </div>
-            )}
-          </td>
-        </tr>
-      )}
-    </>
-  );
-}
-
-// ── componente principal ───────────────────────────────────────────────────
 
 const FILTER_OPTIONS = [
-  { value: "", label: "Todos" },
-  { value: "processed", label: "Processados" },
-  { value: "ignored", label: "Ignorados" },
-  { value: "error", label: "Erros" },
-  { value: "signature_invalid", label: "Assinatura inválida" },
-  { value: "ip_blocked", label: "IP bloqueado" },
+  { value: "", label: "Todos os status" },
+  ...Object.entries(STATUS_META).map(([value, meta]) => ({ value, label: meta.label })),
 ];
 
-export function PaymentGatewayAuditPanel() {
-  const [audit, setAudit] = useState<AuditResponse | null>(null);
+export function PaymentGatewayAuditPanel({
+  initialStatus = "",
+  initialGatewayConfigId = "",
+}: {
+  initialStatus?: string;
+  initialGatewayConfigId?: string;
+} = {}) {
+  const [events, setEvents] = useState<WebhookAuditEntry[]>([]);
+  const [nextCursor, setNextCursor] = useState("");
   const [loading, setLoading] = useState(true);
-  const [filterStatus, setFilterStatus] = useState("");
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [filterStatus, setFilterStatus] = useState(initialStatus);
+  const [filterEnv, setFilterEnv] = useState("");
+  const [filterGatewayId, setFilterGatewayId] = useState(initialGatewayConfigId);
   const [fetchError, setFetchError] = useState<string | null>(null);
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [selected, setSelected] = useState<WebhookAuditEntry | null>(null);
 
-  const load = useCallback(async () => {
-    try {
-      const data = await paymentGatewayService.getAudit(100, filterStatus || undefined);
-      setAudit(data);
-      setFetchError(null);
-    } catch {
-      setFetchError("Não foi possível carregar os eventos.");
-    } finally {
-      setLoading(false);
-    }
-  }, [filterStatus]);
+  useEffect(() => {
+    setFilterStatus(initialStatus);
+  }, [initialStatus]);
+
+  useEffect(() => {
+    setFilterGatewayId(initialGatewayConfigId);
+  }, [initialGatewayConfigId]);
+
+  const load = useCallback(
+    async (cursor?: string) => {
+      try {
+        const res = await paymentGatewayService.listAuditCursor({
+          limit: 50,
+          status: filterStatus || undefined,
+          environment: filterEnv || undefined,
+          gateway_config_id: filterGatewayId || undefined,
+          cursor,
+        });
+        const list = Array.isArray(res?.events) ? res.events : [];
+        setEvents((prev) => (cursor ? [...prev, ...list] : list));
+        setNextCursor(res?.next_cursor ?? "");
+        setFetchError(null);
+      } catch {
+        if (!cursor) {
+          setFetchError("Não foi possível carregar as notificações recebidas.");
+        }
+      } finally {
+        setLoading(false);
+        setLoadingMore(false);
+      }
+    },
+    [filterStatus, filterEnv, filterGatewayId],
+  );
 
   useEffect(() => {
     setLoading(true);
+    setSelected(null);
     load();
-    intervalRef.current = setInterval(load, 30_000);
-    return () => {
-      if (intervalRef.current) clearInterval(intervalRef.current);
-    };
   }, [load]);
 
-  const counts = audit?.counts ?? {};
+  const columns = useMemo<ResponsiveTableColumn<WebhookAuditEntry>[]>(
+    () => [
+      {
+        key: "received_at",
+        header: "Data/Hora",
+        cell: (entry) => (
+          <span className="font-mono text-xs text-muted-foreground whitespace-nowrap">
+            {fmtDate(entry.received_at)}
+          </span>
+        ),
+      },
+      {
+        key: "provider",
+        header: "Provedor",
+        cell: (entry) => (
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <Badge variant="info">{entry.provider}</Badge>
+            {entry.is_simulated && <Badge variant="warning">TESTE</Badge>}
+          </div>
+        ),
+      },
+      {
+        key: "event_type",
+        header: "Evento",
+        primary: true,
+        cell: (entry) => (
+          <span className="font-mono text-xs block max-w-[160px] truncate" title={entry.event_type}>
+            {entry.event_type}
+          </span>
+        ),
+      },
+      {
+        key: "charge_id",
+        header: "Cobrança",
+        hideOnMobile: true,
+        className: "hidden lg:table-cell",
+        cell: (entry) =>
+          entry.charge_id ? (
+            <button
+              type="button"
+              title={entry.charge_id}
+              aria-label={`Copiar ID da cobrança ${entry.charge_id}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                navigator.clipboard
+                  ?.writeText(entry.charge_id!)
+                  .then(() => toast.success("ID da cobrança copiado."))
+                  .catch(() => toast.error("Não foi possível copiar o ID."));
+              }}
+              className="inline-flex items-center gap-1 font-mono text-xs text-muted-foreground hover:text-foreground transition-colors group"
+            >
+              <span>#{shortIdentifier(entry.charge_id)}</span>
+              <Copy className="w-3 h-3 shrink-0 opacity-50 group-hover:opacity-100" aria-hidden="true" />
+            </button>
+          ) : (
+            <span className="font-mono text-xs text-muted-foreground">—</span>
+          ),
+      },
+      {
+        key: "amount_cents",
+        header: "Valor",
+        className: "text-right",
+        cell: (entry) => (
+          <span className="font-mono text-xs whitespace-nowrap">
+            {entry.amount_cents != null ? formatBRLCents(entry.amount_cents) : "—"}
+          </span>
+        ),
+      },
+      {
+        key: "status",
+        header: "Status",
+        cell: (entry) => {
+          const meta = STATUS_META[entry.status] ?? { label: entry.status, variant: "neutral" as const };
+          return <Badge variant={meta.variant}>{meta.label}</Badge>;
+        },
+      },
+    ],
+    [],
+  );
+
+  const selectedPayload = selected ? selected.payload_sanitized ?? null : null;
 
   return (
     <div className="space-y-3">
-      {/* Resumo */}
-      <div className="flex flex-wrap gap-2">
-        {Object.entries(STATUS_LABELS).map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            onClick={() => setFilterStatus((prev) => (prev === key ? "" : key))}
-            className={clsx(
-              "inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border transition-colors",
-              filterStatus === key
-                ? "border-primary-600 bg-primary-50 text-primary-700"
-                : "border-border bg-card text-muted-foreground hover:bg-muted"
-            )}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-row flex-wrap items-center gap-2">
+          <NativeSelect
+            id="pg-audit-status-filter"
+            name="audit_status"
+            aria-label="Filtrar por status"
+            value={filterStatus}
+            onChange={(e) => setFilterStatus(e.target.value)}
+            className="w-auto min-w-[160px] text-xs px-2 py-1.5 bg-card border border-border rounded-lg"
           >
-            <span className={clsx("inline-block w-2 h-2 rounded-full", STATUS_COLORS[key]?.split(" ")[0])} />
-            {label}
-            <span className="font-mono">{counts[key] ?? 0}</span>
-          </button>
-        ))}
-      </div>
-
-      {/* Controles */}
-      <div className="flex items-center justify-between">
-        <NativeSelect
-          value={filterStatus}
-          onChange={(e) => setFilterStatus(e.target.value)}
-          className="text-xs px-2 py-1.5 bg-card border border-border rounded-lg"
-        >
-          {FILTER_OPTIONS.map((o) => (
-            <option key={o.value} value={o.value}>{o.label}</option>
-          ))}
-        </NativeSelect>
-        <button
-          type="button"
-          onClick={() => { setLoading(true); load(); }}
-          disabled={loading}
-          className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
-        >
-          <RefreshCw className={clsx("size-3.5", loading && "animate-spin")} />
-          Atualizar
-        </button>
-      </div>
-
-      {/* Banner de erro */}
-      {fetchError && !audit && (
-        <div
-          role="alert"
-          className="flex items-center justify-between gap-3 p-3 bg-status-critical/10 border border-status-critical/30 rounded-xl text-sm text-status-critical"
-        >
-          <span>{fetchError}</span>
-          <button
-            type="button"
-            onClick={() => { setLoading(true); load(); }}
-            className="shrink-0 text-xs font-medium underline hover:no-underline"
+            {FILTER_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </NativeSelect>
+          <NativeSelect
+            id="pg-audit-env-filter"
+            name="audit_environment"
+            aria-label="Filtrar por ambiente"
+            value={filterEnv}
+            onChange={(e) => setFilterEnv(e.target.value)}
+            className="w-auto min-w-[160px] text-xs px-2 py-1.5 bg-card border border-border rounded-lg"
           >
-            Tentar novamente
-          </button>
+            <option value="">Todos os ambientes</option>
+            <option value="production">Produção</option>
+            <option value="sandbox">Teste</option>
+          </NativeSelect>
         </div>
+
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={loading}
+          onClick={() => {
+            setLoading(true);
+            load();
+          }}
+        >
+          <RefreshCw className={clsx("size-3.5 mr-1.5", loading && "animate-spin")} />
+          Atualizar
+        </Button>
+      </div>
+
+      {fetchError && (
+        <Alert variant="critical">
+          <AlertCircle className="size-4" />
+          <AlertDescription className="flex items-center justify-between gap-3 w-full">
+            <span>{fetchError}</span>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setLoading(true);
+                load();
+              }}
+            >
+              Tentar novamente
+            </Button>
+          </AlertDescription>
+        </Alert>
       )}
 
-      {/* Tabela */}
-      {loading && !audit ? (
-        <div className="flex items-center justify-center py-8 text-sm text-muted-foreground">
-          Carregando auditoria…
-        </div>
-      ) : !fetchError && !audit?.events.length ? (
-        <div className="flex flex-col items-center justify-center py-10 text-muted-foreground gap-2">
-          <span className="text-3xl">📭</span>
-          <p className="text-sm">Nenhum webhook recebido ainda.</p>
-          <p className="text-xs">Configure o gateway e faça um teste para ver os eventos aqui.</p>
-        </div>
+      <Sheet open={Boolean(selected)} onOpenChange={(open) => { if (!open) setSelected(null); }}>
+        <SheetContent side="right" className="w-full sm:max-w-lg p-6 overflow-y-auto space-y-4">
+          {selected && (
+            <>
+              <div className="space-y-1 pr-6">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <SheetTitle className="font-mono text-base">{selected.event_type}</SheetTitle>
+                  <Badge variant={(STATUS_META[selected.status] ?? { variant: "neutral" }).variant}>
+                    {(STATUS_META[selected.status] ?? { label: selected.status }).label}
+                  </Badge>
+                </div>
+                <SheetDescription className="text-xs">
+                  Resultado: {selected.http_status >= 200 && selected.http_status < 300 ? "Aceito" : "Bloqueado / Erro"} (código {selected.http_status}) · {selected.provider}
+                  {selected.is_simulated ? " (TESTE)" : ""}
+                </SheetDescription>
+              </div>
+              {selected.error_msg && (
+                <p role="alert" className="text-xs text-status-critical bg-status-critical-soft rounded-lg p-3">
+                  <strong>Erro:</strong> {selected.error_msg}
+                </p>
+              )}
+              <dl className="grid grid-cols-1 gap-2 text-xs text-muted-foreground border-t border-border pt-3">
+                <div><dt className="font-medium text-foreground">Recebido</dt><dd>{fmtDate(selected.received_at)}</dd></div>
+                {selected.charge_id && <div><dt className="font-medium text-foreground">Cobrança</dt><dd className="font-mono break-all">{selected.charge_id}</dd></div>}
+                {selected.external_id && <div><dt className="font-medium text-foreground">ID externo</dt><dd className="font-mono break-all">{selected.external_id}</dd></div>}
+                {selected.payment_method_used && <div><dt className="font-medium text-foreground">Método</dt><dd>{selected.payment_method_used}</dd></div>}
+                {selected.source_ip && <div><dt className="font-medium text-foreground">IP origem</dt><dd className="font-mono">{selected.source_ip}</dd></div>}
+                {selected.gateway_fee_cents != null && selected.gateway_fee_cents > 0 && (
+                  <div><dt className="font-medium text-foreground">Tarifa</dt><dd>{formatBRLCents(selected.gateway_fee_cents)}</dd></div>
+                )}
+              </dl>
+              {selectedPayload != null && (
+                <div className="space-y-1.5 text-xs border-t border-border pt-3">
+                  <p className="font-medium text-foreground">Dados recebidos (informações pessoais ocultadas):</p>
+                  <pre className="font-mono bg-muted/40 border border-border rounded-lg p-3 overflow-x-auto whitespace-pre-wrap break-all max-h-80">
+                    {formatPayload(selectedPayload)}
+                  </pre>
+                </div>
+              )}
+            </>
+          )}
+        </SheetContent>
+      </Sheet>
+
+      {loading && events.length === 0 ? (
+        <div className="py-8 text-center text-sm text-muted-foreground">Carregando auditoria…</div>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-border">
-          <table className="w-full text-left">
-            <thead>
-              <tr className="bg-muted/50 border-b border-border text-xs text-muted-foreground">
-                <th className="p-2 font-medium">Data/Hora</th>
-                <th className="p-2 font-medium">Provider</th>
-                <th className="p-2 font-medium">Evento</th>
-                <th className="p-2 font-medium">Cobrança</th>
-                <th className="p-2 font-medium text-right">Valor</th>
-                <th className="p-2 font-medium">Status</th>
-                <th className="p-2 font-medium">IP origem</th>
-                <th className="p-2" />
-              </tr>
-            </thead>
-            <tbody>
-              {audit?.events.map((e) => (
-                <AuditRow key={e.id} entry={e} />
-              ))}
-            </tbody>
-          </table>
-          <div className="px-3 py-2 text-xs text-muted-foreground border-t border-border">
-            Exibindo {audit?.events.length ?? 0} de {audit?.total ?? 0} eventos (últimos 500 em memória)
-          </div>
+        <div className="space-y-2">
+          <ResponsiveTable
+            data={events}
+            columns={columns}
+            getRowKey={(e) => e.id}
+            onRowClick={(e) => setSelected((cur) => (cur?.id === e.id ? null : e))}
+            getRowLabel={(e) => `Ver detalhes do evento ${e.event_type}`}
+            ariaLabel="Auditoria de webhooks de pagamento"
+            empty={
+              <div className="py-10 text-center text-sm text-muted-foreground">
+                Nenhum webhook registrado ainda para os filtros selecionados.
+              </div>
+            }
+            mobileCard={(entry) => {
+              const meta = STATUS_META[entry.status] ?? { label: entry.status, variant: "neutral" as const };
+              return (
+                <div className="space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono font-semibold text-foreground truncate">{entry.event_type}</span>
+                    <Badge variant={meta.variant}>{meta.label}</Badge>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-muted-foreground">
+                    <span>{entry.provider}{entry.is_simulated ? " · TESTE" : ""}</span>
+                    <span className="font-mono">{entry.amount_cents != null ? formatBRLCents(entry.amount_cents) : "—"}</span>
+                  </div>
+                  <p className="font-mono text-muted-foreground">{fmtDate(entry.received_at)}</p>
+                </div>
+              );
+            }}
+          />
+          {events.length > 0 && (
+            <div className="flex items-center justify-between px-3 py-2 text-xs text-muted-foreground border border-border rounded-xl bg-card">
+              <span>Exibindo {events.length} eventos persistidos</span>
+              {nextCursor && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={loadingMore}
+                  onClick={() => {
+                    setLoadingMore(true);
+                    load(nextCursor);
+                  }}
+                >
+                  {loadingMore ? "Carregando…" : "Carregar mais"}
+                </Button>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>

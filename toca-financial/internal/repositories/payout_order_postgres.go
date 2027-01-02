@@ -331,6 +331,10 @@ func (r *payoutOrderPostgresRepository) RunTransitionTransaction(ctx context.Con
 	if database.TxFromCtx(ctx) != nil {
 		return fn(ctx)
 	}
+	err := r.db.RunInServiceContext(ctx, fn)
+	if err == nil || !errors.Is(err, database.ErrServiceRoleRequired) {
+		return err
+	}
 	return r.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
 		return fn(database.WithTx(ctx, tx))
 	})

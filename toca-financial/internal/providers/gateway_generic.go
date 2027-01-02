@@ -9,25 +9,8 @@ import (
 	"time"
 )
 
-// GenericGateway é o adaptador para gateways não listados explicitamente.
-// O host hospedeiro configura:
-//   - PAYMENT_GATEWAY_WEBHOOK_SECRET  → HMAC-SHA256 do body
-//   - PAYMENT_GATEWAY_WEBHOOK_HEADER  → nome do header (default X-Gateway-Signature)
-//   - PAYMENT_GATEWAY_WEBHOOK_ALLOWED_IPS → allowlist de IPs opcional
-//
-// CreatePaymentLink retorna 501 Not Implemented — o host deve implementar
-// a criação de links fora da plataforma e chamar /webhooks/payment
-// manualmente (ou usar o endpoint de baixa manual existente).
-//
-// Formato do webhook esperado (JSON):
-//
-//	{
-//	  "event_type":   "payment.confirmed",   // obrigatório
-//	  "charge_id":    "<toca charge UUID>",  // obrigatório
-//	  "external_id":  "<ID no seu gateway>", // opcional
-//	  "amount_cents": 150000,                // centavos
-//	  "paid_at":      "2026-01-15T14:30:00Z" // RFC3339, opcional
-//	}
+// GenericGateway handles custom webhook-only gateways with configurable
+// header name and hex/base64 HMAC-SHA256 encoding. SHA-1 is refused.
 type GenericGateway struct {
 	cfg GatewayConfig
 }
@@ -38,35 +21,38 @@ func NewGenericGateway(cfg GatewayConfig) *GenericGateway {
 
 func (g *GenericGateway) ProviderName() string { return "generic" }
 
-// CreatePaymentLink não é suportado no modo generic — o operador gerencia
-// links externamente.
 func (g *GenericGateway) CreatePaymentLink(_ context.Context, _ PaymentLinkInput) (*PaymentLink, error) {
 	return nil, fmt.Errorf("%w: generic gateway does not create payment links; manage externally and push webhook", ErrPaymentProviderRejected)
 }
 
-// VerifyWebhookSignature verifica HMAC-SHA256 no header configurado.
 func (g *GenericGateway) VerifyWebhookSignature(header http.Header, body []byte) error {
-	return verifyHMACHeader(header, body, g.cfg.WebhookSecret, g.cfg.WebhookHeader)
+	if strings.EqualFold(strings.TrimSpace(g.cfg.WebhookSigAlgo), "sha1") {
+		return ErrGatewaySignatureInvalid
+	}
+	return verifyHMACHeaderWithOpts(header, body, g.cfg.WebhookSecret, g.cfg.WebhookHeader, g.cfg.WebhookSigEncoding, "sha256")
 }
 
-// ParseWebhookEvent lê o payload genérico.
 func (g *GenericGateway) ParseWebhookEvent(body []byte) (*GatewayWebhookEvent, error) {
 	var payload struct {
-		EventType   string `json:"event_type"`
-		ChargeID    string `json:"charge_id"`
-		ExternalID  string `json:"external_id"`
-		AmountCents int64  `json:"amount_cents"`
-		PaidAt      string `json:"paid_at"`
+		EventID           string `json:"event_id"`
+		EventType         string `json:"event_type"`
+		ChargeID          string `json:"charge_id"`
+		ExternalID        string `json:"external_id"`
+		PaymentMethodUsed string `json:"payment_method_used"`
+		AmountCents       int64  `json:"amount_cents"`
+		GatewayFeeCents   int64  `json:"gateway_fee_cents"`
+		RefundedCents     int64  `json:"refunded_cents"`
+		PaidAt            string `json:"paid_at"`
 	}
 	if err := json.Unmarshal(body, &payload); err != nil {
 		return nil, ErrGatewayEventNotRecognized
 	}
-	if payload.ChargeID == "" {
+	if strings.TrimSpace(payload.ChargeID) == "" {
 		return nil, ErrGatewayChargeNotFound
 	}
 
 	var eventType GatewayEventType
-	switch strings.ToLower(payload.EventType) {
+	switch strings.ToLower(strings.TrimSpace(payload.EventType)) {
 	case "payment.confirmed", "paid", "completed":
 		eventType = GatewayEventPaymentConfirmed
 	case "payment.failed", "failed", "declined":
@@ -86,12 +72,16 @@ func (g *GenericGateway) ParseWebhookEvent(body []byte) (*GatewayWebhookEvent, e
 		}
 	}
 	return &GatewayWebhookEvent{
-		EventType:   eventType,
-		ChargeID:    payload.ChargeID,
-		ExternalID:  payload.ExternalID,
-		AmountCents: payload.AmountCents,
-		PaidAt:      paidAt,
-		Provider:    "generic",
-		RawPayload:  body,
+		EventType:         eventType,
+		ExternalEventID:   strings.TrimSpace(payload.EventID),
+		ChargeID:          strings.TrimSpace(payload.ChargeID),
+		ExternalID:        strings.TrimSpace(payload.ExternalID),
+		PaymentMethodUsed: normalizePaymentMethod(payload.PaymentMethodUsed),
+		AmountCents:       payload.AmountCents,
+		GatewayFeeCents:   payload.GatewayFeeCents,
+		RefundedCents:     payload.RefundedCents,
+		PaidAt:            paidAt,
+		Provider:          "generic",
+		RawPayload:        body,
 	}, nil
 }

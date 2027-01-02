@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from 'react';
+import { useOptionalAuth } from '../context/AuthContext';
 import { notifyApiError } from "../services/errorToast";
 import { useSessionRecovery } from '../../shared/context/SessionRecoveryContext';
 import { useSearchParams } from 'react-router';
@@ -82,6 +83,7 @@ export default function FinancialSettings() {
   const [saving, setSaving] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
+  const activeCompanyId = useOptionalAuth()?.user?.current_company_id ?? '';
   const { isRecovering: sessionRecovering } = useSessionRecovery();
 
   useEffect(() => {
@@ -103,7 +105,7 @@ export default function FinancialSettings() {
         if (!active) return;
         setLoadFailed(true);
         console.error(err);
-        toast.error('Não foi possível carregar as configurações financeiras.');
+        notifyApiError(err, { context: 'Carregar configurações financeiras' });
       } finally {
         if (active) setLoading(false);
       }
@@ -111,7 +113,7 @@ export default function FinancialSettings() {
     return () => {
       active = false;
     };
-  }, [loadAttempt]);
+  }, [activeCompanyId, loadAttempt]);
 
   const updateField = <K extends keyof TenantFinancialSettings>(key: K, value: TenantFinancialSettings[K]) => {
     setSettings((prev) => (prev ? { ...prev, [key]: value } : prev));
@@ -204,7 +206,7 @@ export default function FinancialSettings() {
     calculateCommissionDistribution(rulesByType.RENT).overallocated;
 
   return (
-    <div className="p-6 max-w-4xl mx-auto space-y-6">
+    <div className={`p-4 sm:p-6 ${tab === 'payment-gateway' ? 'max-w-6xl' : 'max-w-4xl'} mx-auto space-y-6`}>
       <div>
         <h1 className="text-2xl font-bold text-foreground">Configurações financeiras</h1>
         <p className="text-sm text-muted-foreground mt-1">
@@ -212,16 +214,17 @@ export default function FinancialSettings() {
         </p>
       </div>
 
-      <div className="flex gap-1 overflow-x-auto border-b border-border" role="group" aria-label="Seções das configurações financeiras">
+      <div className="flex gap-1 overflow-x-auto border-b border-border" role="tablist" aria-label="Seções das configurações financeiras">
         {TABS.map((t) => (
           <button
             key={t.id}
             type="button"
-            aria-pressed={tab === t.id}
+            role="tab"
+            aria-selected={tab === t.id}
             onClick={() => setTab(t.id)}
             className={`whitespace-nowrap px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
               tab === t.id
-                ? 'border-primary-600 text-primary-600'
+                ? 'border-primary text-primary'
                 : 'border-transparent text-muted-foreground hover:text-foreground'
             }`}
           >
@@ -277,8 +280,9 @@ export default function FinancialSettings() {
               label="Dia padrão de vencimento"
               icon={<Calendar className="w-4 h-4" />}
               value={settings.default_due_day}
-              onChange={(v) => updateField('default_due_day', v)}
+              onChange={(v) => updateField('default_due_day', Math.round(v))}
               help="1 a 28 (dia do mês)"
+              min={1}
               max={28}
               step={1}
             />
@@ -370,7 +374,7 @@ export default function FinancialSettings() {
                 : commissionRulePercentage(rules, role);
               return (
                 <div key={role} className="flex items-center gap-3">
-                  <label className="w-40 text-sm font-medium flex items-center gap-1.5">
+                  <label htmlFor={`commission-rule-${role}`} className="w-40 text-sm font-medium flex items-center gap-1.5">
                     {ROLE_LABELS[role]}
                     {isImobiliaria && (
                       <span className="text-caption text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
@@ -379,6 +383,7 @@ export default function FinancialSettings() {
                     )}
                   </label>
                   <input
+                    id={`commission-rule-${role}`}
                     type="number"
                     min={0}
                     max={100}
@@ -386,7 +391,8 @@ export default function FinancialSettings() {
                     value={pct}
                     onChange={(e) => {
                       if (!isImobiliaria) {
-                        updateRule(role, parseFloat(e.target.value) || 0);
+                        const raw = parseFloat(e.target.value);
+                        updateRule(role, Number.isFinite(raw) ? Math.max(0, Math.min(100, raw)) : 0);
                       }
                     }}
                     className="w-24 px-3 py-2 bg-card border border-border rounded-xl text-sm text-right"
@@ -416,7 +422,7 @@ export default function FinancialSettings() {
               </span>
             </div>
             {distribution.overallocated && (
-              <p className="text-xs text-status-critical">
+              <p role="alert" className="text-xs text-status-critical">
                 A soma dos papéis, sem a imobiliária, não pode passar de 100%.
               </p>
             )}
@@ -439,22 +445,27 @@ export default function FinancialSettings() {
         <div className="space-y-5">
         <FinancialFlowSummary />
         <Card className="p-6 space-y-4">
-          <label className="flex items-center gap-3 cursor-pointer">
+          <div className="flex items-start gap-3">
             <input
+              id="payout-proof-required"
               type="checkbox"
+              className="mt-1"
               checked={settings.payout_proof_required}
               onChange={(e) => updateField('payout_proof_required', e.target.checked)}
+              aria-describedby="payout-proof-required-desc"
             />
-            <FileCheck className="w-4 h-4" />
+            <FileCheck className="w-4 h-4 mt-1 shrink-0" />
             <div>
-              <p className="text-sm font-medium">Exigir comprovante nas confirmações manuais</p>
-              <p className="text-xs text-muted-foreground">
+              <label htmlFor="payout-proof-required" className="text-sm font-medium cursor-pointer">
+                Exigir comprovante nas confirmações manuais
+              </label>
+              <p id="payout-proof-required-desc" className="text-xs text-muted-foreground">
                 Quando ligado, confirmar um pagamento ou recebimento só finaliza após anexar o comprovante
                 (PDF/imagem ou URL). Vale para ordens de pagamento, comissões, repasses e baixas de lançamentos —
                 todos registram uma operação feita fora do sistema, e o comprovante é a evidência dela.
               </p>
             </div>
-          </label>
+          </div>
         </Card>
         </div>
       )}

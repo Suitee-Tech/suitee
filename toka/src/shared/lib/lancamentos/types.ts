@@ -2,7 +2,7 @@ export type LancamentoKind = "charge" | "commission" | "transfer" | "royalty" | 
 
 export type LancamentoStatus = "pendente" | "aprovado" | "pago" | "processado" | "cancelado" | "vencido" | "parcial" | "revertido";
 
-export type CounterpartyKind = "tenant" | "owner" | "broker" | "partner" | "external" | "desconhecido";
+export type CounterpartyKind = "tenant" | "buyer" | "owner" | "broker" | "partner" | "external" | "desconhecido";
 
 export interface Counterparty {
   kind: CounterpartyKind;

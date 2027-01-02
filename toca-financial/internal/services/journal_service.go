@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jmoiron/sqlx"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-financial/internal/domain/journal"
@@ -111,9 +110,9 @@ func sameJournalPosting(left, right *journal.Entry) bool {
 func (s *JournalService) MarkReconciledBySourceEventID(ctx context.Context, tenantID, sourceEventID string, reconciledAt time.Time) (*journal.Entry, error) {
 	if s.db != nil && database.TxFromCtx(ctx) == nil {
 		var result *journal.Entry
-		err := s.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
+		err := runInServiceOrFallbackTx(ctx, s.db, func(txCtx context.Context) error {
 			var err error
-			result, err = s.markReconciledBySourceEventID(database.WithTx(ctx, tx), tenantID, sourceEventID, reconciledAt)
+			result, err = s.markReconciledBySourceEventID(txCtx, tenantID, sourceEventID, reconciledAt)
 			return err
 		})
 		return result, err
@@ -167,9 +166,9 @@ func (s *JournalService) ReverseAt(ctx context.Context, id, tenantID, reason, op
 	}
 	if s.db != nil && database.TxFromCtx(ctx) == nil {
 		var reversed *journal.Entry
-		err := s.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
+		err := runInServiceOrFallbackTx(ctx, s.db, func(txCtx context.Context) error {
 			var err error
-			reversed, err = s.reverse(database.WithTx(ctx, tx), id, tenantID, reason, operatorID, effectiveAt, dateIsCanonical)
+			reversed, err = s.reverse(txCtx, id, tenantID, reason, operatorID, effectiveAt, dateIsCanonical)
 			return err
 		})
 		return reversed, err
@@ -206,6 +205,7 @@ func (s *JournalService) reverse(
 		return nil, err
 	}
 	reversed.SourceEventID = reversalSourceEventID
+	reversed.CashFlowSource = original.CashFlowSource
 
 	expectedUpdatedAt := original.UpdatedAt
 	if err := original.MarkReversed(); err != nil {

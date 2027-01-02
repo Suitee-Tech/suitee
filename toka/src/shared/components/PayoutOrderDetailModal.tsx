@@ -2,7 +2,7 @@ import { useForm } from 'react-hook-form';
 import type { Control, UseFormSetValue } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { FileCheck2, ShieldCheck, UserRound, WalletCards } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -97,8 +97,34 @@ type FormValues = z.infer<typeof schema>;
 // `ConfirmDialog` fica reservado à única ação crítica do painel: cancelar a
 // ordem. Preencher e confirmar a baixa é papel do painel, nunca de um diálogo
 // sobreposto.
-export function PayoutOrderDetailModal({ order, onClose, onUpdated, onRegenerated }: PayoutOrderDetailModalProps) {
+export function PayoutOrderDetailModal({ order: initialOrder, onClose, onUpdated, onRegenerated }: PayoutOrderDetailModalProps) {
   const can = useCan();
+  const [detailOrder, setDetailOrder] = useState<PayoutOrder | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const order = detailOrder?.id === initialOrder.id ? detailOrder : initialOrder;
+
+  useEffect(() => {
+    if (initialOrder.commission) {
+      setDetailOrder(initialOrder);
+      return;
+    }
+    let cancelled = false;
+    setDetailLoading(true);
+    payoutOrderService
+      .getById(initialOrder.id)
+      .then((fresh) => {
+        if (!cancelled) setDetailOrder(fresh);
+      })
+      .catch(() => {
+        // Mantém o resumo da listagem se o detalhe falhar.
+      })
+      .finally(() => {
+        if (!cancelled) setDetailLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [initialOrder]);
   const [saving, setSaving] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
@@ -362,7 +388,10 @@ export function PayoutOrderDetailModal({ order, onClose, onUpdated, onRegenerate
               a aprovação (ou o fechamento) para o rodapé continuar com uma única
               ação primária. */}
           <form id={formId} onSubmit={handleFormSubmit} className="space-y-5 text-sm">
-            <PanelSection title="Dados da ordem" description="Destinatário, valor contratual e origem da obrigação.">
+            <PanelSection title="Dados da ordem" description="Destinatário, valor líquido e origem da obrigação.">
+                {detailLoading && !order.commission && (
+                  <p role="status" className="text-xs text-muted-foreground">Carregando composição da comissão…</p>
+                )}
                 {order.commission && (
                   <div className="rounded-xl border border-border bg-card p-4 space-y-2" data-testid="commission-breakdown">
                     <div className="flex items-start justify-between gap-4">
@@ -405,7 +434,7 @@ export function PayoutOrderDetailModal({ order, onClose, onUpdated, onRegenerate
                   </div>
                 </div>
                 <div className="shrink-0 text-right">
-                  <p className="text-xs font-semibold text-muted-foreground">Valor contratual</p>
+                  <p className="text-xs font-semibold text-muted-foreground">Valor líquido da ordem</p>
                   <p className="font-mono text-lg font-bold text-foreground">{formatMoneyBR(order.amount_cents / 100)}</p>
                   <span className="mt-1 inline-flex rounded-full border border-border bg-muted px-2 py-0.5 text-xs font-bold text-foreground">
                     {statusLabel}
@@ -531,7 +560,7 @@ export function PayoutOrderDetailModal({ order, onClose, onUpdated, onRegenerate
               </PanelSection>
             )}
 
-            {!canMarkPaid && !canApprove && !canCancel && (
+            {!canMarkPaid && !canApprove && !canCancel && !canRegenerate && (
               <PanelSection title="Ações">
                 <p className="text-xs text-muted-foreground">Nenhuma ação disponível para este status.</p>
               </PanelSection>

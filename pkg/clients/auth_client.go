@@ -1,9 +1,12 @@
 package clients
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"net/url"
@@ -299,13 +302,58 @@ type CompanyMemberDetail struct {
 	IsActive       bool   `json:"is_active"`
 }
 
+var (
+	ErrStepUpRequired    = errors.New("step-up security code required")
+	ErrStepUpInvalid     = errors.New("step-up security code invalid or expired")
+	ErrStepUpRateLimited = errors.New("too many step-up attempts")
+	ErrStepUpUnavailable = errors.New("step-up verification service unavailable")
+)
+
+// VerifyScopedStepUp validates a purpose-, tenant-, and resource-bound MFA
+// step-up code via toca-auth's internal endpoint.
+func (c *AuthClient) VerifyScopedStepUp(ctx context.Context, accountID, tenantID, action, resourceID, securityCode string) error {
+	if c == nil || c.BaseClient == nil {
+		return ErrStepUpUnavailable
+	}
+	if strings.TrimSpace(securityCode) == "" {
+		return ErrStepUpRequired
+	}
+	payload, err := json.Marshal(map[string]string{
+		"account_id":    strings.TrimSpace(accountID),
+		"tenant_id":     strings.TrimSpace(tenantID),
+		"action":        strings.TrimSpace(action),
+		"resource_id":   strings.TrimSpace(resourceID),
+		"security_code": strings.TrimSpace(securityCode),
+	})
+	if err != nil {
+		return ErrStepUpUnavailable
+	}
+	resp, err := c.BaseClient.DoWithTenant(ctx, http.MethodPost, "/api/v1/auth/internal/verify-step-up", bytes.NewReader(payload), tenantID)
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrStepUpUnavailable, err)
+	}
+	defer drainAndClose(resp.Body)
+	switch resp.StatusCode {
+	case http.StatusOK:
+		return nil
+	case http.StatusBadRequest:
+		return ErrStepUpInvalid
+	case http.StatusForbidden:
+		return ErrStepUpRequired
+	case http.StatusTooManyRequests:
+		return ErrStepUpRateLimited
+	default:
+		return fmt.Errorf("%w: auth returned %d", ErrStepUpUnavailable, resp.StatusCode)
+	}
+}
+
 func (c *AuthClient) ListCompanyMembersInternal(ctx context.Context, companyID string, functionalRole string) ([]CompanyMemberDetail, error) {
-	path := fmt.Sprintf("/api/v1/auth/internal/companies/%s/members", companyID)
+	path := fmt.Sprintf("/api/v1/auth/internal/companies/%s/members", url.PathEscape(companyID))
 	if functionalRole != "" {
-		path += fmt.Sprintf("?functional_role=%s", functionalRole)
+		path += fmt.Sprintf("?functional_role=%s", url.QueryEscape(functionalRole))
 	}
 
-	resp, err := c.BaseClient.Do(ctx, http.MethodGet, path, nil)
+	resp, err := c.BaseClient.DoWithTenant(ctx, http.MethodGet, path, nil, companyID)
 	if err != nil {
 		return nil, err
 	}
@@ -318,7 +366,7 @@ func (c *AuthClient) ListCompanyMembersInternal(ctx context.Context, companyID s
 	var response struct {
 		Data []CompanyMemberDetail `json:"data"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&response); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&response); err != nil {
 		return nil, err
 	}
 

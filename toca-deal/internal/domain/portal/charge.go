@@ -12,17 +12,28 @@ import "time"
 // `days_overdue` é derivado no mapper do portal porque a origem não o
 // serializa (lá ele existe apenas como método `DaysOverdue()`).
 type Charge struct {
-	ID             string     `json:"id"`
-	Description    string     `json:"description"`
-	DueDate        time.Time  `json:"due_date"`
-	Amount         float64    `json:"amount"`
-	LateFee        float64    `json:"late_fee"`
-	Interest       float64    `json:"interest"`
-	Discount       float64    `json:"discount"`
-	TotalAmount    float64    `json:"total_amount"`
-	DaysOverdue    int        `json:"days_overdue"`
-	Status         string     `json:"status"`
-	PaymentURL     string     `json:"payment_url,omitempty"`
-	PaidAt         *time.Time `json:"paid_at,omitempty"`
-	ReferenceMonth string     `json:"reference_month,omitempty"`
+	ID                     string     `json:"id"`
+	Description            string     `json:"description"`
+	DueDate                time.Time  `json:"due_date"`
+	Amount                 float64    `json:"amount"`
+	LateFee                float64    `json:"late_fee"`
+	Interest               float64    `json:"interest"`
+	Discount               float64    `json:"discount"`
+	TotalAmount            float64    `json:"total_amount"`
+	PaidAmount             *float64   `json:"paid_amount,omitempty"`
+	RemainingAmountCents   int64      `json:"remaining_amount_cents,omitempty"`
+	PaymentSource          string     `json:"payment_source,omitempty"`
+	PaymentProvider        string     `json:"payment_provider,omitempty"`
+	PSPReceiptURL          string     `json:"psp_receipt_url,omitempty"`
+	DaysOverdue            int        `json:"days_overdue"`
+	Status                 string     `json:"status"`
+	PaymentURL             string     `json:"payment_url,omitempty"`
+	PaymentExpiresAt       *time.Time `json:"payment_expires_at,omitempty"`
+	StalePaymentLink       bool       `json:"stale_payment_link,omitempty"`
+	PaymentLinkState       string     `json:"payment_link_state,omitempty"`
+	EnabledMethods         []string   `json:"enabled_methods,omitempty"`
+	AgencyName             string     `json:"agency_name,omitempty"`
+	LinkReissueRequestedAt *time.Time `json:"link_reissue_requested_at,omitempty"`
+	PaidAt                 *time.Time `json:"paid_at,omitempty"`
+	ReferenceMonth         string     `json:"reference_month,omitempty"`
 }

@@ -4,7 +4,7 @@
 //
 // Uso:
 //
-//	DATABASE_URI_SERVICE=... PAYMENT_GATEWAY_API_KEY=... ABACATEPAY_DEV_MODE=false \
+//	DATABASE_URI_SERVICE=... ABACATEPAY_API_KEY=... ABACATEPAY_DEV_MODE=false \
 //	PUBLIC_FRONTEND_URL=https://app.suitee.com.br \
 //	  go run ./cmd/diag-subscription-checkout <tier> <ciclo> [tenant-id]
 //
@@ -68,7 +68,7 @@ func main() {
 	dev := os.Getenv("ABACATEPAY_DEV_MODE") == "true"
 	svc := &services.PlatformSubscriptionService{
 		Repo:      repositories.NewPlatformSubscriptionRepository(pgDB),
-		Provider:  providers.NewAbacateSubscriptionProvider(os.Getenv("PAYMENT_GATEWAY_API_KEY"), dev),
+		Provider:  providers.NewAbacateSubscriptionProvider(os.Getenv("ABACATEPAY_API_KEY"), dev),
 		ReturnURL: os.Getenv("PUBLIC_FRONTEND_URL") + "/assinatura",
 		DevMode:   dev,
 		Enabled:   true,

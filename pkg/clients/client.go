@@ -105,6 +105,9 @@ func NewBaseClient(baseURL string) *BaseClient {
 		BaseURL: baseURL,
 		HTTPClient: &http.Client{
 			Timeout: 5 * time.Second, // Timeout of 5s
+			CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
 		},
 		InternalAPIKey: internalAPIKey,
 		breaker:        cb,

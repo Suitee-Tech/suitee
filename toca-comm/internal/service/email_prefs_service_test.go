@@ -13,8 +13,8 @@ func TestEmailPrefsService_ListDefaultsAndLocks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
-	if len(list) != 6 {
-		t.Fatalf("categories = %d, want 6", len(list))
+	if len(list) != 9 {
+		t.Fatalf("categories = %d, want 9", len(list))
 	}
 	for _, c := range list {
 		if !c.Enabled {
@@ -45,6 +45,10 @@ func TestEmailPrefsService_ListDefaultsAndLocks(t *testing.T) {
 		case "appointments":
 			if !c.Locked {
 				t.Errorf("appointments must be locked for clientes")
+			}
+		case "finance_receipts":
+			if !c.Locked {
+				t.Errorf("finance_receipts must be locked for clientes")
 			}
 		case "lead_assigned":
 			if c.Locked {

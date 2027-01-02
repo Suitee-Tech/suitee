@@ -770,7 +770,7 @@ export function Layout() {
             inert={isAIPanelOpen && canUseAI && !isAtLeastMd}
             className={clsx(
               "flex-1 min-w-0 overflow-auto relative focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60",
-              showMobileBottomNav && "pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-0",
+              showMobileBottomNav ? "pb-[calc(10rem+env(safe-area-inset-bottom))] md:pb-24" : "md:pb-24",
             )}
           >
             <SubscriptionStatusBanner />

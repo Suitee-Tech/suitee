@@ -22,6 +22,13 @@ import { NativeSelect } from "../../ui/native-select";
 
 const MONTHS = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
 
+const TRANSFER_STATUS_LABELS: Record<string, string> = {
+  PENDING: "Pendente",
+  APPROVED: "Aprovado",
+  PROCESSED: "Processado",
+  CANCELLED: "Cancelado",
+};
+
 const MANAGED_BILL_STATUS_LABELS: Record<string, string> = {
   RESERVED: "Reservada",
   APPROVED: "Aprovada",
@@ -109,7 +116,18 @@ function flowSummaries(statement: MonthlyStatement): StatementFlowSummary[] {
       brokerage_amount: flow === "sale" && brokerages.every((value) => value != null) ? brokerages.reduce<number>((sum, value) => sum + (value ?? 0), 0) : null,
       maintenance_deductions: transfers.reduce((sum, t) => sum + (t.maintenance_deductions ?? 0), 0),
       other_deductions: transfers.reduce((sum, t) => sum + (t.other_deductions ?? 0), 0),
-      discount_amount: transfers.reduce((sum, t) => sum + (t.economic_breakdown?.discount_cents ?? 0) / 100, 0),
+      discount_amount: transfers.reduce((sum, t) => {
+        const impliedGap = Math.max(
+          0,
+          (t.gross_rent ?? 0) -
+            (t.net_amount ?? 0) -
+            (t.admin_fee_amount ?? 0) -
+            (t.maintenance_deductions ?? 0) -
+            (t.other_deductions ?? 0),
+        );
+        const reported = (t.economic_breakdown?.discount_cents ?? 0) / 100;
+        return sum + Math.min(reported, Math.round(impliedGap * 100) / 100);
+      }, 0),
       intermediation_amount: intermediationAmountFor(transfers),
       intermediation_commission_funded_amount: transfers.reduce((sum, t) => sum + (t.economic_breakdown?.commission_funded_cents ?? 0) / 100, 0),
       net_amount: sum("net_amount") }];
@@ -233,8 +251,8 @@ export function OwnerStatementPanel({ owners = [] }: { owners?: Lead[] }) {
       toast.error("Selecione ou informe o proprietário.");
       return;
     }
-    if (!Number.isInteger(year) || year < 1900 || year > 9999) {
-      setLoadError("Informe um ano válido.");
+    if (!Number.isInteger(year) || year < 2020 || year > 2100) {
+      setLoadError("Informe um ano entre 2020 e 2100.");
       return;
     }
     const request = ++requestRef.current;
@@ -334,7 +352,14 @@ export function OwnerStatementPanel({ owners = [] }: { owners?: Lead[] }) {
         </div>
         <div>
           <label htmlFor="owner-statement-year" className="mb-1 block text-xs font-bold text-foreground">Ano</label>
-          <Input id="owner-statement-year" type="number" value={year} onChange={(e) => setYear(Number(e.target.value))} />
+          <Input
+            id="owner-statement-year"
+            type="number"
+            min={2020}
+            max={2100}
+            value={year || ""}
+            onChange={(e) => setYear(e.target.value === "" ? 0 : Number(e.target.value))}
+          />
         </div>
       </div>
 
@@ -490,7 +515,7 @@ export function OwnerStatementPanel({ owners = [] }: { owners?: Lead[] }) {
                 </p>
               </div>
               <p className="text-xs text-muted-foreground">
-                Consumo do reservado do proprietário na competência; o total considera todas as linhas, independentemente do status.
+                Consumo do reservado do proprietário na competência; contas canceladas seguem visíveis para auditoria, mas não entram no total.
               </p>
               <ResponsiveTable
                 data={managedBills}
@@ -588,7 +613,7 @@ export function OwnerStatementPanel({ owners = [] }: { owners?: Lead[] }) {
                       : "—",
                 },
                 { key: "liquido", header: "Líquido", cell: (t) => formatMoneyBR(t.net_amount, { withSymbol: true }) },
-                { key: "status", header: "Status", cell: (t) => <span className="text-muted-foreground">{t.status}</span> },
+                { key: "status", header: "Status", cell: (t) => <span className="text-muted-foreground">{TRANSFER_STATUS_LABELS[String(t.status).toUpperCase()] ?? t.status}</span> },
               ]}
             />
           )}

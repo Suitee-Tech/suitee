@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"math"
@@ -17,20 +18,30 @@ import (
 	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
 )
 
+// PendingActionsEnqueuer durably schedules remote gateway link cancellations
+// when future charges are cancelled by contract lifecycle events.
+type PendingActionsEnqueuer interface {
+	EnqueueCancelPaymentLink(ctx context.Context, tenantID, gatewayConfigID, chargeID, externalID string) error
+}
+
 // NewContractTerminatedEventHandler wires the contract.terminated pipeline:
 // rental → ENDED/RESCINDED, future charges → CANCELLED, optional early
 // termination fee charge, optional security deposit return transaction.
-//
-// Best-effort orchestration: a per-step failure logs but doesn't abort the
-// chain. The terminal status on the rental row is the source of truth for
-// future operator inspection.
 func NewContractTerminatedEventHandler(
 	chargeService *ChargeService,
 	chargeRepo rentalChargeConfigChargeRepo,
 	transferService *TransferService,
 	txService *TransactionService,
 	rentalRepo rental.Repository,
+	pendingActions ...PendingActionsEnqueuer,
 ) events.EventHandler {
+	var enqueuer PendingActionsEnqueuer
+	for _, pa := range pendingActions {
+		if pa != nil {
+			enqueuer = pa
+			break
+		}
+	}
 	return func(ctx context.Context, event events.Event) error {
 		var payload contracts.ContractTerminatedEventPayload
 		switch raw := event.Payload().(type) {
@@ -128,9 +139,11 @@ func NewContractTerminatedEventHandler(
 		//    termination date across the active contract and any superseded
 		//    contracts in its chain. OVERDUE and PARTIALLY_PAID rows are
 		//    accrued debt and must survive termination.
+		var cancelErr error
 		for _, targetContractID := range contractIDsToCancel {
-			if err := cancelFutureCharges(ctx, chargeRepo, tenantID, targetContractID, terminationDate); err != nil {
-				log.Printf("[WARN] contract.terminated: cancel future charges failed for contract=%s: %v", targetContractID, err)
+			if err := cancelFutureChargesWithEnqueuer(ctx, chargeRepo, enqueuer, tenantID, targetContractID, terminationDate); err != nil {
+				log.Printf("[ERROR] contract.terminated: cancel future charges failed for contract=%s: %v", targetContractID, err)
+				cancelErr = err
 			}
 		}
 
@@ -146,14 +159,15 @@ func NewContractTerminatedEventHandler(
 			}
 			sourceEventID := events.DeriveNotificationID(event.EventID(), "contract.terminated", contractID, "early_termination_fee")
 			if _, err := chargeService.CreateWithSourceEventID(ctx, sourceEventID, contractID, dealID, customerID, customerID, ownerID, propertyID, tenantID, charge.TypeOther, desc, ref, fee, due); err != nil {
-				log.Printf("[WARN] contract.terminated: early termination fee charge failed: %v", err)
+				log.Printf("[ERROR] contract.terminated: early termination fee charge failed: %v", err)
+				cancelErr = errors.Join(cancelErr, fmt.Errorf("create early termination fee: %w", err))
 			}
 		}
 
 		// 4. Acerto de caução. depositReturn é o valor a devolver ao locatário
 		//    após abater deductions identificadas na vistoria. Registramos como
-		//    transação (despesa para a administradora; receita para o
-		//    locatário). Valor zero significa "sem caução" e é ignorado.
+		//    transação de devolução de custódia (Categoria "Caução" -> débito em
+		//    deposit_payable 2.1.08, sem impactar Despesa/DRE).
 		if (depositReturn > 0 || depositDeductions > 0) && txService != nil {
 			net := depositReturn
 			// Já recebemos depositReturn líquido — deductions é informativo
@@ -168,14 +182,15 @@ func NewContractTerminatedEventHandler(
 			desc := strings.Join(parts, " — ")
 			sourceEventID := events.DeriveNotificationID(event.EventID(), "contract.terminated", contractID, "security_deposit_settlement")
 			if err := createTerminationTransaction(ctx, txService, sourceEventID, contractID, tenantID, desc, math.Abs(net)); err != nil {
-				log.Printf("[WARN] contract.terminated: deposit acerto failed: %v", err)
+				log.Printf("[ERROR] contract.terminated: deposit acerto failed: %v", err)
+				cancelErr = errors.Join(cancelErr, fmt.Errorf("create security deposit settlement: %w", err))
 			}
 			if net == 0 && depositDeductions > 0 {
 				log.Printf("[INFO] contract.terminated: deposit fully consumed by deductions (contract=%s, deductions=%.2f)", contractID, depositDeductions)
 			}
 		}
 
-		return nil
+		return cancelErr
 	}
 }
 
@@ -397,7 +412,12 @@ func createTerminationTransaction(ctx context.Context, txService *TransactionSer
 // cancelFutureCharges cancels only unaccrued PENDING installments strictly
 // after the effective boundary date.
 func cancelFutureCharges(ctx context.Context, chargeRepo rentalChargeConfigChargeRepo, tenantID, contractID string, terminationDate time.Time) error {
-	_, err := cancelPendingChargesFrom(ctx, chargeRepo, tenantID, contractID, terminationDate, false)
+	_, err := cancelPendingChargesFromWithEnqueuer(ctx, chargeRepo, nil, tenantID, contractID, terminationDate, false)
+	return err
+}
+
+func cancelFutureChargesWithEnqueuer(ctx context.Context, chargeRepo rentalChargeConfigChargeRepo, enqueuer PendingActionsEnqueuer, tenantID, contractID string, terminationDate time.Time) error {
+	_, err := cancelPendingChargesFromWithEnqueuer(ctx, chargeRepo, enqueuer, tenantID, contractID, terminationDate, false)
 	return err
 }
 
@@ -405,6 +425,10 @@ func cancelFutureCharges(ctx context.Context, chargeRepo rentalChargeConfigCharg
 // after, when includeBoundary is false) the civil date boundary. OVERDUE and
 // PARTIALLY_PAID rows represent accrued debt and are preserved.
 func cancelPendingChargesFrom(ctx context.Context, chargeRepo rentalChargeConfigChargeRepo, tenantID, contractID string, boundary time.Time, includeBoundary bool) (int, error) {
+	return cancelPendingChargesFromWithEnqueuer(ctx, chargeRepo, nil, tenantID, contractID, boundary, includeBoundary)
+}
+
+func cancelPendingChargesFromWithEnqueuer(ctx context.Context, chargeRepo rentalChargeConfigChargeRepo, enqueuer PendingActionsEnqueuer, tenantID, contractID string, boundary time.Time, includeBoundary bool) (int, error) {
 	if chargeRepo == nil || strings.TrimSpace(contractID) == "" {
 		return 0, nil
 	}
@@ -454,6 +478,11 @@ func cancelPendingChargesFrom(ctx context.Context, chargeRepo rentalChargeConfig
 					return cancelled, fmt.Errorf("concurrent modification while cancelling charge %s", c.ID)
 				}
 				continue
+			}
+			if enqueuer != nil && strings.TrimSpace(c.PaymentExternalID) != "" && strings.TrimSpace(c.GatewayConfigID) != "" {
+				if eqErr := enqueuer.EnqueueCancelPaymentLink(ctx, tenantID, c.GatewayConfigID, c.ID, c.PaymentExternalID); eqErr != nil {
+					return cancelled, fmt.Errorf("enqueue cancel payment link for charge %s: %w", c.ID, eqErr)
+				}
 			}
 			cancelled++
 		}

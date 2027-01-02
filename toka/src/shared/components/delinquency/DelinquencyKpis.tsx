@@ -125,15 +125,25 @@ export function DelinquencyKpis({
           )
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {aging.map((bucket) => (
-              <div key={`${bucket.label}-${bucket.min_days}`} className="bg-muted/60 border border-border rounded-xl p-4">
-                <p className="text-xs font-medium text-muted-foreground">
-                  {bucket.label} dias
-                </p>
-                <p className="text-xl font-bold text-foreground mt-1">{formatMetric(bucket.count)}</p>
-                <p className="text-xs text-muted-foreground mt-1">{formatCurrencyBRL(bucket.total_debt)}</p>
-              </div>
-            ))}
+            {aging.map((bucket) => {
+              const toneClass =
+                bucket.min_days >= 90
+                  ? "bg-status-critical-soft/70 border-status-critical/40"
+                  : bucket.min_days >= 61
+                    ? "bg-status-critical-soft/35 border-status-critical/25"
+                    : bucket.min_days >= 31
+                      ? "bg-status-warning-soft/60 border-status-warning/35"
+                      : "bg-muted/60 border-border";
+              return (
+                <div key={`${bucket.label}-${bucket.min_days}`} className={`border rounded-xl p-4 ${toneClass}`}>
+                  <p className="text-xs font-medium text-muted-foreground">
+                    {bucket.label} dias
+                  </p>
+                  <p className="text-xl font-bold text-foreground mt-1">{formatMetric(bucket.count)}</p>
+                  <p className="text-xs text-muted-foreground mt-1 tabular-nums">{formatCurrencyBRL(bucket.total_debt)}</p>
+                </div>
+              );
+            })}
           </div>
         )}
       </div>

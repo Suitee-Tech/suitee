@@ -212,7 +212,9 @@ func GinMiddleware(service string) gin.HandlerFunc {
 
 		path := c.FullPath()
 		if path == "" {
-			path = c.Request.URL.Path
+			// Evita cardinalidade ilimitada em 404s (ex.: varredura de
+			// /webhooks/payment/<chave_aleatoria>).
+			path = "__unmatched__"
 		}
 		l := labels{
 			service: service,
@@ -819,10 +821,17 @@ func IncRouletteSLAAction(tenantID, action string) {
 	incEventCounter(&rouletteSLAActionsTotal, key)
 }
 
+const maxRateLimitRejectedKeys = 1000
+
+var (
+	rateLimitRejectedTotal sync.Map // "tenantOrIP\x1fgroup" -> *atomic.Uint64
+	rateLimitRejectedKeys  atomic.Int64
+)
+
 // IncRateLimitRejected increments the counter every time the gateway
 // rate-limit middleware blocks a request. Labels: tenant_id (or "ip:..."
 // when no tenant header was sent) and endpoint_group (auth/ai/general).
-// Helps detect tenants close to abuse limits or noisy IPs.
+// Distinct keys are capped to prevent unbounded Prometheus cardinality.
 func IncRateLimitRejected(tenantOrIP, endpointGroup string) {
 	if tenantOrIP == "" {
 		tenantOrIP = "unknown"
@@ -831,10 +840,22 @@ func IncRateLimitRejected(tenantOrIP, endpointGroup string) {
 		endpointGroup = "general"
 	}
 	key := tenantOrIP + "\x1f" + endpointGroup
-	incEventCounter(&rateLimitRejectedTotal, key)
+	if v, ok := rateLimitRejectedTotal.Load(key); ok {
+		v.(*atomic.Uint64).Add(1)
+		return
+	}
+	if rateLimitRejectedKeys.Load() >= maxRateLimitRejectedKeys {
+		incEventCounter(&rateLimitRejectedTotal, "overflow\x1f"+endpointGroup)
+		return
+	}
+	var n atomic.Uint64
+	n.Store(1)
+	if actual, loaded := rateLimitRejectedTotal.LoadOrStore(key, &n); loaded {
+		actual.(*atomic.Uint64).Add(1)
+		return
+	}
+	rateLimitRejectedKeys.Add(1)
 }
-
-var rateLimitRejectedTotal sync.Map // "tenantOrIP\x1fgroup" -> *atomic.Uint64
 
 func incEventCounter(store *sync.Map, event string) {
 	if event == "" {

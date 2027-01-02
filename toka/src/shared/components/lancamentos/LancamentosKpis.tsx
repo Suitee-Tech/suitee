@@ -31,6 +31,9 @@ function emptyDivergenceBucket(): DivergenceBucket {
 }
 
 function openBalance(l: Lancamento): number {
+  if (l.kind === "charge") {
+    return Math.max(0, (l.amount || 0) - (l.kind_data.paid_amount ?? 0));
+  }
   return Math.abs(l.net_amount ?? l.amount ?? 0);
 }
 

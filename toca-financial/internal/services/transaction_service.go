@@ -1762,6 +1762,12 @@ func (s *TransactionService) postPlainCashJournal(ctx context.Context, t *transa
 	return s.journalService.CreateWithSourceEventID(ctx, sourceID, entry)
 }
 
+func isDepositCategory(category string) bool {
+	replacer := strings.NewReplacer("ç", "c", "ã", "a", "á", "a", "à", "a", "â", "a", "é", "e", "ê", "e", "í", "i", "ó", "o", "ô", "o", "õ", "o", "ú", "u")
+	norm := replacer.Replace(strings.ToLower(strings.TrimSpace(category)))
+	return strings.Contains(norm, "caucao")
+}
+
 func newPlainCashJournalEntry(t *transaction.Transaction) (*journal.Entry, error) {
 	cents := int64(math.Round(t.Value * 100))
 	if cents == 0 {
@@ -1790,8 +1796,12 @@ func newPlainCashJournalEntry(t *transaction.Transaction) (*journal.Entry, error
 			{Account: journal.AccountRevenue, Direction: journal.Credit, AmountCents: cents, Flow: flow},
 		}
 	case transaction.TypeDespesa:
+		debitAccount := journal.AccountExpense
+		if isDepositCategory(t.Category) {
+			debitAccount = journal.AccountDepositPayable
+		}
 		legs = []journal.Leg{
-			{Account: journal.AccountExpense, Direction: journal.Debit, AmountCents: cents, Flow: flow},
+			{Account: debitAccount, Direction: journal.Debit, AmountCents: cents, Flow: flow},
 			{Account: journal.AccountCash, Direction: journal.Credit, AmountCents: cents, Flow: flow},
 		}
 	case transaction.TypeRepasse:
@@ -2163,7 +2173,7 @@ func newManualCommissionSettlementJournalEntry(ledger *transaction.Transaction, 
 		}
 	}
 	netCents := int64(math.Round(c.NetAmount * 100))
-	if c.NetAmount == 0 && taxCents+otherCents == 0 {
+	if c.NetAmount == 0 && taxCents+otherCents+advanceCents == 0 {
 		netCents = grossCents
 	}
 	if netCents < 0 || netCents+taxCents+otherCents+advanceCents != grossCents {

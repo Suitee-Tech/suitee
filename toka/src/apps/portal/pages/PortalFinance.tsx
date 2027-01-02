@@ -6,7 +6,7 @@
  * Componente passa a ser puramente presentacional.
  */
 import { Link } from "react-router";
-import { QrCode, Barcode, Receipt } from "lucide-react";
+import { Receipt } from "lucide-react";
 import { clsx } from "clsx";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { PortalError, PortalLoading } from "../components/PortalState";
@@ -18,23 +18,18 @@ import { PortalChargeBreakdown, shouldShowChargeBreakdown } from "../components/
 import { formatISODateBR } from "../../../shared/utils/format";
 import { PortalPage } from "../shell/PortalPage";
 import { PortalPageHeader } from "../shell/PortalPageHeader";
-import { BillCard } from "../components/finance/BillCard";
+import {
+  BillCard,
+  formatCurrencyBRL,
+  getPortalPaymentCta,
+  getPortalRemainingAmount,
+  openSafePaymentUrl,
+} from "../components/finance/BillCard";
 import { usePortalFinance } from "../hooks/usePortalFinance";
-import { openSafeExternalUrl } from "../../../shared/utils/sanitizeHtmlUrl";
-
-function formatCurrencyBRL(value: number): string {
-  if (!Number.isFinite(value)) return "—";
-  return value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-}
-
-function openPayment(paymentUrl: string): void {
-  openSafeExternalUrl(paymentUrl, { allowRelative: false });
-}
 
 export function PortalFinance() {
   const {
     deals,
-    activeDeal,
     activeDealId,
     isLoading,
     error,
@@ -52,13 +47,29 @@ export function PortalFinance() {
     isOwnerView,
   } = usePortalFinance();
 
+  const switcher =
+    deals.length > 1 ? (
+      <div className="px-5 mt-2">
+        <RelationshipSwitcher
+          deals={deals}
+          leads={[]}
+          activeDealId={activeDealId}
+          onSelectDeal={setActiveDealId}
+          onSelectLead={() => undefined}
+          title="Selecionar transação (financeiro)"
+        />
+      </div>
+    ) : null;
+
   if (isOwnerView) {
-    return <PortalRepassesView title={copy.repassesTitle} />;
+    return <PortalRepassesView title={copy.repassesTitle} headerExtra={switcher} />;
   }
 
   if (isLoading || isChargesLoading) {
     return (
       <PortalPage>
+        <PortalPageHeader title={copy.financeTitle} />
+        {switcher}
         <PortalLoading rows={4} />
       </PortalPage>
     );
@@ -66,86 +77,95 @@ export function PortalFinance() {
 
   if (error && deals.length === 0) {
     return (
-      <PortalPage className="px-5 pt-8">
-        <PortalError onRetry={retry} />
+      <PortalPage>
+        <PortalPageHeader title={copy.financeTitle} />
+        <div className="px-5 pt-4">
+          <PortalError onRetry={retry} />
+        </div>
       </PortalPage>
     );
   }
 
   if (chargesError) {
     return (
-      <PortalPage className="px-5 pt-8">
-        <PortalError
-          title="Não foi possível carregar"
-          description="Erro ao carregar dados financeiros. Tente novamente."
-          onRetry={chargesRefetch}
-        />
+      <PortalPage>
+        <PortalPageHeader title={copy.financeTitle} />
+        {switcher}
+        <div className="px-5 pt-4">
+          <PortalError
+            title="Não foi possível carregar"
+            description="Erro ao carregar dados financeiros. Tente novamente."
+            onRetry={chargesRefetch}
+          />
+        </div>
       </PortalPage>
     );
   }
+
+  const nextDueCta = nextDue ? getPortalPaymentCta(nextDue.enabled_methods) : null;
+  const NextDueIcon = nextDueCta?.Icon;
 
   return (
     <PortalPage>
       <PortalPageHeader title={copy.financeTitle} />
 
-      {deals.length > 1 && (
-        <div className="px-5 mt-2">
-          <RelationshipSwitcher
-            deals={deals}
-            leads={[]}
-            activeDealId={activeDealId}
-            onSelectDeal={setActiveDealId}
-            onSelectLead={() => undefined}
-            title="Selecionar transação (financeiro)"
-          />
-        </div>
-      )}
+      {switcher}
 
       {nextDue ? (
         <section className="px-5 mt-4">
-          <div className="min-w-0 bg-foreground rounded-3xl p-6 shadow-md text-white">
-            <p className="text-label text-muted-foreground/70 font-medium mb-1">Próximo vencimento</p>
+          <div className="min-w-0 bg-foreground rounded-3xl p-6 shadow-md text-background">
+            <p className="text-label text-background/80 font-medium mb-1">
+              {nextDue.status === "PARTIALLY_PAID" ? "Saldo pendente" : "Próximo vencimento"}
+              {nextDue.agency_name ? ` · ${nextDue.agency_name}` : ""}
+            </p>
             <MetricValue
               as="h2"
               value={formatCurrencyBRL(
-                Number.isFinite(nextDue.total_amount) ? nextDue.total_amount : nextDue.amount,
+                nextDue.status === "PARTIALLY_PAID"
+                  ? getPortalRemainingAmount(nextDue)
+                  : Number.isFinite(nextDue.total_amount)
+                    ? nextDue.total_amount
+                    : nextDue.amount,
               )}
               size="hero"
               wrapperClassName="mb-1"
-              className="text-white"
+              className="text-background"
             />
-            <p className="text-sm text-muted-foreground/70 mb-4">
-              {nextDueLabel} —{" "}
-              {formatISODateBR(nextDue.due_date)}
+            <p className="text-sm text-background/80 mb-4">
+              {nextDueLabel} — {formatISODateBR(nextDue.due_date)}
             </p>
 
             {shouldShowChargeBreakdown(nextDue) && (
               <PortalChargeBreakdown charge={nextDue} tone="dark" className="mb-4" />
             )}
 
-            <p className="text-xs text-muted-foreground/70 leading-relaxed">
+            <p className="text-xs text-background/80 leading-relaxed">
               Realize o pagamento conforme as instruções enviadas pela sua imobiliária. O recibo fica disponível aqui assim
               que o pagamento for confirmado.
             </p>
 
-            {nextDue.payment_url && (
-              <div className="mt-5 grid grid-cols-2 gap-3">
+            {nextDue.payment_url && !nextDue.stale_payment_link && nextDue.payment_link_state !== "updating" && nextDue.payment_link_state !== "expired" && nextDueCta && NextDueIcon && (
+              <div className="mt-5 flex flex-wrap items-center gap-3">
                 <Button
-                  onClick={() => openPayment(nextDue.payment_url!)}
-                  className="h-11 rounded-xl bg-status-ok hover:bg-status-ok/90 text-white font-semibold text-sm gap-1.5"
+                  onClick={() => openSafePaymentUrl(nextDue.payment_url!)}
+                  className="h-11 rounded-xl bg-status-ok hover:bg-status-ok/90 text-status-ok-foreground font-semibold text-sm gap-1.5"
                 >
-                  <QrCode className="w-4 h-4" />
-                  Pagar via PIX
+                  <NextDueIcon className="w-4 h-4" aria-hidden="true" />
+                  {nextDueCta.label}
                 </Button>
-                <Button
-                  onClick={() => openPayment(nextDue.payment_url!)}
-                  variant="outline"
-                  className="h-11 rounded-xl bg-white/10 hover:bg-white/15 border border-white/20 text-white font-semibold text-sm gap-1.5"
-                >
-                  <Barcode className="w-4 h-4" />
-                  Ver boleto
-                </Button>
+                {nextDue.payment_expires_at && !nextDue.payment_expires_at.startsWith("0001-") && (
+                  <span className="text-xs text-background/80">
+                    Válido até {formatISODateBR(nextDue.payment_expires_at)}
+                  </span>
+                )}
               </div>
+            )}
+            {(nextDue.stale_payment_link || nextDue.payment_link_state === "updating" || nextDue.payment_link_state === "expired") && (
+              <p className="mt-4 text-xs text-background/90 font-medium">
+                {nextDue.payment_link_state === "expired"
+                  ? "O link de pagamento expirou. Solicite um novo link no cartão da cobrança abaixo."
+                  : "O link de pagamento está em atualização pela imobiliária."}
+              </p>
             )}
           </div>
         </section>
@@ -195,7 +215,7 @@ export function PortalFinance() {
 
       <section className="px-5 mt-6 space-y-4">
         {filteredBills.map((bill) => (
-          <BillCard key={bill.id} bill={bill} />
+          <BillCard key={bill.id} bill={bill} onRefresh={chargesRefetch} />
         ))}
         {filteredBills.length === 0 && (
           <div className="mt-8">

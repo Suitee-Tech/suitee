@@ -88,8 +88,14 @@ export const parseMoneyBR = (value: string): number | null => {
   const hasComma = s.includes(",");
   const cleaned = s.replace(/[^\d,.-]/g, "");
   const normalized = hasComma
-    ? cleaned.replace(/\./g, "").replace(",", ".")
-    : (/^-?\d+\.\d{1,2}$/.test(cleaned) ? cleaned : cleaned.replace(/\./g, ""));
+    ? (cleaned.includes(".") && cleaned.lastIndexOf(".") > cleaned.lastIndexOf(",")
+        ? cleaned.replace(/,/g, "")
+        : cleaned.replace(/\./g, "").replace(",", "."))
+    : (/^-?\d+\.\d+$/.test(cleaned) && (cleaned.match(/\./g)?.length ?? 0) === 1
+        ? (cleaned.split(".")[1].length === 3 && cleaned.split(".")[0].replace("-", "").length <= 3
+            ? cleaned.replace(/\./g, "")
+            : cleaned)
+        : cleaned.replace(/\./g, ""));
   const n = Number.parseFloat(normalized);
   return Number.isFinite(n) ? n : null;
 };
@@ -129,12 +135,16 @@ export const formatDateTimeBR = (date: string | null | undefined): string => {
   return new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'UTC' }).format(d);
 };
 
-/** Data + hora em pt-BR no fuso horário local/navegador para instantes RFC3339 reais. */
+/** Data + hora em pt-BR no fuso civil de Brasília (America/Sao_Paulo) para instantes RFC3339 reais. */
 export const formatTimestampBR = (date: string | null | undefined): string => {
   if (!date) return '';
   const d = new Date(date);
   if (Number.isNaN(d.getTime())) return '';
-  return new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(d);
+  return new Intl.DateTimeFormat('pt-BR', {
+    dateStyle: 'short',
+    timeStyle: 'short',
+    timeZone: 'America/Sao_Paulo',
+  }).format(d);
 };
 
 const pad2 = (n: number): string => String(n).padStart(2, '0');
@@ -292,9 +302,9 @@ export const numberToWordsPTBR = (value: number): string => {
 
 export const currencyToWordsBRL = (value: number): string => {
   if (!Number.isFinite(value)) return '';
-  const abs = Math.abs(value);
-  const reais = Math.trunc(abs);
-  const centavos = Math.round((abs - reais) * 100);
+  const totalCents = Math.round(Math.abs(value) * 100);
+  const reais = Math.floor(totalCents / 100);
+  const centavos = totalCents % 100;
 
   const needsPrepositionDe = reais >= 1_000_000 && reais % 1_000_000 === 0;
   const realWord = reais === 1 ? 'real' : needsPrepositionDe ? 'de reais' : 'reais';

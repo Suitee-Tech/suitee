@@ -3,6 +3,7 @@ import { ChevronsUpDown, Check, Plus } from "lucide-react";
 import { clsx } from "clsx";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "../ui/command";
+import { shortIdentifier } from "../documents/references";
 
 type PropertyOption = {
   id: string;
@@ -131,7 +132,8 @@ export function PropertyPicker({
               )}
               {properties.map((p) => {
                 const title = p.title || "Imóvel";
-                const code = p.displayId || p.id;
+                const rawCode = p.displayId || p.id;
+                const code = p.displayId || shortIdentifier(p.id);
                 const subtitle =
                   p.address?.street || p.address?.neighborhood
                     ? `${p.address?.street || ""}${p.address?.street && p.address?.neighborhood ? ", " : ""}${p.address?.neighborhood || ""}`
@@ -139,7 +141,7 @@ export function PropertyPicker({
                 return (
                   <CommandItem
                     key={p.id}
-                    value={`${title} ${code} ${subtitle}`}
+                    value={`${title} ${rawCode} ${code} ${subtitle}`}
                     onSelect={() => {
                       onChange(p.id);
                       setOpen(false);
@@ -149,7 +151,7 @@ export function PropertyPicker({
                     <Check className={clsx("w-4 h-4 mr-2", value === p.id ? "opacity-100" : "opacity-0")} />
                     <div className="flex flex-col min-w-0">
                       <span className="font-medium truncate">{title}</span>
-                      <span className="text-xs text-muted-foreground truncate">
+                      <span className="text-xs text-muted-foreground truncate" title={rawCode}>
                         ID: {code}
                         {subtitle ? ` • ${subtitle}` : ""}
                       </span>

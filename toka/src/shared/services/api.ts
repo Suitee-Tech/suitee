@@ -62,12 +62,13 @@ export async function fetchPrivateContent(
   url: string,
 ): Promise<{ blob: Blob; contentType: string | null }> {
   const tokenizedUrl = hasQueryAccessToken(url);
+  const sendAuthHeaders = !tokenizedUrl && isPrivateApiUrl(url);
   let response = await fetch(url, {
     credentials: "same-origin",
-    headers: buildPrivateRequestHeaders(tokenizedUrl),
+    headers: buildPrivateRequestHeaders(!sendAuthHeaders),
   });
 
-  if (response.status === 401 && !tokenizedUrl && hasSessionHint()) {
+  if (response.status === 401 && sendAuthHeaders && hasSessionHint()) {
     try {
       await refreshAdminAccessToken();
       response = await fetch(url, {
@@ -271,10 +272,14 @@ export const hasSessionHint = (): boolean => {
 
 export const refreshAdminAccessToken = (
   clientArg?: AxiosInstance,
+  options?: { ignoreTransientDiagnostics?: boolean },
 ): Promise<string> =>
   runSessionRefresh(async () => {
     const poster = clientArg ?? api;
-    const refreshResponse = await poster.post<any>("/auth/refresh", {});
+    const reqConfig: RetryableAxiosRequestConfig = options?.ignoreTransientDiagnostics
+      ? { _ignoreDiagnosticStatuses: [502, 503, 504] }
+      : {};
+    const refreshResponse = await poster.post<any>("/auth/refresh", {}, reqConfig);
     const refreshData = refreshResponse.data?.data || refreshResponse.data;
     const newToken = refreshData?.access_token;
     if (typeof newToken !== "string" || !newToken) {
@@ -286,7 +291,7 @@ export const refreshAdminAccessToken = (
 
 const isPublicAuthNoBearerEndpoint = (url: string | undefined): boolean => {
   const u = String(url ?? "");
-  return /\/auth\/(login|portal\/login|register|refresh|portal\/refresh|otp|portal\/otp|portal\/activation|forgot-password|reset-password|2fa\/(verify|email-code|setup\/)|email\/verify|invitations\/(public|verify))\b/i.test(u);
+  return /\/auth\/(login|portal\/login|register|refresh|portal\/refresh|otp|portal\/otp|portal\/activation|forgot-password|reset-password|2fa\/(verify|email-code|setup\/(totp|email)\/(init|confirm|request))|email\/verify|invitations\/(public|verify))\b/i.test(u);
 };
 
 const isAuthEndpoint = (url: string | undefined): boolean => {

@@ -20,8 +20,45 @@ func NewChargePostgresRepository(db *database.PostgresDB) charge.RepositoryInter
 	return &chargePostgresRepository{db: db}
 }
 
+func normalizeChargePhysCols(c *charge.Charge) (version int64, gwID, settlementStatus, expectedSettDate string, settAt any, paymentLinkState, attemptID string, leaseUntil any, linkRev int, pspSession, pspPI, pspOrder, pspCharge string) {
+	version = c.Version
+	if version < 1 {
+		version = 1
+	}
+	gwID = strings.TrimSpace(c.GatewayConfigID)
+	settlementStatus = strings.TrimSpace(c.SettlementStatus)
+	if settlementStatus == "" {
+		settlementStatus = "not_applicable"
+	}
+	if c.ExpectedSettlementDate != nil && !c.ExpectedSettlementDate.IsZero() {
+		expectedSettDate = c.ExpectedSettlementDate.UTC().Format("2006-01-02")
+	}
+	if c.SettledAt != nil && !c.SettledAt.IsZero() {
+		settAt = c.SettledAt.UTC()
+	}
+	paymentLinkState = strings.TrimSpace(c.PaymentLinkState)
+	if paymentLinkState == "" {
+		paymentLinkState = "none"
+	}
+	attemptID = strings.TrimSpace(c.PaymentLinkAttemptID)
+	if c.PaymentLinkLeaseUntil != nil && !c.PaymentLinkLeaseUntil.IsZero() {
+		leaseUntil = c.PaymentLinkLeaseUntil.UTC()
+	}
+	linkRev = c.PaymentLinkRevision
+	pspSession = strings.TrimSpace(c.PSPSessionID)
+	pspPI = strings.TrimSpace(c.PSPPaymentIntentID)
+	pspOrder = strings.TrimSpace(c.PSPOrderID)
+	pspCharge = strings.TrimSpace(c.PSPChargeID)
+	return
+}
+
 func (r *chargePostgresRepository) Create(ctx context.Context, c *charge.Charge) error {
 	c.CreatedAt = time.Now()
+	if c.Version < 1 {
+		c.Version = 1
+	}
+	version, gwID, settlementStatus, expectedSettDate, settAt, linkState, attemptID, leaseUntil, linkRev, pspSession, pspPI, pspOrder, pspCharge := normalizeChargePhysCols(c)
+	c.Version = version
 	metadata, err := json.Marshal(c)
 	if err != nil {
 		return fmt.Errorf("encode charge metadata: %w", err)
@@ -32,12 +69,33 @@ func (r *chargePostgresRepository) Create(ctx context.Context, c *charge.Charge)
 	// single row. RETURNING is split so we can distinguish "inserted" from
 	// "skipped" via the absence of a returned created_at.
 	if c.SourceEventID != "" {
-		query := `INSERT INTO financial.charges (id, tenant_id, metadata) VALUES ($1, $2, $3)
+		query := `INSERT INTO financial.charges (
+			id, tenant_id, metadata,
+			is_sandbox, gateway_config_id, settlement_status, expected_settlement_date, settled_at,
+			gateway_fee_cents, anticipation_fee_cents, chargeback_fee_cents, gateway_net_cents,
+			stale_payment_link, version, payment_link_state, payment_link_attempt_id,
+			payment_link_lease_until, payment_link_revision,
+			psp_session_id, psp_payment_intent_id, psp_order_id, psp_charge_id
+		) VALUES (
+			$1, $2, $3,
+			$4, NULLIF($5, '')::uuid, $6, NULLIF($7, '')::date, $8,
+			$9, $10, $11, $12,
+			$13, $14, $15, NULLIF($16, ''),
+			$17, $18,
+			NULLIF($19, ''), NULLIF($20, ''), NULLIF($21, ''), NULLIF($22, '')
+		)
 		          ON CONFLICT (tenant_id, ((metadata->>'source_event_id')))
 		          WHERE deleted_at IS NULL AND (metadata->>'source_event_id') IS NOT NULL
 		          DO NOTHING
 		          RETURNING created_at`
-		row := r.db.QueryRow(ctx, query, c.ID, c.TenantID, string(metadata))
+		row := r.db.QueryRow(ctx, query,
+			c.ID, c.TenantID, string(metadata),
+			c.IsSandbox, gwID, settlementStatus, expectedSettDate, settAt,
+			c.GatewayFeeCents, c.AnticipationFeeCents, c.ChargebackFeeCents, c.GatewayNetCents,
+			c.StalePaymentLink, version, linkState, attemptID,
+			leaseUntil, linkRev,
+			pspSession, pspPI, pspOrder, pspCharge,
+		)
 		if err := row.Scan(&c.CreatedAt); err != nil {
 			if database.IsNoRows(err) {
 				return charge.ErrChargeAlreadyExists
@@ -46,8 +104,29 @@ func (r *chargePostgresRepository) Create(ctx context.Context, c *charge.Charge)
 		}
 		return nil
 	}
-	query := `INSERT INTO financial.charges (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
-	return r.db.QueryRow(ctx, query, c.ID, c.TenantID, string(metadata)).Scan(&c.CreatedAt)
+	query := `INSERT INTO financial.charges (
+		id, tenant_id, metadata,
+		is_sandbox, gateway_config_id, settlement_status, expected_settlement_date, settled_at,
+		gateway_fee_cents, anticipation_fee_cents, chargeback_fee_cents, gateway_net_cents,
+		stale_payment_link, version, payment_link_state, payment_link_attempt_id,
+		payment_link_lease_until, payment_link_revision,
+		psp_session_id, psp_payment_intent_id, psp_order_id, psp_charge_id
+	) VALUES (
+		$1, $2, $3,
+		$4, NULLIF($5, '')::uuid, $6, NULLIF($7, '')::date, $8,
+		$9, $10, $11, $12,
+		$13, $14, $15, NULLIF($16, ''),
+		$17, $18,
+		NULLIF($19, ''), NULLIF($20, ''), NULLIF($21, ''), NULLIF($22, '')
+	) RETURNING created_at`
+	return r.db.QueryRow(ctx, query,
+		c.ID, c.TenantID, string(metadata),
+		c.IsSandbox, gwID, settlementStatus, expectedSettDate, settAt,
+		c.GatewayFeeCents, c.AnticipationFeeCents, c.ChargebackFeeCents, c.GatewayNetCents,
+		c.StalePaymentLink, version, linkState, attemptID,
+		leaseUntil, linkRev,
+		pspSession, pspPI, pspOrder, pspCharge,
+	).Scan(&c.CreatedAt)
 }
 
 func (r *chargePostgresRepository) GetByID(ctx context.Context, tenantID, id string) (*charge.Charge, error) {
@@ -129,21 +208,48 @@ func (r *chargePostgresRepository) GetTenantByChargeID(ctx context.Context, char
 
 func (r *chargePostgresRepository) Update(ctx context.Context, c *charge.Charge) error {
 	c.UpdatedAt = time.Now()
+	_, gwID, settlementStatus, expectedSettDate, settAt, linkState, attemptID, leaseUntil, linkRev, pspSession, pspPI, pspOrder, pspCharge := normalizeChargePhysCols(c)
 	metadata, err := json.Marshal(c)
 	if err != nil {
 		return fmt.Errorf("encode charge metadata: %w", err)
 	}
-	result, err := r.db.Exec(ctx, "UPDATE financial.charges SET metadata = $1 WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), c.ID, c.TenantID)
+	var newVersion int64
+	err = r.db.QueryRow(ctx, `UPDATE financial.charges
+		SET metadata = jsonb_set($1::jsonb, '{version}', to_jsonb(version + 1), true),
+		    gateway_config_id = NULLIF($4, '')::uuid,
+		    settlement_status = $5,
+		    expected_settlement_date = NULLIF($6, '')::date,
+		    settled_at = $7,
+		    gateway_fee_cents = $8,
+		    anticipation_fee_cents = $9,
+		    chargeback_fee_cents = $10,
+		    gateway_net_cents = $11,
+		    stale_payment_link = $12,
+		    version = version + 1,
+		    payment_link_state = $13,
+		    payment_link_attempt_id = NULLIF($14, ''),
+		    payment_link_lease_until = $15,
+		    payment_link_revision = $16,
+		    psp_session_id = NULLIF($17, ''),
+		    psp_payment_intent_id = NULLIF($18, ''),
+		    psp_order_id = NULLIF($19, ''),
+		    psp_charge_id = NULLIF($20, ''),
+		    updated_at = NOW()
+		WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL
+		RETURNING version`,
+		string(metadata), c.ID, c.TenantID,
+		gwID, settlementStatus, expectedSettDate, settAt,
+		c.GatewayFeeCents, c.AnticipationFeeCents, c.ChargebackFeeCents, c.GatewayNetCents,
+		c.StalePaymentLink, linkState, attemptID, leaseUntil, linkRev,
+		pspSession, pspPI, pspOrder, pspCharge,
+	).Scan(&newVersion)
 	if err != nil {
+		if database.IsNoRows(err) {
+			return charge.ErrNotFound
+		}
 		return err
 	}
-	rows, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if rows == 0 {
-		return charge.ErrNotFound
-	}
+	c.Version = newVersion
 	return nil
 }
 
@@ -153,6 +259,7 @@ func (r *chargePostgresRepository) Update(ctx context.Context, c *charge.Charge)
 // accumulated instead of one JSON document silently replacing the other.
 func (r *chargePostgresRepository) UpdateIfVersion(ctx context.Context, c *charge.Charge, expected time.Time) (bool, error) {
 	c.UpdatedAt = time.Now()
+	_, gwID, settlementStatus, expectedSettDate, settAt, linkState, attemptID, leaseUntil, linkRev, pspSession, pspPI, pspOrder, pspCharge := normalizeChargePhysCols(c)
 	metadata, err := json.Marshal(c)
 	if err != nil {
 		return false, fmt.Errorf("encode charge metadata: %w", err)
@@ -165,23 +272,50 @@ func (r *chargePostgresRepository) UpdateIfVersion(ctx context.Context, c *charg
 	if !expected.IsZero() {
 		expectedStr = expected.UTC().Format(time.RFC3339Nano)
 	}
-	result, err := r.db.Exec(ctx, `UPDATE financial.charges
-		SET metadata = $1
+	var newVersion int64
+	err = r.db.QueryRow(ctx, `UPDATE financial.charges
+		SET metadata = jsonb_set($1::jsonb, '{version}', to_jsonb(version + 1), true),
+		    gateway_config_id = NULLIF($6, '')::uuid,
+		    settlement_status = $7,
+		    expected_settlement_date = NULLIF($8, '')::date,
+		    settled_at = $9,
+		    gateway_fee_cents = $10,
+		    anticipation_fee_cents = $11,
+		    chargeback_fee_cents = $12,
+		    gateway_net_cents = $13,
+		    stale_payment_link = $14,
+		    version = version + 1,
+		    payment_link_state = $15,
+		    payment_link_attempt_id = NULLIF($16, ''),
+		    payment_link_lease_until = $17,
+		    payment_link_revision = $18,
+		    psp_session_id = NULLIF($19, ''),
+		    psp_payment_intent_id = NULLIF($20, ''),
+		    psp_order_id = NULLIF($21, ''),
+		    psp_charge_id = NULLIF($22, ''),
+		    updated_at = NOW()
 		WHERE id = $2
 		  AND tenant_id = $3
 		  AND deleted_at IS NULL
 		  AND (
 			NULLIF(metadata->>'updated_at', '')::timestamptz = NULLIF($4, '')::timestamptz
 			OR ($5 AND NOT (metadata ? 'updated_at'))
-		  )`, string(metadata), c.ID, c.TenantID, expectedStr, expected.IsZero())
+		  )
+		RETURNING version`,
+		string(metadata), c.ID, c.TenantID, expectedStr, expected.IsZero(),
+		gwID, settlementStatus, expectedSettDate, settAt,
+		c.GatewayFeeCents, c.AnticipationFeeCents, c.ChargebackFeeCents, c.GatewayNetCents,
+		c.StalePaymentLink, linkState, attemptID, leaseUntil, linkRev,
+		pspSession, pspPI, pspOrder, pspCharge,
+	).Scan(&newVersion)
 	if err != nil {
+		if database.IsNoRows(err) {
+			return false, nil
+		}
 		return false, err
 	}
-	rows, err := result.RowsAffected()
-	if err != nil {
-		return false, err
-	}
-	return rows == 1, nil
+	c.Version = newVersion
+	return true, nil
 }
 
 func (r *chargePostgresRepository) List(ctx context.Context, tenantID, contractID, status, referenceMonth string, limit, offset int64) ([]*charge.Charge, int64, error) {
@@ -192,7 +326,7 @@ func (r *chargePostgresRepository) List(ctx context.Context, tenantID, contractI
 		offset = 0
 	}
 
-	where := []string{"tenant_id = $1", "deleted_at IS NULL"}
+	where := []string{"tenant_id = $1", "deleted_at IS NULL", "is_sandbox = false"}
 	args := []any{tenantID}
 	argN := 2
 
@@ -256,7 +390,7 @@ func (r *chargePostgresRepository) ListByPartyIDs(ctx context.Context, tenantID 
 		offset = 0
 	}
 
-	where := []string{"tenant_id = $1", "deleted_at IS NULL", "(metadata->>'tenant_party_id') = ANY($2)"}
+	where := []string{"tenant_id = $1", "deleted_at IS NULL", "is_sandbox = false", "(metadata->>'tenant_party_id') = ANY($2)"}
 	args := []any{tenantID, partyIDs}
 	argN := 3
 
@@ -332,7 +466,8 @@ func (r *chargePostgresRepository) ListByLeadIDs(ctx context.Context, tenantID s
 	where := []string{
 		"tenant_id = $1",
 		"deleted_at IS NULL",
-		"((metadata->>'lead_id') = ANY($2) OR (metadata->>'owner_id') = ANY($2))",
+		"is_sandbox = false",
+		"((metadata->>'lead_id') = ANY($2) OR (metadata->>'tenant_party_id') = ANY($2) OR (metadata->>'owner_id') = ANY($2))",
 	}
 	args := []any{tenantID, leadIDs}
 	argN := 3
@@ -394,7 +529,7 @@ func (r *chargePostgresRepository) Search(ctx context.Context, tenantID string, 
 		offset = 0
 	}
 
-	where := []string{"tenant_id = $1", "deleted_at IS NULL"}
+	where := []string{"tenant_id = $1", "deleted_at IS NULL", "is_sandbox = false"}
 	args := []any{tenantID}
 	argN := 2
 
@@ -554,6 +689,7 @@ func (r *chargePostgresRepository) ListOverdue(ctx context.Context, tenantID str
 		FROM financial.charges
 		WHERE tenant_id = $1
 		  AND deleted_at IS NULL
+		  AND is_sandbox = false
 		  AND (
 		    (metadata->>'status') = 'OVERDUE'
 		    OR ((metadata->>'status') IN ('PENDING','PARTIALLY_PAID') AND `+chargeDueOverdueSQL("metadata->>'due_date'", "$2")+`)
@@ -587,14 +723,23 @@ func (r *chargePostgresRepository) BulkUpdateStatus(ctx context.Context, tenantI
 	if len(ids) == 0 {
 		return nil
 	}
+	nowUTC := time.Now().UTC().Format(time.RFC3339Nano)
 	_, err := r.db.Exec(ctx, `
 		UPDATE financial.charges
-		SET metadata = jsonb_set(metadata, '{status}', to_jsonb($1::text), true),
+		SET metadata = jsonb_set(
+		        jsonb_set(
+		            jsonb_set(metadata, '{status}', to_jsonb($1::text), true),
+		            '{updated_at}', to_jsonb($4::text), true
+		        ),
+		        '{version}', to_jsonb(version + 1), true
+		    ),
+		    version = version + 1,
 		    updated_at = NOW()
 		WHERE tenant_id = $2
 		  AND deleted_at IS NULL
+		  AND is_sandbox = false
 		  AND id::text = ANY($3)
-	`, string(status), tenantID, ids)
+	`, string(status), tenantID, ids, nowUTC)
 	return err
 }
 
@@ -639,6 +784,7 @@ func (r *chargePostgresRepository) ListPendingPastDue(ctx context.Context, tenan
 		FROM financial.charges
 		WHERE tenant_id = $1
 		  AND deleted_at IS NULL
+		  AND is_sandbox = false
 		  AND (metadata->>'status') IN ('PENDING', 'PARTIALLY_PAID')
 		  AND `+chargeDueOverdueSQL("metadata->>'due_date'", "$2")+`
 		ORDER BY (metadata->>'due_date')::timestamptz ASC
@@ -671,6 +817,7 @@ func (r *chargePostgresRepository) ListDistinctTenantIDs(ctx context.Context) ([
 		SELECT DISTINCT tenant_id::text
 		FROM financial.charges
 		WHERE deleted_at IS NULL
+		  AND is_sandbox = false
 	`)
 	if err != nil {
 		return nil, err
@@ -758,6 +905,7 @@ func (r *chargePostgresRepository) ListByDealAndCustomer(ctx context.Context, te
 		SELECT metadata
 		FROM financial.charges
 		WHERE deleted_at IS NULL
+		  AND is_sandbox = false
 		  AND tenant_id = $2
 		  AND ((metadata->>'contract_id') = ANY($1) OR (metadata->>'deal_id') = ANY($1))
 		  AND %s
@@ -808,13 +956,14 @@ func (r *chargePostgresRepository) AgingReport(ctx context.Context, tenantID str
 				-- Saldo LÍQUIDO: o aging somava o total cheio e ignorava o que já foi
 				-- pago, inflando a faixa de quem pagou parcialmente (G31 do plano de
 				-- inadimplência).
-				GREATEST(0, COALESCE((metadata->>'total_amount')::numeric, 0)
-					- COALESCE((metadata->>'paid_amount')::numeric, 0)) AS amount
+				GREATEST(0, COALESCE(NULLIF(metadata->>'total_amount', '')::numeric, NULLIF(metadata->>'amount', '')::numeric, 0)
+					- (`+chargePaidAmountCentsSQL("financial.charges")+`::numeric / 100.0)) AS amount
 			FROM financial.charges
 			WHERE tenant_id = $1
 			  AND deleted_at IS NULL
-			  AND (metadata->>'status') IN ('OVERDUE','PENDING','PARTIALLY_PAID')
-			  AND `+chargeDueOverdueSQL("metadata->>'due_date'", "$2")+`
+			  AND is_sandbox = false
+			  AND `+canonicalFinancialStatusSQL("financial.charges")+` IN ('OVERDUE','PENDING','PARTIALLY_PAID')
+			  AND `+chargeDueOverdueSQL("NULLIF(metadata->>'due_date', '')", "$2")+`
 		)
 		SELECT
 			CASE
@@ -868,14 +1017,15 @@ func (r *chargePostgresRepository) GetDelinquencyStats(ctx context.Context, tena
 		WITH overdue AS (
 			SELECT
 				-- Saldo líquido do que já foi pago (G31).
-				GREATEST(0, COALESCE((metadata->>'total_amount')::numeric, 0)
-					- COALESCE((metadata->>'paid_amount')::numeric, 0)) AS amount,
-				`+chargeOverdueDaysSQL("metadata->>'due_date'", "$2")+`::float8 AS days
+				GREATEST(0, COALESCE(NULLIF(metadata->>'total_amount', '')::numeric, NULLIF(metadata->>'amount', '')::numeric, 0)
+					- (`+chargePaidAmountCentsSQL("financial.charges")+`::numeric / 100.0)) AS amount,
+				`+chargeOverdueDaysSQL("NULLIF(metadata->>'due_date', '')", "$2")+`::float8 AS days
 			FROM financial.charges
 			WHERE tenant_id = $1
 			  AND deleted_at IS NULL
-			  AND (metadata->>'status') IN ('OVERDUE','PENDING','PARTIALLY_PAID')
-			  AND `+chargeDueOverdueSQL("metadata->>'due_date'", "$2")+`
+			  AND is_sandbox = false
+			  AND `+canonicalFinancialStatusSQL("financial.charges")+` IN ('OVERDUE','PENDING','PARTIALLY_PAID')
+			  AND `+chargeDueOverdueSQL("NULLIF(metadata->>'due_date', '')", "$2")+`
 		)
 		SELECT
 			COUNT(1)::int AS total_overdue,

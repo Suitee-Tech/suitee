@@ -5,10 +5,12 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'react-router';
 import { Loader2, CheckCircle2, Wallet, Filter } from 'lucide-react';
 import { toast } from 'sonner';
+import { PageState, PageStateSkeleton } from '../ui/page-state';
 import { Card } from '../ui/card';
 import { Button } from '../ui/button';
 import { PayoutMarkPaidModal } from '../components/PayoutMarkPaidModal';
 import { formatMoneyBR, formatISODateBR } from '../utils/format';
+import { notifyApiError } from '../services/errorToast';
 import {
   payoutOrderService,
   type PayoutOrder,
@@ -21,8 +23,8 @@ import { readInitialPayoutStatus } from '../lib/payoutOrderContext';
 import { Can } from '../../lib/permissions/Can';
 
 const STATUS_LABEL: Record<PayoutStatus | string, string> = {
-  DRAFT: 'Rascunho',
-  PENDING_REVIEW: 'Aguardando aprovação',
+  DRAFT: 'Aguardando cobertura',
+  PENDING_REVIEW: 'Aguardando revisão',
   APPROVED: 'Aprovado',
   PAID: 'Pago',
   FAILED: 'Falhou',
@@ -40,9 +42,11 @@ const STATUS_TONE: Record<string, string> = {
 
 const FILTERS: Array<{ value: PayoutStatus | ''; label: string }> = [
   { value: '', label: 'Todos' },
-  { value: 'PENDING_REVIEW', label: 'Aguardando aprovação' },
+  { value: 'DRAFT', label: 'Aguardando cobertura' },
+  { value: 'PENDING_REVIEW', label: 'Aguardando revisão' },
   { value: 'APPROVED', label: 'Aprovados' },
   { value: 'PAID', label: 'Pagos' },
+  { value: 'FAILED', label: 'Falhou' },
   { value: 'CANCELLED', label: 'Cancelados' },
 ];
 
@@ -73,7 +77,7 @@ export default function Payouts() {
       await refresh();
     } catch (err) {
       console.error(err);
-      toast.error('Erro ao aprovar a ordem de pagamento.');
+      notifyApiError(err, { context: 'Aprovar ordem de pagamento' });
       await refresh();
     } finally {
       setBusyId(null);
@@ -121,11 +125,25 @@ export default function Payouts() {
     [items],
   );
 
-  if (read.error) return <FinanceLoadError message={read.error} onRetry={refresh} />;
-  if (loading) return <p role="status">Carregando ordens de pagamento…</p>;
+  if (read.error) {
+    return (
+      <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-6">
+        <FinanceAreaNav />
+        <FinanceLoadError message={read.error} onRetry={refresh} />
+      </div>
+    );
+  }
+  if (loading) {
+    return (
+      <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-6">
+        <FinanceAreaNav />
+        <PageState loading skeleton={<PageStateSkeleton rows={4} />}>{null}</PageState>
+      </div>
+    );
+  }
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6">
+    <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-6">
       <FinanceAreaNav />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
@@ -134,7 +152,7 @@ export default function Payouts() {
             Ordens de pagamento — lista
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Pagamentos de comissões, repasses e royalties que liquidam off-platform (PIX, TED).
+            Pagamentos de comissões, repasses e royalties liquidados fora da plataforma (PIX, TED).
           </p>
         </div>
         <PayoutViewSwitcher />

@@ -10,34 +10,35 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/oginoino/toca/pkg/config"
 )
 
 type Charge struct {
-	ID             string     `json:"id"`
-	Description    string     `json:"description"`
-	ReferenceMonth string     `json:"reference_month"`
-	Amount         float64    `json:"amount"`
-	TotalAmount    float64    `json:"total_amount"`
-	DueDate        time.Time  `json:"due_date"`
-	Status         string     `json:"status"`
-	PaymentURL     string     `json:"payment_url,omitempty"`
-	PaidAt         *time.Time `json:"paid_at,omitempty"`
-	// Encargos discriminados da cobrança (G32 do plano de inadimplência).
-	//
-	// A rota interna do toca-financial devolve o JSON do domínio
-	// `charge.Charge` direto (SELECT metadata → unmarshal → response.Success),
-	// então `late_fee`, `interest` e `discount` chegam prontos: não há cálculo
-	// de encargo do lado do toca-deal.
-	LateFee  float64 `json:"late_fee"`
-	Interest float64 `json:"interest"`
-	Discount float64 `json:"discount"`
-	// DaysOverdue NÃO é serializado pela origem hoje: o domínio do
-	// toca-financial expõe apenas o método `Charge.DaysOverdue()`, e método não
-	// entra no JSON. O campo fica aqui para capturar o valor no dia em que a
-	// origem passar a expô-lo; enquanto isso o mapper do portal deriva o atraso
-	// de DueDate + Status com a mesma régua (ver portalChargeDaysOverdue em
-	// toca-deal/internal/services/deal_portal_service.go).
-	DaysOverdue int `json:"days_overdue"`
+	ID                     string     `json:"id"`
+	Description            string     `json:"description"`
+	ReferenceMonth         string     `json:"reference_month"`
+	Amount                 float64    `json:"amount"`
+	TotalAmount            float64    `json:"total_amount"`
+	PaidAmount             *float64   `json:"paid_amount,omitempty"`
+	RemainingAmountCents   int64      `json:"remaining_amount_cents,omitempty"`
+	PaymentSource          string     `json:"payment_source,omitempty"`
+	PaymentProvider        string     `json:"payment_provider,omitempty"`
+	PSPReceiptURL          string     `json:"psp_receipt_url,omitempty"`
+	DueDate                time.Time  `json:"due_date"`
+	Status                 string     `json:"status"`
+	PaymentURL             string     `json:"payment_url,omitempty"`
+	PaymentExpiresAt       *time.Time `json:"payment_expires_at,omitempty"`
+	StalePaymentLink       bool       `json:"stale_payment_link,omitempty"`
+	PaymentLinkState       string     `json:"payment_link_state,omitempty"`
+	EnabledMethods         []string   `json:"enabled_methods,omitempty"`
+	AgencyName             string     `json:"agency_name,omitempty"`
+	LinkReissueRequestedAt *time.Time `json:"link_reissue_requested_at,omitempty"`
+	PaidAt                 *time.Time `json:"paid_at,omitempty"`
+	LateFee                float64    `json:"late_fee"`
+	Interest               float64    `json:"interest"`
+	Discount               float64    `json:"discount"`
+	DaysOverdue            int        `json:"days_overdue"`
 }
 
 // ErrFinancialTenantRequired é devolvido antes de sair da rede quando o chamador
@@ -317,9 +318,18 @@ func (c *FinancialClient) CheckPlatformQuota(ctx context.Context, tenantID, reso
 	return &envelope.Data, nil
 }
 
-// EnsureFeature returns nil when unconfigured, control is disabled, or tenantID holds the feature.
+// EnsureFeature returns nil when unconfigured (non-release), control is disabled, or tenantID holds the feature.
 func (c *FinancialClient) EnsureFeature(ctx context.Context, tenantID, feature string) error {
-	if !c.configured() || strings.TrimSpace(tenantID) == "" {
+	if strings.TrimSpace(tenantID) == "" {
+		if config.IsReleaseEnv(os.Getenv("APP_ENV"), os.Getenv("APP_MODE")) {
+			return ErrFinancialTenantRequired
+		}
+		return nil
+	}
+	if !c.configured() {
+		if config.IsReleaseEnv(os.Getenv("APP_ENV"), os.Getenv("APP_MODE")) {
+			return fmt.Errorf("financial service URL is not configured")
+		}
 		return nil
 	}
 	access, err := c.GetPlatformAccess(ctx, tenantID)
@@ -356,9 +366,18 @@ func (c *FinancialClient) EnsureFeature(ctx context.Context, tenantID, feature s
 	}
 }
 
-// EnsureQuota returns nil when unconfigured, control is disabled, or tenantID is below resource quota.
+// EnsureQuota returns nil when unconfigured (non-release), control is disabled, or tenantID is below resource quota.
 func (c *FinancialClient) EnsureQuota(ctx context.Context, tenantID, resource string) error {
-	if !c.configured() || strings.TrimSpace(tenantID) == "" {
+	if strings.TrimSpace(tenantID) == "" {
+		if config.IsReleaseEnv(os.Getenv("APP_ENV"), os.Getenv("APP_MODE")) {
+			return ErrFinancialTenantRequired
+		}
+		return nil
+	}
+	if !c.configured() {
+		if config.IsReleaseEnv(os.Getenv("APP_ENV"), os.Getenv("APP_MODE")) {
+			return fmt.Errorf("financial service URL is not configured")
+		}
 		return nil
 	}
 	check, err := c.CheckPlatformQuota(ctx, tenantID, resource)

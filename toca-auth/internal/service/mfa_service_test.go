@@ -731,7 +731,10 @@ func TestPortalInviteOTPClient_SetupEmailAndTOTPAndSetInitialPassword(t *testing
 	// Conta que já possui senha não pode usar SetInitialPassword sem senha atual.
 	require.Error(t, pwdSvc.SetInitialPassword(ctx, clientID, stepUpCode, "OutraForte!2"))
 
-	// 4. Cliente também consegue cadastrar aplicativo autenticador (TOTP) usando o acesso do portal.
+	// 4. Cliente também consegue trocar para aplicativo autenticador (TOTP) mediante step-up prévio.
+	_, err = mfaSvc.InitTOTPSetup(ctx, clientID, otpTokens.AccessToken, "")
+	require.ErrorIs(t, err, auth.ErrStepUpRequired)
+	require.NoError(t, mfaSvc.Authorize2FAReconfigure(ctx, clientID, "PortalForte!1", ""))
 	totpInit, err := mfaSvc.InitTOTPSetup(ctx, clientID, otpTokens.AccessToken, "")
 	require.NoError(t, err)
 	code, err := generateTOTPCode(totpInit.Secret, time.Now().Unix()/30)
@@ -983,21 +986,34 @@ func TestMFA_Hardening_MethodAllowlist_SetupCap_AndStepUpLimits(t *testing.T) {
 	_, _, err = mfaSvc.verifyStepUp(ctx, totpOnlyID, "", "000000", false)
 	require.ErrorIs(t, err, auth.ErrTooManyAttempts)
 
-	// 3. ConfirmTOTPSetup invalida pending secret após 5 tentativas erradas.
-	setupOut, err := mfaSvc.InitTOTPSetup(ctx, totpOnlyID, "", "")
+	// 3. Reconfigurar TOTP sem step-up é bloqueado; em conta sem 2FA, ConfirmTOTPSetup invalida pending secret após 5 tentativas erradas.
+	_, err = mfaSvc.InitTOTPSetup(ctx, totpOnlyID, "", "")
+	require.ErrorIs(t, err, auth.ErrStepUpRequired)
+	setupCapID := "acc-setup-cap"
+	require.NoError(t, accRepo.CreateService(ctx, &account.Account{
+		ID:   setupCapID,
+		Type: account.AccountTypeIndividual,
+		Individual: &user.User{
+			ID:       setupCapID,
+			Email:    "setup-cap@example.com",
+			Role:     "admin",
+			IsActive: true,
+		},
+	}))
+	setupOut, err := mfaSvc.InitTOTPSetup(ctx, setupCapID, "", "")
 	require.NoError(t, err)
 	require.NotEmpty(t, setupOut.Secret)
 	for i := 0; i < maxMFAChallengeAttempts-1; i++ {
-		_, err = mfaSvc.ConfirmTOTPSetup(ctx, totpOnlyID, "", "", "000000", "Device")
+		_, err = mfaSvc.ConfirmTOTPSetup(ctx, setupCapID, "", "", "000000", "Device")
 		require.ErrorIs(t, err, auth.ErrInvalidMFACode)
 	}
-	_, err = mfaSvc.ConfirmTOTPSetup(ctx, totpOnlyID, "", "", "000000", "Device")
+	_, err = mfaSvc.ConfirmTOTPSetup(ctx, setupCapID, "", "", "000000", "Device")
 	require.ErrorIs(t, err, auth.ErrTooManyAttempts)
-	rawPending, err := store.Get(ctx, mfaTOTPPendingPrefix+totpOnlyID)
+	rawPending, err := store.Get(ctx, mfaTOTPPendingPrefix+setupCapID)
 	require.True(t, err != nil || strings.TrimSpace(rawPending) == "")
 	validCode, cerr := generateTOTPCode(setupOut.Secret, time.Now().Unix()/30)
 	require.NoError(t, cerr)
-	_, err = mfaSvc.ConfirmTOTPSetup(ctx, totpOnlyID, "", "", validCode, "Device")
+	_, err = mfaSvc.ConfirmTOTPSetup(ctx, setupCapID, "", "", validCode, "Device")
 	require.ErrorIs(t, err, auth.ErrMFAChallengeExpired)
 
 	_ = authSvc

@@ -62,9 +62,10 @@ import {
 import { base64ToFile } from "../utils/docx";
 import { toast } from "sonner";
 import { invoiceService } from "../services/invoice.service";
+import { fetchContractCharges } from "../contracts/queries";
 import { chargeService, type Charge } from "../services/charge.service";
 import type { Invoice } from "../finance/types";
-import { formatISODateBR } from "../utils/format";
+import { formatISODateBR, formatTimestampBR } from "../utils/format";
 import { normalizeChargeStatus } from "../utils/charge";
 import { buildContractPlanRows, summarizeContractPlan, type ContractPlanRow } from "../lib/finance/contractPlan";
 import { EmptyState } from "../ui/EmptyState";
@@ -236,11 +237,14 @@ export function ContractDetails() {
 
   const contractRef = useRef<Contract | null>(null);
   contractRef.current = contract;
+  const contractLoadSeqRef = useRef(0);
 
   const loadContract = useCallback(async (contractId: string) => {
+    const seq = ++contractLoadSeqRef.current;
     try {
       if (!contractRef.current || contractRef.current.id !== contractId) setLoading(true);
       const data = await contractService.getById(contractId);
+      if (seq !== contractLoadSeqRef.current) return;
       setContract(data);
 
       if (canHaveSignedFile(data)) {
@@ -249,11 +253,11 @@ export function ContractDetails() {
         setSignedFileLoading(true);
         try {
           const res = await contractService.getSignedFileUrl(contractId);
-          setSignedFileUrl(res?.url ?? null);
+          if (seq === contractLoadSeqRef.current) setSignedFileUrl(res?.url ?? null);
         } catch {
-          setSignedFileUrl(null);
+          if (seq === contractLoadSeqRef.current) setSignedFileUrl(null);
         } finally {
-          setSignedFileLoading(false);
+          if (seq === contractLoadSeqRef.current) setSignedFileLoading(false);
         }
       } else {
         setSignedFileUrl(null);
@@ -264,41 +268,60 @@ export function ContractDetails() {
         import("../services/deal.service").then(({ dealService }) => {
           dealService
             .getById(data.deal_id as string)
-            .then((res) => setDeal(res.data.data))
+            .then((res) => {
+              if (seq === contractLoadSeqRef.current) setDeal(res.data.data);
+            })
             .catch(console.error);
         });
 
-        invoiceService.list(undefined, data.deal_id as string).then(setInvoices).catch(console.error);
+        invoiceService
+          .list(undefined, data.deal_id as string)
+          .then((list) => {
+            if (seq === contractLoadSeqRef.current) setInvoices(list);
+          })
+          .catch(console.error);
       }
 
       financialPreviewService
         .getByContract(contractId)
-        .then(setFinancialPreview)
-        .catch(() => setFinancialPreview(null));
+        .then((preview) => {
+          if (seq === contractLoadSeqRef.current) setFinancialPreview(preview);
+        })
+        .catch(() => {
+          if (seq === contractLoadSeqRef.current) setFinancialPreview(null);
+        });
       tenantFinancialSettingsService
         .get()
-        .then(setFinancialSettings)
-        .catch(() => setFinancialSettings(null));
+        .then((settings) => {
+          if (seq === contractLoadSeqRef.current) setFinancialSettings(settings);
+        })
+        .catch(() => {
+          if (seq === contractLoadSeqRef.current) setFinancialSettings(null);
+        });
 
-      // Locação é cobrada por `charges` vinculadas ao contrato — não por
-      // invoices do negócio. Sem esta leitura o plano financeiro da locação
-      // aparecia vazio mesmo com cobranças emitidas e pagas.
+      // Locação é cobrada por `charges` vinculadas ao contrato — usa o mesmo
+      // helper da aba Locação para evitar divergência quando `deal_id` não está
+      // preenchido nas cobranças.
       setPlanLoading(true);
-      chargeService
-        .getAll(data.deal_id ? { deal_id: data.deal_id, limit: 200 } : { contract_id: contractId, limit: 200 })
-        .then((res) => setCharges(((res as { data?: Charge[] })?.data ?? []) as Charge[]))
+      fetchContractCharges(contractId, data.deal_id)
+        .then((list) => {
+          if (seq === contractLoadSeqRef.current) setCharges(list);
+        })
         .catch((error) => {
           console.error("Falha ao carregar as cobranças do contrato", error);
-          setCharges([]);
+          if (seq === contractLoadSeqRef.current) setCharges([]);
         })
-        .finally(() => setPlanLoading(false));
+        .finally(() => {
+          if (seq === contractLoadSeqRef.current) setPlanLoading(false);
+        });
 
-      await refreshContractDocuments(contractId);
+      if (seq === contractLoadSeqRef.current) await refreshContractDocuments(contractId);
     } catch (error) {
+      if (seq !== contractLoadSeqRef.current) return;
       console.error("Failed to load contract", error);
       toast.error("Erro ao carregar contrato");
     } finally {
-      setLoading(false);
+      if (seq === contractLoadSeqRef.current) setLoading(false);
     }
   }, [refreshContractDocuments]);
 
@@ -362,15 +385,16 @@ export function ContractDetails() {
     };
   }, [contractId, contractStatus, loadContract]);
 
+  const distratoStatus = contract?.termination?.distrato_status;
   useEffect(() => {
-    if (!contract || contract.status !== ContractStatus.TERMINATED || contract.termination?.distrato_status !== "PENDING") {
+    if (!contractId || contractStatus !== ContractStatus.TERMINATED || distratoStatus !== "PENDING") {
       return;
     }
     const interval = window.setInterval(() => {
-      void loadContract(contract.id);
+      void loadContract(contractId);
     }, 15000);
     return () => window.clearInterval(interval);
-  }, [contract, loadContract]);
+  }, [contractId, contractStatus, distratoStatus, loadContract]);
 
   const invalidateDocumentsQueries = async () => {
     await queryClient.invalidateQueries({ queryKey: ["documents", tenantId ?? "no-tenant"] });
@@ -799,7 +823,7 @@ export function ContractDetails() {
         </Breadcrumb>
         <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
           <div className="flex items-start gap-4">
-            <Button variant="outline" size="icon" onClick={() => navigate(-1)} className="mt-1">
+            <Button variant="outline" size="icon" onClick={() => navigate(-1)} className="mt-1" aria-label="Voltar">
               <ArrowLeft className="w-5 h-5" />
             </Button>
             <div>
@@ -817,7 +841,7 @@ export function ContractDetails() {
               </div>
               <p className="text-muted-foreground text-sm flex items-center gap-2 flex-wrap">
                 <Calendar className="w-4 h-4" />
-                Criado em {formatISODateBR(contract.created_at)}
+                Criado em {formatTimestampBR(contract.created_at) || formatISODateBR(contract.created_at)}
                 {contract.amends_contract_id && (
                   <>
                     {" · "}

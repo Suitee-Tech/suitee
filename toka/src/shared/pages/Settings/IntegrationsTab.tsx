@@ -24,7 +24,8 @@ import { PORTAL_DEFINITIONS, type Integration } from "./_constants";
 import { PortalConfigModal } from "./PortalConfigModal";
 import { notifyApiError } from "../../services/errorToast";
 import { WhatsAppSessionCard } from "./WhatsAppSessionCard";
-import { paymentGatewayService, type GatewayStatus } from "../../services/paymentGateway.service";
+import { Badge as StatusBadge } from "../../ui/badge";
+import { paymentGatewayService, type TenantGatewayConfig } from "../../services/paymentGateway.service";
 import { signatureService, type SignatureConfigDTO } from "../../services/signature.service";
 import { PremiumFeatureBadge } from "../../components/subscription/PremiumFeatureBadge";
 import { CrossSellBanner } from "../../components/subscription/CrossSellBanner";
@@ -33,47 +34,49 @@ import { usePermissionsContext } from "../../context/PermissionsContext";
 
 // ── Card do Gateway de Pagamento ───────────────────────────────────────────
 
-const PROVIDER_COLORS: Record<string, string> = {
-  asaas: "bg-blue-100 text-blue-700",
-  stripe: "bg-violet-100 text-violet-700",
-  abacatepay: "bg-green-100 text-green-700",
-  generic: "bg-orange-100 text-orange-700",
-  sandbox: "bg-yellow-100 text-yellow-700",
-  none: "bg-muted text-muted-foreground",
-};
-
 function PaymentGatewayCard() {
   const navigate = useNavigate();
   const { can } = usePermissionsContext();
-  const canReadGateway = can("finance:write");
-  const [status, setStatus] = useState<GatewayStatus | null>(null);
+  const canReadGateway = can("finance:read") || can("finance:manage_gateway");
+  const [configs, setConfigs] = useState<TenantGatewayConfig[]>([]);
+  const [catalogNames, setCatalogNames] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(canReadGateway);
 
   useEffect(() => {
     if (!canReadGateway) {
-      setStatus(null);
+      setConfigs([]);
       setLoading(false);
       return;
     }
     setLoading(true);
     paymentGatewayService
-      .getStatus()
-      .then(setStatus)
-      .catch(() => setStatus(null))
+      .listGateways()
+      .then((res) => {
+        setConfigs(res?.configs ?? []);
+        const names: Record<string, string> = {};
+        for (const item of res?.catalog ?? []) {
+          names[item.provider] = item.display_name;
+        }
+        setCatalogNames(names);
+      })
+      .catch(() => setConfigs([]))
       .finally(() => setLoading(false));
   }, [canReadGateway]);
 
-  // Oculta o card quando não há permissão financeira ou enquanto não está configurado no servidor.
-  if (!canReadGateway || loading || !status?.configured) {
+  // Oculta o card quando não há permissão financeira ou enquanto não há gateway configurado.
+  if (!canReadGateway || loading || configs.length === 0) {
     return null;
   }
 
-  const provider = status.provider ?? "none";
+  const activeProd = configs.find((c) => c.environment === "production" && c.is_default);
+  const activeSandbox = configs.find((c) => c.environment === "sandbox" && c.is_default);
+  const primary = activeProd ?? activeSandbox ?? configs[0];
+  const displayName = catalogNames[primary.provider] ?? primary.provider;
 
   return (
     <SectionCard
       title="Gateway de Pagamento"
-      subtitle="Recebimento automático integrado ao fluxo financeiro da plataforma"
+      subtitle="Recebimento automático configurado por imobiliária"
     >
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div className="flex items-start gap-3">
@@ -82,34 +85,26 @@ function PaymentGatewayCard() {
           </div>
           <div>
             <div className="flex items-center gap-2 flex-wrap">
-              <span
-                className={clsx(
-                  "inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold",
-                  PROVIDER_COLORS[provider] ?? PROVIDER_COLORS.none,
-                )}
-              >
-                {provider.charAt(0).toUpperCase() + provider.slice(1)}
-              </span>
-              {status.sandbox_mode && (
-                <span className="px-2 py-0.5 rounded bg-yellow-100 text-yellow-800 text-xs font-medium">
-                  SANDBOX
-                </span>
+              <StatusBadge variant="info">{displayName}</StatusBadge>
+              <StatusBadge variant={primary.environment === "production" ? "success" : "warning"}>
+                {primary.environment === "production" ? "PRODUÇÃO" : "SANDBOX"}
+              </StatusBadge>
+              {primary.has_webhook_secret && (
+                <StatusBadge variant="success">HMAC configurado</StatusBadge>
               )}
-              {status.signature_verification && (
-                <span className="px-2 py-0.5 rounded bg-green-100 text-green-800 text-xs font-medium">
-                  HMAC ✓
-                </span>
+              {configs.length > 1 && (
+                <StatusBadge variant="neutral">+{configs.length - 1} config.</StatusBadge>
               )}
             </div>
-            {status.webhook_url && (
-              <p className="text-xs text-muted-foreground mt-1">
-                Webhooks: {status.webhook_url}
+            {primary.webhook_url && (
+              <p className="text-xs text-muted-foreground mt-1 font-mono break-all">
+                Webhooks: {primary.webhook_url}
               </p>
             )}
-            {status.last_webhook_at && (
+            {primary.last_webhook_at && (
               <p className="text-xs text-muted-foreground mt-0.5">
                 Último webhook:{" "}
-                {new Date(status.last_webhook_at).toLocaleString("pt-BR", {
+                {new Date(primary.last_webhook_at).toLocaleString("pt-BR", {
                   day: "2-digit",
                   month: "2-digit",
                   hour: "2-digit",
@@ -119,12 +114,12 @@ function PaymentGatewayCard() {
                 <span
                   className={clsx(
                     "font-medium",
-                    status.last_webhook_status === "processed"
-                      ? "text-status-success"
+                    primary.last_webhook_status === "processed"
+                      ? "text-status-ok"
                       : "text-status-critical",
                   )}
                 >
-                  {status.last_webhook_status}
+                  {primary.last_webhook_status}
                 </span>
               </p>
             )}

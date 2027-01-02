@@ -308,6 +308,7 @@ func skipPlanAccess(path string) bool {
 		"/api/v1/lgpd",
 		"/api/v1/platform-subscription",
 		"/api/v1/client-portal",
+		"/api/v1/public/sandbox-checkout",
 		"/api/v1/notifications",
 		"/api/v1/channels",
 		"/api/v1/sites/portal",

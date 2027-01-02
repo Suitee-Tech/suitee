@@ -362,9 +362,27 @@ function chargeComponents(charges: Charge[]): RentalChargeComponent[] {
   });
 }
 
+const CLOSED_CHARGE_STATUSES = new Set([
+  "CANCELLED",
+  "CANCELADA",
+  "CANCELADO",
+  "REVERSED",
+  "REVERSADA",
+  "REVERTIDA",
+  "REVERTIDO",
+  "ESTORNADA",
+  "ESTORNADO",
+]);
+
 function rentalBreakdownOf(items: Lancamento[]): EconomicOperationBreakdown {
-  const charges = items.filter((item) => item.kind === "charge").map((item) => item.source as Charge);
-  const transfers = items.filter((item) => item.kind === "transfer").map((item) => item.source as OwnerTransfer);
+  const charges = items
+    .filter((item) => item.kind === "charge")
+    .map((item) => item.source as Charge)
+    .filter((charge) => !CLOSED_CHARGE_STATUSES.has(String(charge.status ?? "").toUpperCase()));
+  const transfers = items
+    .filter((item) => item.kind === "transfer")
+    .map((item) => item.source as OwnerTransfer)
+    .filter((transfer) => String(transfer.status ?? "").toUpperCase() !== "CANCELLED");
   const transactions = items.filter((item) => item.kind === "transaction");
   const commissions = items.filter((item) => item.kind === "commission");
   const components: RentalChargeComponent[] = [
@@ -692,6 +710,8 @@ const isSaida = (l: Lancamento): boolean => {
   return false;
 };
 
+const CLOSED_STATUSES = new Set<LancamentoStatus>(["cancelado", "revertido"]);
+
 // groupByMonth agrega os lançamentos por competência (mês) — visão mensal
 // resumida: entradas (aluguel/caixa recebido) × saídas (comissão/repasse/etc.)
 // e o saldo do mês, com o que ainda está em aberto.
@@ -721,18 +741,28 @@ export function groupByMonth(lancamentos: Lancamento[]): MonthlyBucket[] {
     let pagar = 0;
     let vencidos = 0;
     for (const l of items) {
-      const value = l.net_amount ?? l.amount ?? 0;
+      if (CLOSED_STATUSES.has(l.status)) continue;
       const openish = OPEN_STATUSES.has(l.status);
-      byKind[l.kind] += value;
-      if (openish) open[l.kind] += value;
+      const nominalValue =
+        l.kind === "charge"
+          ? l.status === "parcial"
+            ? (l.kind_data.paid_amount ?? 0)
+            : (l.amount ?? 0)
+          : (l.net_amount ?? l.amount ?? 0);
+      const openValue =
+        l.kind === "charge"
+          ? Math.max(0, (l.amount || 0) - (l.kind_data.paid_amount ?? 0))
+          : (l.net_amount ?? l.amount ?? 0);
+      byKind[l.kind] += nominalValue;
+      if (openish) open[l.kind] += openValue;
       if (isSaida(l)) {
-        saida += value;
-        if (openish) pagar += value;
+        saida += nominalValue;
+        if (openish) pagar += openValue;
       } else {
-        entrada += value;
-        if (openish) receber += value;
+        entrada += nominalValue;
+        if (openish) receber += openValue;
       }
-      if (l.status === "vencido") vencidos += value;
+      if (l.status === "vencido") vencidos += openValue;
     }
     return {
       month,

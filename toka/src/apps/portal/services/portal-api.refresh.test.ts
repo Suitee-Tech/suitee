@@ -67,6 +67,8 @@ describe("refreshPortalAccessToken (T-03)", () => {
       "/auth/2fa/email-code",
       "/auth/2fa/setup/totp/init",
       "/auth/2fa/setup/totp/confirm",
+      "/auth/2fa/setup/email/request",
+      "/auth/2fa/setup/email/confirm",
     ];
     for (const url of publicEndpoints) {
       expect(isPortalPublicAuthEndpoint(url)).toBe(true);
@@ -79,12 +81,14 @@ describe("refreshPortalAccessToken (T-03)", () => {
     }
 
     // Rotas autenticadas de gerenciamento 2FA no perfil DEVEM acionar refresh ao receber 401.
-    expect(isPortalPublicAuthEndpoint("/auth/2fa/totp/confirm")).toBe(false);
-    expect(
-      shouldRefreshPortalRequest({
-        error: { response: { status: 401 } },
-        originalRequest: { url: "/auth/2fa/totp/confirm" },
-      }),
-    ).toBe(true);
+    for (const url of ["/auth/2fa/totp/confirm", "/auth/2fa/setup/authorize"]) {
+      expect(isPortalPublicAuthEndpoint(url)).toBe(false);
+      expect(
+        shouldRefreshPortalRequest({
+          error: { response: { status: 401 } },
+          originalRequest: { url },
+        }),
+      ).toBe(true);
+    }
   });
 });

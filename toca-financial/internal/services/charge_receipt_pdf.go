@@ -140,6 +140,25 @@ func RenderChargeReceiptPDF(ctx ChargeReceiptContext) ([]byte, error) {
 	}
 
 	items, rentalSplit := chargeReceiptComposition(c)
+	if ctx.HideAgencySplit && rentalSplit == nil && len(items) > 0 {
+		filtered := make([]chargeReceiptItem, 0, len(items))
+		var hiddenAdmin int64
+		ownerIdx := -1
+		for _, it := range items {
+			if it.SourceID == "admin_fee" {
+				hiddenAdmin += it.AmountCents
+				continue
+			}
+			if it.SourceType == "rental_base" {
+				ownerIdx = len(filtered)
+			}
+			filtered = append(filtered, it)
+		}
+		if hiddenAdmin > 0 && ownerIdx >= 0 {
+			filtered[ownerIdx].AmountCents += hiddenAdmin
+		}
+		items = filtered
+	}
 	if len(items) == 0 {
 		row("Valor da Cobrança", c.Amount.Float(), false)
 	} else {
@@ -181,6 +200,8 @@ func RenderChargeReceiptPDF(ctx ChargeReceiptContext) ([]byte, error) {
 			cents += p.AmountCents
 		}
 		paid = float64(cents) / 100
+	} else if c.Status == charge.StatusPartiallyPaid {
+		paid = 0
 	}
 	if c.Status == charge.StatusPartiallyPaid {
 		row("Total da Cobrança", c.TotalAmount.Float(), false)
@@ -195,6 +216,55 @@ func RenderChargeReceiptPDF(ctx ChargeReceiptContext) ([]byte, error) {
 	pdf.SetTextColor(15, 118, 110)
 	pdf.CellFormat(120, 9, "Total Pago", "", 0, "L", false, 0, "")
 	pdf.CellFormat(0, 9, formatBRL(paid), "", 1, "R", false, 0, "")
+
+	// Origin & verification block (privacy-safe: never prints internal proof URLs or operator notes).
+	var latestPayment *charge.PaymentEntry
+	if len(c.Payments) > 0 {
+		p := c.Payments[len(c.Payments)-1]
+		latestPayment = &p
+	}
+	if latestPayment != nil && (latestPayment.Source != "" || latestPayment.PSPReceiptURL != "" || latestPayment.ProofURL != "" || c.PSPChargeID != "" || c.PSPPaymentIntentID != "") {
+		pdf.Ln(6)
+		pdf.SetDrawColor(226, 232, 240)
+		pdf.SetLineWidth(0.2)
+		pdf.Line(15, pdf.GetY(), 195, pdf.GetY())
+		pdf.Ln(3)
+		pdf.SetFont("Arial", "B", 11)
+		pdf.SetTextColor(31, 41, 55)
+		pdf.CellFormat(0, 7, "Origem e Comprovacao", "", 1, "L", false, 0, "")
+		switch strings.ToLower(strings.TrimSpace(latestPayment.Source)) {
+		case "gateway":
+			provider := formatReceiptProviderName(firstNonEmpty(latestPayment.Provider, c.PaymentProvider))
+			if provider != "" {
+				kv("Origem da baixa:", fmt.Sprintf("Confirmado via gateway (%s)", provider))
+			} else {
+				kv("Origem da baixa:", "Confirmado via gateway de pagamento")
+			}
+			extID := firstNonEmpty(latestPayment.ExternalID, c.PSPChargeID, c.PSPPaymentIntentID, c.PSPOrderID, c.PaymentExternalID)
+			if extID != "" {
+				kv("Transacao (PSP):", extID)
+			}
+			if !ctx.HideAgencySplit && c.GatewayFeeCents > 0 {
+				kv("Tarifa gateway:", formatBRL(float64(c.GatewayFeeCents)/100))
+				if c.GatewayNetCents != nil {
+					kv("Liquido gateway:", formatBRL(float64(*c.GatewayNetCents)/100))
+				}
+			}
+			if latestPayment.PSPReceiptURL != "" && !c.IsSandbox {
+				pdf.SetFont("Arial", "", 9)
+				pdf.SetTextColor(100, 116, 139)
+				pdf.CellFormat(45, 6, "Comprovante PSP:", "", 0, "L", false, 0, "")
+				pdf.SetFont("Arial", "", 8)
+				pdf.SetTextColor(31, 41, 55)
+				pdf.MultiCell(0, 5, latestPayment.PSPReceiptURL, "", "L", false)
+			}
+		case "manual":
+			kv("Origem da baixa:", "Baixa manual (registrada pela imobiliaria)")
+			if !ctx.HideAgencySplit && latestPayment.ProofURL != "" {
+				kv("Evidencia:", "Comprovante anexado na plataforma")
+			}
+		}
+	}
 
 	// Footer
 	pdf.SetY(-25)
@@ -213,6 +283,8 @@ func RenderChargeReceiptPDF(ctx ChargeReceiptContext) ([]byte, error) {
 type chargeReceiptItem struct {
 	Description string
 	AmountCents int64
+	SourceType  string
+	SourceID    string
 }
 
 type chargeReceiptRentalSplit struct {
@@ -227,7 +299,12 @@ type chargeReceiptRentalSplit struct {
 func chargeReceiptComposition(c *charge.Charge) ([]chargeReceiptItem, *chargeReceiptRentalSplit) {
 	items := make([]chargeReceiptItem, len(c.LineItems))
 	for i, item := range c.LineItems {
-		items[i] = chargeReceiptItem{Description: item.Description, AmountCents: item.AmountCents}
+		items[i] = chargeReceiptItem{
+			Description: item.Description,
+			AmountCents: item.AmountCents,
+			SourceType:  item.SourceType,
+			SourceID:    item.SourceID,
+		}
 	}
 	if c.Type != charge.TypeRent || !strings.HasPrefix(c.SourceEventID, "rental.") || c.TenantID == "" || c.OwnerID == "" || c.TenantID == c.OwnerID {
 		return items, nil
@@ -268,4 +345,23 @@ func chargeReceiptComposition(c *charge.Charge) ([]chargeReceiptItem, *chargeRec
 		composition = append(composition, item)
 	}
 	return composition, split
+}
+
+func formatReceiptProviderName(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "asaas":
+		return "Asaas"
+	case "stripe":
+		return "Stripe"
+	case "mercadopago":
+		return "Mercado Pago"
+	case "pagarme":
+		return "Pagar.me"
+	case "abacatepay":
+		return "AbacatePay"
+	case "sandbox":
+		return "Simulador Interno (Teste)"
+	default:
+		return strings.TrimSpace(raw)
+	}
 }

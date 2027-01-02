@@ -217,6 +217,14 @@ func (h *AuthHandler) GetCompanyInternal(c *gin.Context) {
 		}
 		return
 	}
+	if qTenant := strings.TrimSpace(c.Query("tenant_id")); qTenant != "" && qTenant != companyID {
+		response.Forbidden(c, "tenant_id does not match requested company")
+		return
+	}
+	if hTenant := strings.TrimSpace(c.GetHeader("X-Tenant-Id")); hTenant != "" && hTenant != companyID {
+		response.Forbidden(c, "X-Tenant-Id does not match requested company")
+		return
+	}
 
 	compAcc, err := h.companyService.GetCompanyInternal(c.Request.Context(), companyID)
 	if err != nil {

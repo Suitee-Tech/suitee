@@ -6,7 +6,7 @@
 // aqui é exatamente o 409 que o operador vê na tela de assinatura. Somente
 // leitura quando o produto existe; cria somente o que estiver faltando.
 //
-//	PAYMENT_GATEWAY_API_KEY=... ABACATEPAY_DEV_MODE=false \
+//	ABACATEPAY_API_KEY=... ABACATEPAY_DEV_MODE=false \
 //	  go run ./cmd/diag-subscription-products
 package main
 
@@ -23,9 +23,9 @@ import (
 )
 
 func main() {
-	chave := os.Getenv("PAYMENT_GATEWAY_API_KEY")
+	chave := os.Getenv("ABACATEPAY_API_KEY")
 	if chave == "" {
-		fmt.Fprintln(os.Stderr, "PAYMENT_GATEWAY_API_KEY ausente")
+		fmt.Fprintln(os.Stderr, "ABACATEPAY_API_KEY ausente")
 		os.Exit(2)
 	}
 	dev := os.Getenv("ABACATEPAY_DEV_MODE") == "true"

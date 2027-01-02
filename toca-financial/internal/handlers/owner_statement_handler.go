@@ -120,6 +120,8 @@ func (h *OwnerStatementHandler) GetMine(c *gin.Context) {
 	}
 	var first *service.MonthlyStatement
 	seenTenants := map[string]bool{}
+	seenContracts := map[string]bool{}
+	seenBills := map[string]bool{}
 	for _, sc := range scopes {
 		for _, lid := range sc.LeadIDs {
 			stmt, err := h.service.GenerateMonthly(ctx, sc.TenantID, lid, year, month)
@@ -128,7 +130,21 @@ func (h *OwnerStatementHandler) GetMine(c *gin.Context) {
 				return
 			}
 			seenTenants[sc.TenantID] = true
+			hasNewContract := false
+			for _, tr := range stmt.Transfers {
+				if tr == nil || tr.ContractID == "" {
+					continue
+				}
+				key := sc.TenantID + ":" + tr.ContractID
+				if !seenContracts[key] {
+					seenContracts[key] = true
+					hasNewContract = true
+				}
+			}
 			if first == nil {
+				for _, b := range stmt.ManagedBills {
+					seenBills[b.ID] = true
+				}
 				first = stmt
 				continue
 			}
@@ -139,18 +155,28 @@ func (h *OwnerStatementHandler) GetMine(c *gin.Context) {
 			first.NetAmount += stmt.NetAmount
 			first.IntermediationAmount += stmt.IntermediationAmount
 			first.IntermediationCommissionFundedAmount += stmt.IntermediationCommissionFundedAmount
-			first.IntermediationOutstandingAmount += stmt.IntermediationOutstandingAmount
 			first.OwnerBalanceTotal += stmt.OwnerBalanceTotal
 			first.ReservedAmount += stmt.ReservedAmount
 			first.BlockedAmount += stmt.BlockedAmount
 			first.AvailableAmount += stmt.AvailableAmount
 			first.BalanceCoveredCount += stmt.BalanceCoveredCount
-			first.ManagedBillsTotal += stmt.ManagedBillsTotal
-			first.ManagedBills = append(first.ManagedBills, stmt.ManagedBills...)
-			first.JournalTotals.Revenue += stmt.JournalTotals.Revenue
-			first.JournalTotals.OwnerPayable += stmt.JournalTotals.OwnerPayable
-			first.JournalTotals.AccountsReceivable += stmt.JournalTotals.AccountsReceivable
-			first.JournalTotals.Cash += stmt.JournalTotals.Cash
+			for _, b := range stmt.ManagedBills {
+				if seenBills[b.ID] {
+					continue
+				}
+				seenBills[b.ID] = true
+				first.ManagedBills = append(first.ManagedBills, b)
+				if b.Status != "CANCELLED" {
+					first.ManagedBillsTotal += b.Amount
+				}
+			}
+			if hasNewContract {
+				first.IntermediationOutstandingAmount += stmt.IntermediationOutstandingAmount
+				first.JournalTotals.Revenue += stmt.JournalTotals.Revenue
+				first.JournalTotals.OwnerPayable += stmt.JournalTotals.OwnerPayable
+				first.JournalTotals.AccountsReceivable += stmt.JournalTotals.AccountsReceivable
+				first.JournalTotals.Cash += stmt.JournalTotals.Cash
+			}
 			first.Transfers = append(first.Transfers, stmt.Transfers...)
 		}
 	}

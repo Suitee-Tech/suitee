@@ -45,17 +45,20 @@ type RentalChargeOverdueEventPayload struct {
 	ChargeID        string  `json:"charge_id"`
 	RentalID        string  `json:"rental_id"`
 	TenantID        string  `json:"tenant_id"`
-	TenantLeadID    string  `json:"tenant_lead_id"`
-	OwnerLeadID     string  `json:"owner_lead_id"`
-	Amount          float64 `json:"amount"`
-	DueDate         string  `json:"due_date"`
-	DaysOverdue     int     `json:"days_overdue"`
-	PropertyID      string  `json:"property_id,omitempty"`
-	PropertyTitle   string  `json:"property_title,omitempty"`
-	ContractID      string  `json:"contract_id,omitempty"`
-	ReferenceMonth  string  `json:"reference_month,omitempty"`
-	GuarantorLeadID string  `json:"guarantor_lead_id,omitempty"`
-	GuaranteeType   string  `json:"guarantee_type,omitempty"`
+	TenantLeadID       string  `json:"tenant_lead_id"`
+	TenantAccountID    string  `json:"tenant_account_id,omitempty"`
+	OwnerLeadID        string  `json:"owner_lead_id"`
+	OwnerAccountID     string  `json:"owner_account_id,omitempty"`
+	Amount             float64 `json:"amount"`
+	DueDate            string  `json:"due_date"`
+	DaysOverdue        int     `json:"days_overdue"`
+	PropertyID         string  `json:"property_id,omitempty"`
+	PropertyTitle      string  `json:"property_title,omitempty"`
+	ContractID         string  `json:"contract_id,omitempty"`
+	ReferenceMonth     string  `json:"reference_month,omitempty"`
+	GuarantorLeadID    string  `json:"guarantor_lead_id,omitempty"`
+	GuarantorAccountID string  `json:"guarantor_account_id,omitempty"`
+	GuaranteeType      string  `json:"guarantee_type,omitempty"`
 	Timestamp       string  `json:"timestamp"`
 }
 
